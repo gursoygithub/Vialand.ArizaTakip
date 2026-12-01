@@ -128,4 +128,16 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Login methods
+    |--------------------------------------------------------------------------
+    |
+    | Username/password login against AD (LDAP). Turn it off once everybody
+    | signs in through Keycloak; the SA break-glass login keeps working.
+    |
+    */
+
+    'ldap_login_enabled' => (bool) env('LDAP_LOGIN_ENABLED', true),
+
 ];

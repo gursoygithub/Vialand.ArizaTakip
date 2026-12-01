@@ -1,6 +1,7 @@
 @php
     $keycloakEnabled = \App\Http\Controllers\KeycloakController::enabled();
     $passwordFormOpen = ! $keycloakEnabled || filled(old('username'));
+    $passwordLabel = config('auth.ldap_login_enabled') ? __('ui.login_with_password') : __('ui.login_admin_only');
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
@@ -201,7 +202,7 @@
                 @endif
 
                 <details @if ($passwordFormOpen) open @endif>
-                    <summary class="btn btn-secondary">{{ __('ui.login_with_password') }}</summary>
+                    <summary class="btn btn-secondary">{{ $passwordLabel }}</summary>
 
                     <form method="POST" action="{{ route('login.submit') }}" class="password-form">
                         @csrf

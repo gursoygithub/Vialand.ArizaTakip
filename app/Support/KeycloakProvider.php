@@ -6,26 +6,13 @@ use Illuminate\Support\Arr;
 use SocialiteProviders\Keycloak\Provider;
 
 /**
- * The Keycloak provider, keeping the ID token of the login: Keycloak's
- * logout needs it (id_token_hint) to sign the user out without asking.
+ * The Keycloak provider, exposing the ID token of the login: Keycloak's
+ * logout needs it (id_token_hint) to end the Keycloak session too.
  */
 class KeycloakProvider extends Provider
 {
-    protected ?string $idToken = null;
-
     public function idToken(): ?string
     {
-        return $this->idToken;
-    }
-
-    /**
-     * @param  array<string, mixed>  $response
-     * @param  array<string, mixed>  $user
-     */
-    protected function userInstance(array $response, array $user)
-    {
-        $this->idToken = Arr::get($response, 'id_token');
-
-        return parent::userInstance($response, $user);
+        return Arr::get($this->credentialsResponseBody ?? [], 'id_token');
     }
 }

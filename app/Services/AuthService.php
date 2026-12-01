@@ -49,6 +49,13 @@ class AuthService
             ];
         }
 
+        if (! config('auth.ldap_login_enabled')) {
+            return [
+                'success' => false,
+                'message' => __('ui.invalid_credentials'),
+            ];
+        }
+
         $ldapUser = $this->findLdapUser($username);
 
         if (!$ldapUser) {
@@ -75,6 +82,15 @@ class AuthService
 //        }
 
         $user = $this->userService->syncFromLdap($ldapUser, $password);
+
+        // A deactivated account (e.g. somebody who left) stays out even while
+        // AD still lets the password through.
+        if (! $user->status?->is(\App\Enums\UserStatusEnum::ACTIVE)) {
+            return [
+                'success' => false,
+                'message' => __('ui.access_denied'),
+            ];
+        }
 
         Auth::login($user);
 

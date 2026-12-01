@@ -17,6 +17,7 @@ enum TeamTicketEventEnum: string
     case Closed = 'closed';
     case Reopened = 'reopened';
     case Transferred = 'transferred';
+    case ReturnedToPool = 'returned_to_pool';
     case Rejected = 'rejected';
     case Cancelled = 'cancelled';
     case SlaWarning = 'sla_warning';
@@ -69,6 +70,7 @@ enum TeamTicketEventEnum: string
             self::Closed => 'heroicon-o-lock-closed',
             self::Reopened => 'heroicon-o-arrow-uturn-left',
             self::Transferred => 'heroicon-o-arrows-right-left',
+            self::ReturnedToPool => 'heroicon-o-arrow-uturn-down',
             self::Rejected => 'heroicon-o-no-symbol',
             self::Cancelled => 'heroicon-o-x-circle',
             self::SlaWarning => 'heroicon-o-exclamation-triangle',

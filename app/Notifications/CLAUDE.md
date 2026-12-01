@@ -42,6 +42,7 @@ Levels: **action** = bell + mail (+ push where marked), ignores preferences and 
 | ResolutionRejected ("Çözülmedi") | assignee: action + push · supervisor: info |
 | Closed | assignee: info |
 | Reopened | assignee (or supervisor if none): action + push · supervisor: info |
+| ReturnedToPool | supervisor: action + push (assignee left the company) |
 | Transferred | new supervisor: action + push · old supervisor, requester: info |
 | Rejected / Cancelled | requester: important · assignee: info |
 | SlaWarning (80 %, once per cycle) | assignee, or supervisor if unassigned: important |

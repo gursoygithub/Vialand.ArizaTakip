@@ -75,6 +75,14 @@ class EmployeeService
             $deactivated = $this->deactivateMissing($seenIds);
             $moved = $this->moveTeamLinksToActiveRecords();
 
+            // People with no active record any more: account off, open
+            // tickets back to the pool, team seats freed.
+            try {
+                app(\App\Services\LeaverService::class)->handle();
+            } catch (\Throwable $e) {
+                Log::error('Ayrılan personel işlenemedi.', ['error' => $e->getMessage()]);
+            }
+
             // Relink orphan users whose email matches an employee.
             $relinked = 0;
             User::whereNull('employee_id')

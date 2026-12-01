@@ -96,6 +96,9 @@ class TeamTicketNotifier
                 [$this->userOf(Team::find($context['previous_team_id'] ?? null)?->supervisor), 'info', false],
                 [$requester, 'info', false],
             ],
+            TeamTicketEventEnum::ReturnedToPool => [
+                [$supervisor, 'action', true],
+            ],
             TeamTicketEventEnum::Rejected, TeamTicketEventEnum::Cancelled => [
                 [$requester, 'important', false],
                 [$assignee, 'info', false],

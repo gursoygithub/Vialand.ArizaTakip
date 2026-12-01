@@ -566,6 +566,42 @@ class TicketWorkflowService
         });
     }
 
+    /**
+     * The assignee left the company: the ticket goes back to the team pool
+     * for the supervisor to hand on. A hold ends, the clock keeps running,
+     * and a deadline missed while they held it stays on them; anything
+     * after this moment is never charged to them.
+     */
+    public function returnToPool(Ticket $ticket, string $note): Ticket
+    {
+        $this->ensureTeamTicket($ticket);
+        $this->ensureStatus($ticket, [TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD]);
+
+        return DB::transaction(function () use ($ticket, $note): Ticket {
+            $now = CarbonImmutable::now();
+            $cycle = $this->cycle($ticket);
+
+            if ($this->evaluateResolutionBreach($cycle, $now)) {
+                $cycle->save();
+            }
+
+            if ($ticket->status === TaskStatusEnum::ON_HOLD) {
+                $paused = $this->unpause($cycle, $now);
+                $ticket->hold_reason = null;
+                $ticket->on_hold_since = null;
+                $ticket->total_on_hold_minutes = (int) $ticket->total_on_hold_minutes + $paused;
+            }
+
+            $this->closeAssignment($ticket, TicketAssignment::END_LEFT, $now);
+
+            $ticket->employee_id = null;
+            $ticket->assigned_at = null;
+
+            return $this->moveTo($ticket, TaskStatusEnum::OPEN, null, $note, $cycle,
+                TeamTicketEventEnum::ReturnedToPool, ['note' => $note]);
+        });
+    }
+
     // ── Scheduler entry points ──────────────────────────────────────────
 
     /**

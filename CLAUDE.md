@@ -43,6 +43,12 @@ tekrarlanmamalı.
 - Routes: `/auth/keycloak` → Keycloak, `/auth/callback` (must equal `KEYCLOAK_REDIRECT_URI`). Config `services.keycloak`; `KEYCLOAK_CLIENT_SECRET` only in the server `.env`
 - `KeycloakLoginService`: account by `users.keycloak_sub`, else (first Keycloak login) by `preferred_username` = AD username, else by e-mail; then stores the sub. Unknown person → new account with `default` role (new account needs an e-mail). Refused: inactive account, account bound to another sub
 - Roles still come from the panel (Shield); nothing is read from GYS.Identity yet (guide's Adım 2 not built)
+- `LDAP_LOGIN_ENABLED=false` (`auth.ldap_login_enabled`) turns the AD password login off; the form then only serves the SA break-glass login ("Sistem yöneticisi girişi"). An existing account's status is never changed by an LDAP login; inactive accounts are refused by both LDAP and Keycloak
+
+## Leavers
+- `LeaverService::handle()` runs after every HR sync (`EmployeeService`). A person has left when no HR record with their TC is active (a company move is not a leaver)
+- Effects: panel account → INACTIVE and its `sessions` rows deleted (instant logout); open tickets (assigned / in progress / on hold) go back to the pool via `TicketWorkflowService::returnToPool()` (assignment ends as `left`, a hold ends, supervisor gets `ReturnedToPool`); `team_members` rows removed; a team whose supervisor left is reported once (bell) to super_admin + `update_team` holders — the supervisor is not changed automatically
+- A rehired person's account stays INACTIVE until an admin switches it back on
 - Logout: `App\Http\Responses\LogoutResponse` (bound in `AppServiceProvider`) sends Keycloak users to Keycloak's end-session with `id_token_hint`, back to `/auth`. Keycloak client needs `/auth` as a valid post-logout redirect URI
 
 ## Shield (Permissions)

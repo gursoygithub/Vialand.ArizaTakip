@@ -9,6 +9,9 @@ use App\Models\User;
 use App\Services\KeycloakLoginService;
 use App\Support\KeycloakProvider;
 use Database\Seeders\PermissionSeeder;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\InvalidStateException;
@@ -205,6 +208,23 @@ class KeycloakLoginTest extends TestCase
 
         $this->assertAuthenticatedAs($user);
         $this->assertSame('eski@example.com', $user->fresh()->email);
+    }
+
+    public function test_real_provider_keeps_the_id_token_for_logout(): void
+    {
+        $user = User::factory()->create(['username' => 'ali.veli', 'status' => UserStatusEnum::ACTIVE]);
+        $http = new MockHandler([
+            new Response(200, [], json_encode(['access_token' => 'at', 'id_token' => 'gercek-id-token', 'expires_in' => 300])),
+            new Response(200, [], json_encode(['sub' => 'a1b2', 'preferred_username' => 'ali.veli', 'email' => 'ali.veli@example.com', 'name' => 'Ali Veli'])),
+        ]);
+        config(['services.keycloak.guzzle' => ['handler' => HandlerStack::create($http)]]);
+
+        $this->withSession(['state' => 'durum', 'code_verifier' => 'dogrulayici'])
+            ->get(route('login.keycloak.callback', ['code' => 'kod', 'state' => 'durum']))
+            ->assertRedirect(route('filament.dashboard.pages.dashboard'))
+            ->assertSessionHas(KeycloakController::ID_TOKEN_SESSION_KEY, 'gercek-id-token');
+
+        $this->assertAuthenticatedAs($user);
     }
 
     public function test_username_is_normalised(): void

@@ -26,6 +26,9 @@ class UserService
         $isNewUser = false;
 
         if ($user) {
+            // Only a new account starts active; an existing one keeps the
+            // status the panel (or the leaver handling) gave it.
+            unset($attributes['status']);
             $user->update($attributes);
         } else {
             $user = User::create($attributes);
