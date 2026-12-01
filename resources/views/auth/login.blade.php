@@ -64,6 +64,9 @@
             box-shadow: 0 0 0 80px rgba(255, 255, 255, .03), 0 0 0 160px rgba(255, 255, 255, .02);
         }
         .brand-mark { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 15px; letter-spacing: .01em; }
+        /* Half of the logo is transparent with dark lettering: keep it on white. */
+        .brand-logo { display: block; height: 84px; width: auto; padding: 8px 12px; border-radius: 10px; background: #fff; box-shadow: 0 6px 20px rgba(15, 23, 42, .25); }
+        .mobile-mark .brand-logo { height: 40px; padding: 0; background: none; box-shadow: none; border-radius: 0; }
         .brand-mark .logo {
             display: grid; place-items: center;
             width: 40px; height: 40px; border-radius: 10px;
@@ -82,7 +85,6 @@
         }
         .form-box { width: 100%; max-width: 400px; }
         .mobile-mark { display: flex; align-items: center; gap: 10px; margin-bottom: 32px; font-weight: 600; color: var(--brand); }
-        .mobile-mark .logo { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--brand); color: #fff; }
 
         h1 { margin: 0 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -.01em; }
         .lead { margin: 0 0 28px; color: var(--muted); font-size: 15px; }
@@ -150,12 +152,7 @@
     <div class="layout">
         <aside class="brand-panel">
             <div class="brand-mark">
-                <span class="logo">
-                    <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
-                    </svg>
-                </span>
-                {{ __('ui.gursoy_group') }}
+                <img src="{{ config('app.logo_url') }}" alt="{{ __('ui.gursoy_group') }}" class="brand-logo">
             </div>
 
             <div class="brand-copy">
@@ -169,12 +166,8 @@
         <main class="form-panel">
             <div class="form-box">
                 <div class="mobile-mark">
-                    <span class="logo">
-                        <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
-                        </svg>
-                    </span>
-                    {{ config('app.name') }}
+                    <img src="{{ config('app.logo_url') }}" alt="{{ __('ui.gursoy_group') }}" class="brand-logo">
+                    <span>{{ config('app.name') }}</span>
                 </div>
 
                 <h1>{{ __('ui.login') }}</h1>

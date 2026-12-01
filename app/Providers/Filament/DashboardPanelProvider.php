@@ -36,6 +36,13 @@ class DashboardPanelProvider extends PanelProvider
 //                'profile' => \Filament\Navigation\MenuItem::make()
 //                    ->label(fn (): string => auth()->user()->name),
 //            ])
+            ->brandName(config('app.name'))
+            // Half of the logo is transparent with dark lettering: a white
+            // backing keeps it readable in the dark theme too.
+            ->brandLogo(fn (): \Illuminate\Support\HtmlString => new \Illuminate\Support\HtmlString(
+                '<img src="'.e(config('app.logo_url')).'" alt="'.e(config('app.name')).'" '
+                .'style="height:2.75rem;width:auto;background:#fff;padding:2px 6px;border-radius:6px;">'
+            ))
             ->colors([
                 'primary' => Color::Blue,
             ])

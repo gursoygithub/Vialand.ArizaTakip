@@ -227,6 +227,58 @@ class KeycloakLoginTest extends TestCase
         $this->assertAuthenticatedAs($user);
     }
 
+    private static function jwt(array $claims): string
+    {
+        $part = fn (array $data): string => rtrim(strtr(base64_encode(json_encode($data)), '+/', '-_'), '=');
+
+        return $part(['alg' => 'RS256']).'.'.$part($claims).'.imza';
+    }
+
+    public function test_login_keeps_the_decoded_claims_but_not_the_access_token(): void
+    {
+        User::factory()->create(['username' => 'ali.veli', 'status' => UserStatusEnum::ACTIVE]);
+        $accessToken = self::jwt(['sub' => 'a1b2', 'realm_access' => ['roles' => ['ticket']]]);
+        $http = new MockHandler([
+            new Response(200, [], json_encode(['access_token' => $accessToken, 'id_token' => self::jwt(['sub' => 'a1b2', 'preferred_username' => 'ali.veli']), 'expires_in' => 300])),
+            new Response(200, [], json_encode(['sub' => 'a1b2', 'preferred_username' => 'ali.veli', 'email' => 'ali.veli@example.com', 'name' => 'Ali Veli'])),
+        ]);
+        config(['services.keycloak.guzzle' => ['handler' => HandlerStack::create($http)]]);
+
+        $this->withSession(['state' => 'durum', 'code_verifier' => 'dogrulayici'])
+            ->get(route('login.keycloak.callback', ['code' => 'kod', 'state' => 'durum']))
+            ->assertRedirect();
+
+        $claims = session(KeycloakController::CLAIMS_SESSION_KEY);
+        $this->assertSame('ali.veli', $claims['id_token']['preferred_username']);
+        $this->assertSame(['ticket'], $claims['access_token']['realm_access']['roles']);
+        $this->assertSame('ali.veli@example.com', $claims['userinfo']['email']);
+        $this->assertStringNotContainsString($accessToken, json_encode(session()->all()) ?: '', 'the access token itself is never kept');
+    }
+
+    public function test_claims_page_is_off_by_default_and_only_for_super_admin(): void
+    {
+        $user = User::factory()->create(['username' => 'ali.veli', 'status' => UserStatusEnum::ACTIVE]);
+        $claims = ['id_token' => ['sub' => 'a1b2', 'preferred_username' => 'ali.veli'], 'access_token' => [], 'userinfo' => ['email' => 'ali.veli@example.com']];
+
+        $this->actingAs($user)->get(route('keycloak.claims'))->assertNotFound();
+
+        config(['services.keycloak.show_claims' => true]);
+        $this->actingAs($user)->get(route('keycloak.claims'))->assertForbidden();
+
+        $user->assignRole('super_admin');
+        $this->actingAs($user)
+            ->withSession([KeycloakController::CLAIMS_SESSION_KEY => $claims, KeycloakController::ID_TOKEN_SESSION_KEY => 'ham-id-token'])
+            ->get(route('keycloak.claims'))
+            ->assertOk()
+            ->assertSee('preferred_username')
+            ->assertSee('ali.veli@example.com')
+            ->assertSee('ham-id-token')
+            ->assertSee(__('ui.keycloak_claims_section_empty'));
+
+        $this->actingAs($user)->withSession([KeycloakController::CLAIMS_SESSION_KEY => null])
+            ->get(route('keycloak.claims'))->assertOk()->assertSee(__('ui.keycloak_claims_none'));
+    }
+
     public function test_username_is_normalised(): void
     {
         $this->assertSame('ali.veli', KeycloakLoginService::usernameFrom('ALI.VELI@gursoy.local'));

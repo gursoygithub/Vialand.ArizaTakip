@@ -16,6 +16,12 @@ return [
     'name' => env('APP_NAME', 'Laravel'),
 
     /*
+     * Company logo for the panel top bar and the login page. It carries its
+     * own light/dark background, so the same file works in both themes.
+     */
+    'logo_url' => env('APP_LOGO_URL', 'https://trs3.cloudspark.com.tr/gg-talep-yonetim/gursoygrup-logo.png'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Environment
     |--------------------------------------------------------------------------
