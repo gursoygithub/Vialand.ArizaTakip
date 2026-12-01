@@ -1,0 +1,969 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Enums\UserStatusEnum;
+use App\Models\User;
+use App\Settings\GeneralSettings;
+use Closure;
+use Database\Seeders\DatabaseSeeder;
+use Filament\Facades\Filament;
+use Filament\Pages\Dashboard;
+use Illuminate\Console\Command;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use LdapRecord\Container;
+use RuntimeException;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
+use Symfony\Component\Console\Formatter\OutputFormatter;
+use Throwable;
+
+/**
+ * Installs or updates the system and proves it works before letting anyone
+ * in. Three phases:
+ *
+ *  1. Checks, while the running system stays up: environment, PHP, disk,
+ *     database, administrator, file storage, login methods, mail, HR source.
+ *     Any failure stops here and nothing is touched.
+ *  2. Install, in maintenance mode: migrations, roles and permissions,
+ *     administrator, settings, queue, caches.
+ *  3. Verification after opening: health, login page, every panel screen as
+ *     the administrator, scheduled jobs, queue workers. A failure puts the
+ *     system back into maintenance mode.
+ *
+ * Exit code 0 only when every step passed (warnings allowed).
+ */
+class SystemDeployCommand extends Command
+{
+    protected $signature = 'system:deploy
+        {--fresh : İlk kurulum: yalnızca boş bir veritabanında çalışır}
+        {--verify-only : İç kullanım: doğrulama adımlarını ayrı bir süreçte çalıştırıp JSON döner}';
+
+    protected $description = 'Sistemi kurar/günceller, her adımı doğrular; bir adım bile başarısızsa sistemi açmaz';
+
+    private const WIDTH = 72;
+
+    private const OK = 'ok';
+
+    private const WARN = 'warn';
+
+    private const SKIP = 'skip';
+
+    private const FAIL = 'fail';
+
+    private const WEAK_PASSWORDS = ['password', 'password123', 'admin', 'admin123', '123456789012', 'qwerty123456', 'sa'];
+
+    /** @var array<int, array{phase: string, title: string, status: string, detail: string, ms: int}> */
+    private array $results = [];
+
+    private string $phase = '';
+
+    private ?User $admin = null;
+
+    /** @var array<int, string> */
+    private array $policiesBefore = [];
+
+    public function handle(HttpKernel $kernel): int
+    {
+        if ($this->option('verify-only')) {
+            return $this->verifyOnly($kernel);
+        }
+
+        $fresh = (bool) $this->option('fresh');
+        $this->banner($fresh);
+
+        // ── 1. Checks: the running system is not touched ────────────────
+        $this->phase(1, 'Ön kontroller', 'Sistem açıkken yapılır; bir sorun varsa hiçbir şeye dokunulmaz.');
+
+        $checks = [
+            'Ortam ayarları' => fn () => $this->checkEnvironment(),
+            'PHP ve eklentiler' => fn () => $this->checkPhp(),
+            'Yazma izinleri' => fn () => $this->checkWritable(),
+            'Veritabanı bağlantısı' => fn () => $this->checkDatabase(),
+            'Kurulum durumu' => fn () => $this->checkInstallState($fresh),
+            'Sistem yöneticisi (SA)' => fn () => $this->checkAdminCredentials(),
+            'Dosya deposu (S3)' => fn () => $this->checkFileStorage(),
+            'Giriş: LDAP' => fn () => $this->checkLdap(),
+            'Giriş: Keycloak' => fn () => $this->checkKeycloak(),
+            'E-posta' => fn () => $this->checkMail(),
+            'İK veri kaynağı' => fn () => $this->checkHrSource(),
+        ];
+
+        if (! $this->runSteps($checks)) {
+            return $this->finish(false, 'Ön kontroller geçmedi. Çalışan sisteme dokunulmadı.');
+        }
+
+        // ── 2. Install, in maintenance mode ─────────────────────────────
+        $this->phase(2, 'Kurulum', 'Bakım modunda yapılır; kullanıcılar bu sırada bakım sayfası görür.');
+
+        $install = [
+            'Bakım moduna alma' => fn () => $this->maintenance(true),
+            'Veritabanı şeması' => fn () => $this->migrate(),
+            'Roller, yetkiler ve SA' => fn () => $this->seedAccess(),
+            'Sistem ayarları' => fn () => $this->checkSettings(),
+            'Kuyruk' => fn () => $this->checkQueue(),
+            'Önbellekler' => fn () => $this->cache(),
+            'İşleyicilere yeni kod' => fn () => $this->restartWorkers(),
+        ];
+
+        if (! $this->runSteps($install)) {
+            return $this->finish(false, 'Kurulum tamamlanamadı. Sistem bakım modunda bırakıldı.');
+        }
+
+        $this->runSteps(['Bakım modundan çıkış' => fn () => $this->maintenance(false)]);
+
+        // ── 3. Verification: prove it really works ──────────────────────
+        $this->phase(3, 'Doğrulama', 'Sistem açıldı; ekranlar yönetici gözüyle tek tek açılıyor.');
+
+        if (! $this->runVerificationProcess()) {
+            $this->maintenance(true);
+
+            return $this->finish(false, 'Doğrulama başarısız. Sistem yeniden bakım moduna alındı.');
+        }
+
+        return $this->finish(true);
+    }
+
+    /**
+     * The verification steps, run in a fresh PHP process so they see the
+     * system exactly as a real request will: with the new code and the
+     * caches just built.
+     *
+     * @return array<string, Closure>
+     */
+    private function verificationSteps(HttpKernel $kernel): array
+    {
+        return [
+            'Sağlık kontrolü (/up)' => fn () => $this->smokeHealth($kernel),
+            'Giriş sayfası' => fn () => $this->smokeLogin($kernel),
+            'Panel ekranları' => fn () => $this->smokePanel($kernel),
+            'Zamanlanmış görevler' => fn () => $this->checkSchedule(),
+            'Arka plan işleri' => fn () => $this->checkWorkers(),
+        ];
+    }
+
+    private function verifyOnly(HttpKernel $kernel): int
+    {
+        $results = [];
+
+        foreach ($this->verificationSteps($kernel) as $title => $step) {
+            $result = $this->runStep($title, $step);
+            $results[] = $result;
+
+            if ($result['status'] === self::FAIL) {
+                break;
+            }
+        }
+
+        $this->output->writeln('@@RESULTS@@'.json_encode($results, JSON_UNESCAPED_UNICODE));
+
+        return collect($results)->contains('status', self::FAIL) ? self::FAILURE : self::SUCCESS;
+    }
+
+    private function runVerificationProcess(): bool
+    {
+        $started = hrtime(true);
+        $process = Process::path(base_path())->timeout(600)->run([PHP_BINARY, 'artisan', 'system:deploy', '--verify-only', '--no-ansi']);
+        $marker = Str::afterLast($process->output(), '@@RESULTS@@');
+        $results = str_contains($process->output(), '@@RESULTS@@') ? json_decode(trim($marker), true) : null;
+
+        if (! is_array($results) || $results === []) {
+            $error = trim($process->errorOutput()) ?: trim($process->output()) ?: 'Doğrulama süreci sonuç vermedi';
+            $ms = (int) ((hrtime(true) - $started) / 1_000_000);
+            $this->record('Doğrulama süreci', self::FAIL, Str::limit(preg_replace('/\s+/', ' ', $error), 400), $ms);
+
+            return false;
+        }
+
+        foreach ($results as $result) {
+            $this->record($result['title'], $result['status'], $result['detail'], $result['ms']);
+
+            if ($result['status'] === self::FAIL) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // ── Phase 1 ─────────────────────────────────────────────────────────
+
+    private function checkEnvironment(): string
+    {
+        if (blank(config('app.key'))) {
+            throw new RuntimeException('APP_KEY boş. Çalıştırın: php artisan key:generate');
+        }
+
+        $url = (string) config('app.url');
+
+        if (! filter_var($url, FILTER_VALIDATE_URL)) {
+            throw new RuntimeException('APP_URL geçerli bir adres değil.');
+        }
+
+        if (app()->isProduction()) {
+            if (! str_starts_with($url, 'https://')) {
+                throw new RuntimeException('Canlıda APP_URL https ile başlamalı.');
+            }
+
+            if (config('app.debug')) {
+                throw new RuntimeException('Canlıda APP_DEBUG=true: hata ayrıntıları kullanıcılara görünür.');
+            }
+        }
+
+        return app()->environment().' · '.$url;
+    }
+
+    private function checkPhp(): string
+    {
+        if (version_compare(PHP_VERSION, '8.4.0', '<')) {
+            throw new RuntimeException('PHP 8.4 gerekli, mevcut: '.PHP_VERSION);
+        }
+
+        $required = ['pdo_mysql', 'mbstring', 'openssl', 'curl', 'intl', 'zip', 'xml', 'fileinfo', 'gd', 'bcmath'];
+
+        if (config('auth.ldap_login_enabled')) {
+            $required[] = 'ldap';
+        }
+
+        $missing = array_values(array_filter($required, fn (string $extension): bool => ! extension_loaded($extension)));
+
+        if ($missing !== []) {
+            throw new RuntimeException('Eksik PHP eklentisi: '.implode(', ', $missing));
+        }
+
+        return 'PHP '.PHP_VERSION.' · '.count($required).' eklenti';
+    }
+
+    private function checkWritable(): string
+    {
+        $paths = [
+            storage_path('framework/cache'),
+            storage_path('framework/sessions'),
+            storage_path('framework/views'),
+            storage_path('logs'),
+            base_path('bootstrap/cache'),
+        ];
+
+        $locked = array_values(array_filter($paths, fn (string $path): bool => ! is_dir($path) || ! is_writable($path)));
+
+        if ($locked !== []) {
+            throw new RuntimeException('Yazılamıyor: '.implode(', ', array_map(fn (string $path): string => Str::after($path, base_path().'/'), $locked)));
+        }
+
+        return count($paths).' klasör yazılabilir';
+    }
+
+    private function checkDatabase(): string
+    {
+        $connection = DB::connection();
+        $connection->getPdo();
+        $driver = $connection->getDriverName();
+        $version = $driver === 'sqlite' ? 'SQLite' : 'MySQL '.Str::before((string) $connection->selectOne('select version() as v')->v, '-');
+
+        return $version.' · '.$connection->getDatabaseName();
+    }
+
+    private function checkInstallState(bool $fresh): string
+    {
+        $installed = Schema::hasTable('migrations');
+        $hasUsers = Schema::hasTable('users') && DB::table('users')->exists();
+
+        if ($fresh && $hasUsers) {
+            throw new RuntimeException('--fresh yalnızca boş veritabanında çalışır; bu veritabanında kullanıcılar var.');
+        }
+
+        if (! $fresh && ! $installed) {
+            throw new RuntimeException('Veritabanı boş. İlk kurulum için: php artisan system:deploy --fresh');
+        }
+
+        $pending = $this->pendingMigrations();
+
+        return ($fresh ? 'İlk kurulum' : 'Güncelleme').' · '.($pending === 0 ? 'şema güncel' : $pending.' bekleyen migration');
+    }
+
+    private function checkAdminCredentials(): string
+    {
+        $username = (string) config('app.admin.username');
+        $password = (string) config('app.admin.password');
+
+        if ($username === '') {
+            throw new RuntimeException('APP_ADMIN_USERNAME boş.');
+        }
+
+        $weak = mb_strlen($password) < 12
+            || in_array(Str::lower($password), self::WEAK_PASSWORDS, true)
+            || Str::lower($password) === Str::lower($username)
+            || ! preg_match('/[A-Za-z]/', $password)
+            || ! preg_match('/\d/', $password);
+
+        if ($weak) {
+            throw new RuntimeException('APP_ADMIN_PASSWORD zayıf: en az 12 karakter, harf ve rakam içermeli.');
+        }
+
+        return 'Kullanıcı adı: '.$username;
+    }
+
+    private function checkFileStorage(): string
+    {
+        $disk = Storage::disk('s3');
+        $path = 'health-checks/deploy-'.Str::uuid().'.txt';
+        $content = 'deploy '.now()->toIso8601String();
+
+        try {
+            $disk->put($path, $content);
+
+            if ($disk->get($path) !== $content) {
+                throw new RuntimeException('Yazılan dosya geri okunamadı.');
+            }
+        } finally {
+            rescue(fn () => $disk->delete($path), report: false);
+        }
+
+        return 'Yazma, okuma ve silme çalışıyor · '.(config('filesystems.disks.s3.bucket') ?: 's3');
+    }
+
+    /**
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkLdap(): array|string
+    {
+        if (! config('auth.ldap_login_enabled')) {
+            return [self::SKIP, 'Kapalı (LDAP_LOGIN_ENABLED=false)'];
+        }
+
+        $hosts = array_filter((array) config('ldap.connections.'.config('ldap.default').'.hosts'));
+
+        if ($hosts === []) {
+            throw new RuntimeException('LDAP sunucusu tanımlı değil (LDAP_DEFAULT_HOSTS).');
+        }
+
+        Container::getDefaultConnection()->connect();
+
+        return 'Bağlantı ve servis hesabı doğrulandı · '.implode(', ', $hosts);
+    }
+
+    /**
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkKeycloak(): array|string
+    {
+        if (! config('services.keycloak.enabled')) {
+            return [self::SKIP, 'Kapalı (KEYCLOAK_ENABLED=false)'];
+        }
+
+        $config = config('services.keycloak');
+        $missing = array_keys(array_filter([
+            'KEYCLOAK_BASE_URL' => $config['base_url'] ?? null,
+            'KEYCLOAK_REALM' => $config['realms'] ?? null,
+            'KEYCLOAK_CLIENT_ID' => $config['client_id'] ?? null,
+            'KEYCLOAK_CLIENT_SECRET' => $config['client_secret'] ?? null,
+            'KEYCLOAK_REDIRECT_URI' => $config['redirect'] ?? null,
+        ], fn (mixed $value): bool => blank($value)));
+
+        if ($missing !== []) {
+            throw new RuntimeException('Eksik ayar: '.implode(', ', $missing));
+        }
+
+        $expectedRedirect = rtrim((string) config('app.url'), '/').'/auth/callback';
+
+        if (rtrim((string) $config['redirect'], '/') !== $expectedRedirect) {
+            throw new RuntimeException('KEYCLOAK_REDIRECT_URI, APP_URL ile uyuşmuyor; beklenen: '.$expectedRedirect);
+        }
+
+        $issuer = rtrim((string) $config['base_url'], '/').'/realms/'.$config['realms'];
+        $discovery = Http::timeout(10)->acceptJson()->get($issuer.'/.well-known/openid-configuration');
+
+        if (! $discovery->ok() || $discovery->json('issuer') !== $issuer) {
+            throw new RuntimeException('Keycloak realm bulunamadı: '.$issuer.' (HTTP '.$discovery->status().')');
+        }
+
+        // The secret can only be wrong in one way: "invalid_client". Any
+        // other answer (token, unauthorized_client) means it was accepted.
+        $token = Http::timeout(10)->asForm()->acceptJson()->post((string) $discovery->json('token_endpoint'), [
+            'grant_type' => 'client_credentials',
+            'client_id' => $config['client_id'],
+            'client_secret' => $config['client_secret'],
+        ]);
+
+        if ($token->json('error') === 'invalid_client') {
+            throw new RuntimeException('Client ID veya secret hatalı (invalid_client).');
+        }
+
+        return 'Realm, client ve secret doğrulandı · '.$config['realms'].'/'.$config['client_id'];
+    }
+
+    /**
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkMail(): array|string
+    {
+        $mailer = (string) config('mail.default');
+        $from = (string) config('mail.from.address');
+
+        if (app()->isProduction() && in_array($mailer, ['log', 'array'], true)) {
+            return [self::WARN, "MAIL_MAILER={$mailer}: canlıda e-posta gönderilmez"];
+        }
+
+        if ($from === '') {
+            return [self::WARN, 'MAIL_FROM_ADDRESS boş'];
+        }
+
+        return $mailer.' · '.$from;
+    }
+
+    /**
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkHrSource(): array|string
+    {
+        if (! config('database.connections.sqlsrv2')) {
+            return [self::WARN, 'sqlsrv2 bağlantısı tanımlı değil: personel senkronu çalışmaz'];
+        }
+
+        try {
+            DB::connection('sqlsrv2')->select('select 1 as ok');
+        } catch (Throwable $exception) {
+            return [self::WARN, 'Ulaşılamıyor; personel senkronu çalışmaz ('.Str::limit($exception->getMessage(), 80).')'];
+        }
+
+        return 'MSSQL bağlantısı çalışıyor';
+    }
+
+    // ── Phase 2 ─────────────────────────────────────────────────────────
+
+    private function maintenance(bool $down): string
+    {
+        $mode = app()->maintenanceMode();
+
+        if ($down) {
+            if (! $mode->active()) {
+                $this->callSilently('down', ['--retry' => 60, '--refresh' => 30]);
+            }
+
+            return 'Kullanıcılar bakım sayfası görüyor';
+        }
+
+        if ($mode->active()) {
+            $this->callSilently('up');
+        }
+
+        return 'Sistem kullanıcılara açıldı';
+    }
+
+    private function migrate(): string
+    {
+        $pending = $this->pendingMigrations();
+
+        if (Artisan::call('migrate', ['--force' => true]) !== 0) {
+            throw new RuntimeException(Str::limit(trim(Artisan::output()), 300));
+        }
+
+        if ($this->pendingMigrations() !== 0) {
+            throw new RuntimeException('Migration sonrası hâlâ bekleyen adım var.');
+        }
+
+        return $pending === 0 ? 'Şema zaten güncel' : $pending.' migration uygulandı';
+    }
+
+    private function seedAccess(): string
+    {
+        $this->policiesBefore = array_map('basename', glob(app_path('Policies/*.php')) ?: []);
+
+        if (Artisan::call('db:seed', ['--class' => DatabaseSeeder::class, '--force' => true]) !== 0) {
+            throw new RuntimeException(Str::limit(trim(Artisan::output()), 300));
+        }
+
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+        $this->admin = User::withoutGlobalScopes()->where('username', config('app.admin.username'))->first();
+
+        if (! $this->admin
+            || ! $this->admin->status?->is(UserStatusEnum::ACTIVE)
+            || ! $this->admin->hasRole('super_admin')
+            || ! Hash::check((string) config('app.admin.password'), (string) $this->admin->password)) {
+            throw new RuntimeException('SA hesabı hazırlanamadı (aktif, super_admin ve parolası doğru olmalı).');
+        }
+
+        $permissions = Permission::query()->count();
+
+        if ($permissions < 20 || ! Permission::query()->where('name', 'view_any_team')->exists()) {
+            throw new RuntimeException("Ekran yetkileri oluşmadı ({$permissions} yetki).");
+        }
+
+        $policies = glob(app_path('Policies/*.php')) ?: [];
+        $unexpected = array_diff(array_map('basename', $policies), $this->policiesBefore);
+
+        if ($unexpected !== []) {
+            throw new RuntimeException('Kurulum beklenmeyen policy dosyası üretti: '.implode(', ', $unexpected));
+        }
+
+        return Role::query()->count().' rol · '.$permissions.' yetki · SA hazır';
+    }
+
+    /**
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkSettings(): array|string
+    {
+        $settings = app(GeneralSettings::class);
+        $domains = $settings->mail_allowed_domains ?? [];
+
+        if ($domains === []) {
+            return [self::WARN, 'Kurumsal e-posta alan adları boş: panelden Genel Ayarlar\'da tanımlayın'];
+        }
+
+        return 'Yüklendi · '.count($domains).' kurumsal e-posta alan adı';
+    }
+
+    /**
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkQueue(): array|string
+    {
+        $driver = (string) config('queue.default');
+
+        if ($driver === 'database' && ! Schema::hasTable((string) config('queue.connections.database.table', 'jobs'))) {
+            throw new RuntimeException('Kuyruk tablosu (jobs) yok.');
+        }
+
+        $failed = Schema::hasTable('failed_jobs') ? DB::table('failed_jobs')->count() : 0;
+
+        if ($driver === 'sync' && app()->isProduction()) {
+            return [self::WARN, 'QUEUE_CONNECTION=sync: bildirimler isteği yavaşlatır, database önerilir'];
+        }
+
+        if ($failed > 0) {
+            return [self::WARN, "{$driver} · {$failed} başarısız iş var (php artisan queue:failed)"];
+        }
+
+        return $driver;
+    }
+
+    /**
+     * @return array{0: string, 1: string}|string
+     */
+    private function cache(): array|string
+    {
+        // Separate processes: config:cache boots a second application and
+        // would leave this process pointing at it.
+        $this->artisanProcess('optimize:clear');
+
+        if (! app()->isProduction()) {
+            return [self::SKIP, 'Temizlendi; '.app()->environment().' ortamında önbellek oluşturulmaz'];
+        }
+
+        foreach (['config:cache', 'route:cache', 'view:cache', 'event:cache', 'filament:optimize'] as $command) {
+            $this->artisanProcess($command);
+        }
+
+        return 'Ayar, rota, görünüm, olay ve Filament önbellekleri hazır';
+    }
+
+    /**
+     * Running queue workers keep the old code in memory; they finish their
+     * current job and restart with the new one.
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function restartWorkers(): array|string
+    {
+        if (config('queue.default') === 'sync') {
+            return [self::SKIP, 'Kuyruk sync: yeniden başlatılacak işleyici yok'];
+        }
+
+        $this->artisanProcess('queue:restart');
+
+        return 'İşleyiciler mevcut işi bitirip yeni kodla başlayacak';
+    }
+
+    // ── Phase 3 ─────────────────────────────────────────────────────────
+
+    private function smokeHealth(HttpKernel $kernel): string
+    {
+        $status = $this->visit($kernel, '/up')['status'];
+
+        if ($status !== 200) {
+            throw new RuntimeException("HTTP {$status}");
+        }
+
+        return 'HTTP 200';
+    }
+
+    private function smokeLogin(HttpKernel $kernel): string
+    {
+        $page = $this->visit($kernel, '/auth');
+
+        if ($page['status'] !== 200 || ! str_contains($page['body'], 'name="username"')) {
+            throw new RuntimeException("HTTP {$page['status']}".($page['error'] ? ' · '.$page['error'] : ''));
+        }
+
+        return 'Açılıyor'.(config('services.keycloak.enabled') ? ' · kurumsal giriş butonu var' : '');
+    }
+
+    private function smokePanel(HttpKernel $kernel): string
+    {
+        $admin = $this->admin ?? User::withoutGlobalScopes()->where('username', config('app.admin.username'))->firstOrFail();
+        $panel = Filament::getPanel('dashboard');
+        Filament::setCurrentPanel($panel);
+
+        $screens = ['Ana sayfa' => $panel->getUrl()];
+
+        foreach ($panel->getResources() as $resource) {
+            if ($resource::hasPage('index')) {
+                $screens[$resource::getNavigationLabel()] = $resource::getUrl('index');
+            }
+        }
+
+        foreach ($panel->getPages() as $page) {
+            if ($page !== Dashboard::class) {
+                $screens[$page::getNavigationLabel()] = $page::getUrl();
+            }
+        }
+
+        $broken = [];
+
+        foreach ($screens as $label => $url) {
+            $page = $this->visit($kernel, $url, $admin);
+
+            if ($page['status'] !== 200) {
+                $broken[] = "{$label} (HTTP {$page['status']}".($page['error'] ? ': '.Str::limit($page['error'], 120) : '').')';
+            }
+        }
+
+        if ($broken !== []) {
+            throw new RuntimeException(count($broken).'/'.count($screens).' ekran açılmadı: '.implode('; ', $broken));
+        }
+
+        return count($screens).' ekranın hepsi açıldı';
+    }
+
+    private function checkSchedule(): string
+    {
+        Artisan::call('schedule:list');
+        $list = Artisan::output();
+        $missing = array_values(array_filter(['employee:sync', 'process-team-ticket-sla'], fn (string $job): bool => ! str_contains($list, $job)));
+
+        if ($missing !== []) {
+            throw new RuntimeException('Tanımlı değil: '.implode(', ', $missing));
+        }
+
+        return 'Personel senkronu ve SLA takibi 5 dakikada bir';
+    }
+
+    /**
+     * @return array{0: string, 1: string}|string
+     */
+    /**
+     * The scheduler (personnel sync, SLA) and, unless the queue is sync, the
+     * queue workers must be running under Supervisor.
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkWorkers(): array|string
+    {
+        $conf = '/etc/supervisor/supervisord.conf';
+        $result = is_file($conf) ? Process::timeout(10)->run(['supervisorctl', '-c', $conf, 'status']) : null;
+        $lines = collect(explode("\n", trim((string) $result?->output())))->filter(fn (string $line): bool => preg_match('/\b(RUNNING|STOPPED|STARTING|BACKOFF|EXITED|FATAL)\b/', $line) === 1);
+
+        if ($lines->isEmpty()) {
+            return [self::WARN, 'Supervisor\'a ulaşılamadı; zamanlayıcı ve işleyiciler doğrulanamadı'];
+        }
+
+        $needQueue = config('queue.default') !== 'sync';
+        $scheduler = $lines->filter(fn (string $line): bool => str_contains($line, 'scheduler'));
+        $workers = $lines->filter(fn (string $line): bool => Str::contains($line, ['worker', 'queue']));
+        $down = $scheduler->merge($needQueue ? $workers : [])->reject(fn (string $line): bool => str_contains($line, 'RUNNING'));
+
+        if ($scheduler->isEmpty()) {
+            throw new RuntimeException('Zamanlayıcı (laravel-scheduler) tanımlı değil: personel senkronu ve SLA takibi çalışmaz.');
+        }
+
+        if ($needQueue && $workers->isEmpty()) {
+            throw new RuntimeException('Kuyruk işleyicisi (laravel-worker) tanımlı değil: bildirimler gönderilmez.');
+        }
+
+        if ($down->isNotEmpty()) {
+            throw new RuntimeException('Çalışmıyor: '.$down->map(fn (string $line): string => Str::before($line, ' '))->implode(', '));
+        }
+
+        return 'Zamanlayıcı'.($needQueue ? ' ve '.$workers->count().' kuyruk işleyicisi' : '').' çalışıyor';
+    }
+
+    // ── Helpers ─────────────────────────────────────────────────────────
+
+    /**
+     * An in-process request through the full HTTP stack (middleware,
+     * Filament, Livewire), optionally as the given user.
+     *
+     * @return array{status: int, body: string, error: ?string}
+     */
+    private function visit(HttpKernel $kernel, string $url, ?User $as = null): array
+    {
+        $request = Request::create($url, 'GET');
+
+        if ($as) {
+            Auth::guard('web')->setUser($as);
+        }
+
+        $response = $kernel->handle($request);
+        $kernel->terminate($request, $response);
+        Auth::guard('web')->forgetUser();
+
+        return [
+            'status' => $response->getStatusCode(),
+            'body' => (string) $response->getContent(),
+            'error' => isset($response->exception) && $response->exception ? $response->exception->getMessage() : null,
+        ];
+    }
+
+    private function artisanProcess(string $command): void
+    {
+        $result = Process::path(base_path())->timeout(300)->run([PHP_BINARY, 'artisan', $command, '--no-ansi']);
+
+        if ($result->failed()) {
+            throw new RuntimeException("{$command} başarısız: ".Str::limit(trim($result->errorOutput() ?: $result->output()), 300));
+        }
+    }
+
+    private function pendingMigrations(): int
+    {
+        $migrator = app('migrator');
+
+        if (! $migrator->repositoryExists()) {
+            return count($migrator->getMigrationFiles([database_path('migrations')]));
+        }
+
+        $files = $migrator->getMigrationFiles(array_merge($migrator->paths(), [database_path('migrations')]));
+
+        return count(array_diff(array_keys($files), $migrator->getRepository()->getRan()));
+    }
+
+    /**
+     * @param  array<string, Closure>  $steps
+     */
+    private function runSteps(array $steps): bool
+    {
+        foreach ($steps as $title => $step) {
+            $decorated = $this->output->isDecorated();
+
+            if ($decorated) {
+                $this->output->write('  <fg=gray>◌</> '.$title.' <fg=gray>…</>');
+            }
+
+            $result = $this->runStep($title, $step);
+
+            if ($decorated) {
+                $this->output->write("\r\033[2K");
+            }
+
+            $this->record($title, $result['status'], $result['detail'], $result['ms']);
+
+            if ($result['status'] === self::FAIL) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @return array{title: string, status: string, detail: string, ms: int}
+     */
+    private function runStep(string $title, Closure $step): array
+    {
+        $started = hrtime(true);
+
+        try {
+            $outcome = $step();
+            [$status, $detail] = is_array($outcome) ? $outcome : [self::OK, (string) $outcome];
+        } catch (Throwable $exception) {
+            [$status, $detail] = [self::FAIL, $this->describe($exception)];
+            Log::error('system:deploy adımı başarısız: '.$title, ['error' => $exception->getMessage()]);
+        }
+
+        return ['title' => $title, 'status' => $status, 'detail' => $detail, 'ms' => (int) ((hrtime(true) - $started) / 1_000_000)];
+    }
+
+    private function record(string $title, string $status, string $detail, int $ms): void
+    {
+        $this->results[] = ['phase' => $this->phase, 'title' => $title, 'status' => $status, 'detail' => $detail, 'ms' => $ms];
+        $this->line($this->stepLine($title, $status, $detail, $ms));
+    }
+
+    private function describe(Throwable $exception): string
+    {
+        $message = trim($exception->getMessage()) ?: $exception::class;
+
+        return Str::limit(preg_replace('/\s+/', ' ', $message), 400);
+    }
+
+    private function stepLine(string $title, string $status, string $detail, int $ms): string
+    {
+        [$icon, $color] = match ($status) {
+            self::OK => ['✔', 'green'],
+            self::WARN => ['!', 'yellow'],
+            self::SKIP => ['–', 'gray'],
+            default => ['✖', 'red'],
+        };
+
+        $time = $ms >= 1000 ? number_format($ms / 1000, 1, ',', '').' sn' : $ms.' ms';
+        $dots = str_repeat('·', max(2, 30 - mb_strlen($title)));
+        $detail = OutputFormatter::escape($detail);
+
+        $line = "  <fg={$color};options=bold>{$icon}</> {$title} <fg=gray>{$dots}</> ";
+        $line .= $status === self::FAIL ? "<fg=red>{$detail}</>" : ($status === self::WARN ? "<fg=yellow>{$detail}</>" : $detail);
+
+        return $line." <fg=gray>{$time}</>";
+    }
+
+    private function banner(bool $fresh): void
+    {
+        $version = $this->version();
+        $name = $this->turkishUpper((string) config('app.name'));
+
+        $this->newLine();
+        $this->line('  <fg=blue>╭'.str_repeat('─', self::WIDTH).'╮</>');
+        $this->boxLine('<fg=blue;options=bold>▲</>  <options=bold>'.OutputFormatter::escape($name).'</>', 3 + mb_strlen($name));
+        $subtitle = $fresh ? 'İlk kurulum ve doğrulama' : 'Güncelleme ve doğrulama';
+        $this->boxLine('   <fg=gray>'.$subtitle.'</>', 3 + mb_strlen($subtitle));
+        $meta = 'Ortam: '.app()->environment().'   Sürüm: '.$version.'   '.now()->format('d.m.Y H:i');
+        $this->boxLine('   <fg=gray>'.$meta.'</>', 3 + mb_strlen($meta));
+        $this->line('  <fg=blue>╰'.str_repeat('─', self::WIDTH).'╯</>');
+    }
+
+    private function turkishUpper(string $text): string
+    {
+        return mb_strtoupper(str_replace(['i', 'ı'], ['İ', 'I'], $text));
+    }
+
+    /**
+     * Short commit of the deployed code, read from .git (the container may
+     * have no git binary).
+     */
+    private function version(): string
+    {
+        $head = @file_get_contents(base_path('.git/HEAD'));
+
+        if ($head === false) {
+            return '—';
+        }
+
+        $head = trim($head);
+
+        if (str_starts_with($head, 'ref: ')) {
+            $ref = substr($head, 5);
+            $hash = @file_get_contents(base_path('.git/'.$ref));
+
+            if ($hash === false) {
+                $packed = (string) @file_get_contents(base_path('.git/packed-refs'));
+                $hash = preg_match('/^([0-9a-f]{40}) '.preg_quote($ref, '/').'$/m', $packed, $match) ? $match[1] : '';
+            }
+
+            $head = trim((string) $hash);
+        }
+
+        return $head !== '' ? substr($head, 0, 7) : '—';
+    }
+
+    private function boxLine(string $content, int $visibleLength): void
+    {
+        $this->line('  <fg=blue>│</> '.$content.str_repeat(' ', max(0, self::WIDTH - 1 - $visibleLength)).'<fg=blue>│</>');
+    }
+
+    private function phase(int $number, string $title, string $hint): void
+    {
+        $this->phase = $title;
+        $label = " {$number}/3  {$title} ";
+        $this->newLine();
+        $this->line('  <fg=blue;options=bold>━━'.$label.'</><fg=blue>'.str_repeat('━', max(4, self::WIDTH - 2 - mb_strlen($label))).'</>');
+        $this->line('  <fg=gray>'.$hint.'</>');
+        $this->newLine();
+    }
+
+    private function finish(bool $success, ?string $reason = null): int
+    {
+        $counts = collect($this->results)->countBy('status');
+        $total = collect($this->results)->sum('ms');
+
+        $this->newLine();
+        $this->table(
+            ['Aşama', 'Adım', 'Durum', 'Süre'],
+            collect($this->results)->map(fn (array $row): array => [
+                $row['phase'],
+                $row['title'],
+                match ($row['status']) {
+                    self::OK => '<fg=green>✔ Tamam</>',
+                    self::WARN => '<fg=yellow>! Uyarı</>',
+                    self::SKIP => '<fg=gray>– Atlandı</>',
+                    default => '<fg=red>✖ Hata</>',
+                },
+                $row['ms'] >= 1000 ? number_format($row['ms'] / 1000, 1, ',', '').' sn' : $row['ms'].' ms',
+            ])->all(),
+            'box',
+        );
+
+        $summary = sprintf('%d tamam · %d uyarı · %d atlandı · %s sn',
+            $counts[self::OK] ?? 0, $counts[self::WARN] ?? 0, $counts[self::SKIP] ?? 0, number_format($total / 1000, 1, ',', ''));
+
+        $this->newLine();
+
+        if ($success) {
+            $this->resultBox('green', '✔  SİSTEM HAZIR', [
+                'Adres: '.config('app.url'),
+                'Yönetici: '.config('app.admin.username'),
+                $summary,
+            ]);
+
+            if (($counts[self::WARN] ?? 0) > 0) {
+                $this->line('  <fg=yellow>Uyarılar sistemi durdurmaz ama gözden geçirilmeli (yukarıda sarı satırlar).</>');
+                $this->newLine();
+            }
+
+            Log::info('system:deploy tamamlandı.', ['summary' => $summary]);
+
+            return self::SUCCESS;
+        }
+
+        $failed = collect($this->results)->firstWhere('status', self::FAIL);
+
+        $this->resultBox('red', '✖  KURULUM DURDURULDU', [
+            (string) $reason,
+            'Hatalı adım: '.($failed['title'] ?? '—'),
+            'Sorunu giderip komutu yeniden çalıştırın; tamamlanan adımlar güvenle tekrarlanır.',
+        ]);
+
+        Log::error('system:deploy durduruldu.', ['reason' => $reason, 'step' => $failed['title'] ?? null, 'error' => $failed['detail'] ?? null]);
+
+        return self::FAILURE;
+    }
+
+    /**
+     * @param  array<int, string>  $lines
+     */
+    private function resultBox(string $color, string $title, array $lines): void
+    {
+        $this->line("  <fg={$color}>╭".str_repeat('─', self::WIDTH).'╮</>');
+        $this->line("  <fg={$color}>│</> <fg={$color};options=bold>{$title}</>".str_repeat(' ', max(0, self::WIDTH - 1 - mb_strlen($title)))."<fg={$color}>│</>");
+
+        foreach ($lines as $line) {
+            foreach (explode("\n", wordwrap($line, self::WIDTH - 4, "\n")) as $part) {
+                $this->line("  <fg={$color}>│</>   ".OutputFormatter::escape($part).str_repeat(' ', max(0, self::WIDTH - 3 - mb_strlen($part)))."<fg={$color}>│</>");
+            }
+        }
+
+        $this->line("  <fg={$color}>╰".str_repeat('─', self::WIDTH).'╯</>');
+        $this->newLine();
+    }
+}

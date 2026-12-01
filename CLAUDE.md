@@ -147,6 +147,7 @@ stored with CRLF line endings; `pint --dirty` reformats whole files and buries t
 real change (Altın Kural #1).
 
 ## Branches & Production
+- ⚠️ Production goes live on an **empty database** (`./deploy.sh --fresh`). Never run the new code against the old production DB: `drop_legacy_tables` deletes the old system's tables.
 - **`gg-ticket` = production.** Live server: `~/ticket/gg-ticket` on `vkiosktest`
   (checked out on `gg-ticket`). The live state is the baseline — keep local
   `gg-ticket` identical to `origin/gg-ticket` and to the server.
@@ -248,9 +249,16 @@ The original ticket flow (areas → units → groups → area-based SLA policies
 "Arıza Talepleri", Performans Paneli, Şirket Kurulum Sihirbazı, its widgets,
 notifications, jobs and the `legacy.enabled` switch) and screens taken over
 from other projects (taşeron, rezervasyon, ziyaretçi/araç/kart) were deleted.
-Their **tables and rows were kept** as an archive: old tickets (no `team_id`)
-stay in `tickets` but are never shown. Drop those tables only in a separate,
-later migration once the archive has been exported and confirmed.
+Their tables were dropped on 2026-12-01 (`drop_legacy_tables`: groups,
+group_members, units, sla_policies, employee_sla_policies, technicians,
+subcontractors, subcontractor_employees, and `tickets.group_id/unit_id`).
+All data was test data; production starts on an empty database.
+
+## Deploy & first install
+- `./deploy.sh` (on the server, in the project dir): checks clean tree → `git merge --ff-only` → `docker compose up -d --build` → `composer install --no-dev -o` → `php artisan system:deploy` → chown storage/bootstrap to www-data. `./deploy.sh --fresh` for the first install (empty DB only). Compose file: `docker-compose.test.yml` if present, else `docker-compose.prod.yml` (`COMPOSE_FILE`, `COMPOSE_PROJECT`, `COMPOSE_SERVICE` override)
+- `system:deploy` (`app/Console/Commands/SystemDeployCommand.php`): (1) checks while the system stays up — env, PHP ext, writable dirs, DB, install state, SA password strength, S3 write/read/delete, LDAP bind, Keycloak realm + secret (`invalid_client`), mail, HR MSSQL; any failure → nothing touched, exit 1. (2) maintenance mode → migrate → `DatabaseSeeder` (PermissionSeeder + InitSeeder: Shield **permissions only**, SA account) → settings → queue → caches (production only, separate processes) → `queue:restart` → up. (3) verification in a **separate PHP process** (`--verify-only`): /up, login page, every panel screen as SA, schedule, Supervisor scheduler + workers; failure → back to maintenance, exit 1
+- Never run `shield:generate` without `--option=permissions`: generated policies (e.g. `TicketPolicy`) break team-request access
+- SA settings are `config('app.admin.*')` (`APP_ADMIN_USERNAME/PASSWORD/EMAIL`), never `env()` at runtime (breaks under `config:cache`)
 
 ## New Request Model — Phase 1 (2026-11-17, branch `faz-1-veri-modeli`)
 Agreed redesign (agreement doc: https://claude.ai/artifact/Q5eUYYHpfbTgbNZcmjCRyB).

@@ -19,6 +19,17 @@ return [
      * Company logo for the panel top bar and the login page. It carries its
      * own light/dark background, so the same file works in both themes.
      */
+    /*
+     * Break-glass system administrator. Logs in on the password form without
+     * LDAP/Keycloak and is hidden from user lists. No default password: the
+     * deploy check refuses to bring the system up without a strong one.
+     */
+    'admin' => [
+        'username' => env('APP_ADMIN_USERNAME', 'sa'),
+        'password' => env('APP_ADMIN_PASSWORD'),
+        'email' => env('APP_ADMIN_EMAIL', 'sa@app.com'),
+    ],
+
     'logo_url' => env('APP_LOGO_URL', 'https://trs3.cloudspark.com.tr/gg-talep-yonetim/gursoygrup-logo.png'),
 
     /*

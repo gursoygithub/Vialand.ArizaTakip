@@ -24,17 +24,19 @@ class AuthService
         $username = $credentials['username'];
         $password = $credentials['password'];
 
-        // if username:env('APP_ADMIN_USERNAME') and password:env('APP_ADMIN_PASSWORD'), login as admin user without LDAP
-        if ($username === env('APP_ADMIN_USERNAME') && $password === env('APP_ADMIN_PASSWORD')) {
+        // Break-glass system administrator (config app.admin), no LDAP.
+        $adminPassword = (string) config('app.admin.password');
 
-            $user = User::where('username', $username)->first();
+        if ($adminPassword !== '' && $username === config('app.admin.username') && hash_equals($adminPassword, (string) $password)) {
+
+            $user = User::withoutGlobalScopes()->where('username', $username)->first();
 
             if (!$user) {
                 // create admin user if not exists
                 $user = User::create([
                     'username' => $username,
                     'name' => 'Administrator',
-                    'email' => env('APP_ADMIN_EMAIL', 'sa@app.com'),
+                    'email' => config('app.admin.email'),
                     'password' => bcrypt($password),
                 ]);
                 // assign super admin role

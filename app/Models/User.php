@@ -139,7 +139,7 @@ class User extends Authenticatable implements FilamentUser
     public static function query()
     {
         // dont return sa user
-        return parent::query()->where('username', '!=', env('APP_ADMIN_USERNAME', 'sa'));
+        return parent::query()->where('username', '!=', config('app.admin.username'));
 //        $hasPermission = auth()->user()->hasRole('super_admin') || auth()->user()->can('view_all_users');
 //
 //        if ($hasPermission) {

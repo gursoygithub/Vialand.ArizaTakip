@@ -2,85 +2,54 @@
 
 namespace Database\Seeders;
 
-use App\Enums\ManagerStatusEnum;
 use App\Enums\UserStatusEnum;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
-use Illuminate\Database\Seeder;
 use App\Models\User;
+use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
-use App\Enums\ActiveStatusEnum;
+use RuntimeException;
+use Spatie\Permission\Models\Role;
 
+/**
+ * First-install essentials: Shield permissions of every resource, page and
+ * widget, and the break-glass system administrator (config app.admin) with
+ * the super_admin role. Safe to run again.
+ */
 class InitSeeder extends Seeder
 {
-    /**
-     * Run the database seeds.
-     */
     public function run(): void
     {
-        $adminUsername = env('APP_ADMIN_USERNAME', 'sa');
-        $adminPassword = env('APP_ADMIN_PASSWORD', 'password');
-
-        $checkUserTable = User::count();
-        if ($checkUserTable == 0) {
-            // employee_id and tc_no are NOT NULL on the users table.
-            // LDAP-bound users get them populated via AttributeHandler on
-            // first sync, but the bootstrap super-admin pre-dates LDAP and
-            // needs deterministic synthetic placeholders. We use the same
-            // `E######` convention as UserFactory so the row sorts cleanly
-            // alongside test fixtures, with a fixed sentinel `000001` so
-            // re-seeding finds the existing row rather than colliding on
-            // the column's UNIQUE index (if/when one is added).
-            User::create([
-                'employee_id' => env('APP_ADMIN_EMPLOYEE_ID', 'E000001'),
-                'tc_no'       => env('APP_ADMIN_TC_NO', '00000000000'),
-                'name'        => 'Super Admin',
-                'username'    => $adminUsername,
-                'email'       => env('APP_ADMIN_EMAIL', 'sa@app.com'),
-                'password'    => bcrypt($adminPassword),
-                'status'      => UserStatusEnum::ACTIVE,
-                'created_by'  => 1,
-            ]);
-        }
-
-        // shield:generate prompts for `--panel` interactively when more than
-        // one panel exists (or just to confirm). Under `db:seed
-        // --no-interaction` that prompt throws NonInteractiveValidationException.
-        // Pass the panel and the non-interaction flag explicitly so the
-        // seeder is callable from CI / migrate:fresh without manual prep.
-        //
-        // --ignore-existing-policies keeps the hand-written policies intact.
+        // Permission rows only: policies are hand-written (a generated
+        // TicketPolicy would lock team requests behind the wrong permissions).
         Artisan::call('shield:generate', [
-            '--all'                       => true,
-            '--panel'                     => 'dashboard',
-            '--no-interaction'            => true,
-            '--ignore-existing-policies'  => true,
+            '--all' => true,
+            '--option' => 'permissions',
+            '--panel' => 'dashboard',
+            '--no-interaction' => true,
         ]);
 
-        $user = User::where('username', $adminUsername)->first();
+        $username = (string) config('app.admin.username');
+        $password = (string) config('app.admin.password');
 
-        if ($user && !$user->hasRole('super_admin')) {
-
-            $roleExists = \Spatie\Permission\Models\Role::where('name', 'super_admin')->exists();
-
-            if ($roleExists) {
-                $user->assignRole('super_admin');
-            }
+        if ($username === '' || $password === '') {
+            throw new RuntimeException('APP_ADMIN_USERNAME / APP_ADMIN_PASSWORD tanımlı değil.');
         }
+
+        $admin = User::withoutGlobalScopes()->firstOrNew(['username' => $username]);
+
+        $admin->fill([
+            'name' => $admin->name ?: 'Sistem Yöneticisi',
+            'email' => $admin->email ?: config('app.admin.email'),
+            'status' => UserStatusEnum::ACTIVE,
+        ]);
+
+        if (! $admin->exists || ! Hash::check($password, (string) $admin->password)) {
+            $admin->password = Hash::make($password);
+        }
+
+        $admin->deleted_at = null;
+        $admin->save();
+
+        $admin->assignRole(Role::findOrCreate('super_admin', 'web'));
     }
-//    public function run(): void
-//    {
-//        $checkUserTable = User::count();
-//        if ($checkUserTable == 0) {
-//            User::create([
-//                'employee_id' => uuid_create(UUID_TYPE_RANDOM),
-//                'tc_no' => '00000000000',
-//                'name' => 'Admin',
-//                'email' => 'sa@app.com',
-//                'password' => 'password',
-//                'status' => ManagerStatusEnum::ACTIVE,
-//                'created_by' => 1,
-//            ]);
-//        }
-//    }
 }
