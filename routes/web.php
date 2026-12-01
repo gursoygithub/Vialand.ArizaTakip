@@ -16,6 +16,14 @@ Route::prefix('auth')
         Route::post('/', 'login')->name('login.submit');
     });
 
+Route::prefix('auth')
+    ->controller(\App\Http\Controllers\KeycloakController::class)
+    ->middleware('guest')
+    ->group(function () {
+        Route::get('/keycloak', 'redirect')->name('login.keycloak');
+        Route::get('/callback', 'callback')->name('login.keycloak.callback');
+    });
+
 /**
  * Lightweight unread-count endpoint kept for any client that wants to
  * poll the bell badge count. The realtime sound + desktop notification

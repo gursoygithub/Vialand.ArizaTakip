@@ -38,6 +38,13 @@ tekrarlanmamalı.
 - Attributes synced via `App\Ldap\AttributeHandler`, called in `AppServiceProvider` on `Synchronized` event
 - **First login**: user gets `default` role → zero permissions → admin must assign a real role
 
+## Keycloak SSO (GYS, Adım 1)
+- Socialite + socialiteproviders/keycloak, OIDC authorization code + PKCE. Off unless `KEYCLOAK_ENABLED=true`; then `/auth` shows a "Kurumsal Hesapla Giriş Yap" button beside the SA/LDAP form (both keep working)
+- Routes: `/auth/keycloak` → Keycloak, `/auth/callback` (must equal `KEYCLOAK_REDIRECT_URI`). Config `services.keycloak`; `KEYCLOAK_CLIENT_SECRET` only in the server `.env`
+- `KeycloakLoginService`: account by `users.keycloak_sub`, else (first Keycloak login) by `preferred_username` = AD username, else by e-mail; then stores the sub. Unknown person → new account with `default` role (new account needs an e-mail). Refused: inactive account, account bound to another sub
+- Roles still come from the panel (Shield); nothing is read from GYS.Identity yet (guide's Adım 2 not built)
+- Logout: `App\Http\Responses\LogoutResponse` (bound in `AppServiceProvider`) sends Keycloak users to Keycloak's end-session with `id_token_hint`, back to `/auth`. Keycloak client needs `/auth` as a valid post-logout redirect URI
+
 ## Shield (Permissions)
 - `default` role: zero permissions, always
 - All authorization via `$this->authorize()`, `@can()`, or Filament policies — never hardcode role names

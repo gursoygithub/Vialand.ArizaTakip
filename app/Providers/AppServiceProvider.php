@@ -15,6 +15,14 @@ use LdapRecord\Laravel\Events\Import\Synchronized;
 
 class AppServiceProvider extends ServiceProvider
 {
+    public function register(): void
+    {
+        $this->app->bind(
+            \Filament\Http\Responses\Auth\Contracts\LogoutResponse::class,
+            \App\Http\Responses\LogoutResponse::class,
+        );
+    }
+
     public function boot(): void
     {
         Carbon::setLocale('tr');
@@ -51,6 +59,19 @@ class AppServiceProvider extends ServiceProvider
             $handler = new AttributeHandler();
             $handler->handle($event->object, $event->model);
             $event->model->save();
+        });
+
+        Event::listen(function (\SocialiteProviders\Manager\SocialiteWasCalled $event): void {
+            $event->extendSocialite('keycloak', \App\Support\KeycloakProvider::class);
+        });
+
+        // The session is wiped right after logout; keep the Keycloak ID
+        // token for this request so LogoutResponse can sign out there too.
+        Event::listen(function (\Illuminate\Auth\Events\Logout $event): void {
+            request()->attributes->set(
+                \App\Http\Responses\LogoutResponse::ID_TOKEN_ATTRIBUTE,
+                session()->pull(\App\Http\Controllers\KeycloakController::ID_TOKEN_SESSION_KEY),
+            );
         });
 
         Event::listen(

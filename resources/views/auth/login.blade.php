@@ -52,6 +52,19 @@
                 </div>
             @endif
 
+            @if (\App\Http\Controllers\KeycloakController::enabled())
+                <a href="{{ route('login.keycloak') }}"
+                    class="flex w-full items-center justify-center gap-2 py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 shadow-sm">
+                    {{ __('ui.keycloak_login_button') }}
+                </a>
+
+                <div class="my-6 flex items-center gap-3 text-xs text-gray-400">
+                    <span class="h-px flex-1 bg-gray-200"></span>
+                    {{ __('ui.keycloak_or_password') }}
+                    <span class="h-px flex-1 bg-gray-200"></span>
+                </div>
+            @endif
+
             <form method="POST" action="{{ route('login.submit') }}" class="space-y-5">
                 @csrf
 

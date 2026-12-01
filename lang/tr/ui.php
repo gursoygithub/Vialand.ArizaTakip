@@ -1274,4 +1274,9 @@ return [
     'employee_team_count' => ':count ekip',
     'employee_team_count_supervised' => ':count ekip · :supervised amir',
     'employee_summary_rates' => 'Son 30 gün: :last30 · Tüm zamanlar: :all · Hedef: :target',
+
+    'keycloak_login_button' => 'Kurumsal Hesapla Giriş Yap',
+    'keycloak_or_password' => 'veya kullanıcı adı ve parola ile',
+    'keycloak_login_failed' => 'Kurumsal hesapla giriş yapılamadı. Lütfen tekrar deneyin.',
+    'keycloak_account_conflict' => 'Bu hesap başka bir kurumsal kimliğe bağlı. Lütfen sistem yöneticisine başvurun.',
 ];
