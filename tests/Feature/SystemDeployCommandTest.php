@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Employee;
 use App\Models\User;
+use App\Services\EmployeeService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Process\PendingProcess;
@@ -10,6 +12,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Mockery\MockInterface;
 use Tests\TestCase;
 
 /**
@@ -32,11 +35,26 @@ class SystemDeployCommandTest extends TestCase
             'app.admin.password' => 'GucluParola2026',
             'auth.ldap_login_enabled' => false,
             'services.keycloak.enabled' => false,
-            'database.connections.sqlsrv2' => null,
+            'database.connections.sqlsrv2' => ['driver' => 'sqlite', 'database' => ':memory:'],
             'queue.default' => 'sync',
         ]);
 
         Storage::fake('s3');
+        $this->hrReturns(3);
+    }
+
+    /**
+     * The HR sync brings the given number of active people.
+     */
+    private function hrReturns(int $people): void
+    {
+        $this->mock(EmployeeService::class, function (MockInterface $mock) use ($people): void {
+            $mock->shouldReceive('getEmployees')->andReturnUsing(function () use ($people): int {
+                Employee::factory()->count($people)->create();
+
+                return $people;
+            });
+        });
     }
 
     protected function tearDown(): void
@@ -75,6 +93,48 @@ class SystemDeployCommandTest extends TestCase
         $this->assertFalse(app()->maintenanceMode()->active());
         Process::assertRan(fn (PendingProcess $process): bool => in_array('--verify-only', (array) $process->command, true));
         $this->assertSame([], array_diff(array_map('basename', glob(app_path('Policies/*.php'))), ['AreaPolicy.php', 'CompanyPolicy.php', 'EmployeePolicy.php', 'HolidayPolicy.php', 'RolePolicy.php', 'SubAreaPolicy.php', 'TeamPolicy.php', 'TicketTypePolicy.php', 'UserPolicy.php', 'WorkCalendarPolicy.php']), 'no policy files are generated');
+    }
+
+    public function test_fresh_install_loads_the_personnel_before_opening(): void
+    {
+        $this->fakeVerification($this->passedVerification());
+
+        $this->artisan('system:deploy --fresh')
+            ->expectsOutputToContain('3 aktif personel')
+            ->assertExitCode(0);
+
+        $this->assertSame(3, Employee::query()->count());
+    }
+
+    public function test_fresh_install_does_not_open_without_personnel(): void
+    {
+        $this->hrReturns(0);
+        $this->fakeVerification($this->passedVerification());
+
+        $this->artisan('system:deploy --fresh')
+            ->expectsOutputToContain('hiç aktif personel gelmedi')
+            ->assertExitCode(1);
+
+        $this->assertTrue(app()->maintenanceMode()->active());
+    }
+
+    public function test_unreachable_hr_source_blocks_a_fresh_install_but_only_warns_on_update(): void
+    {
+        config(['database.connections.sqlsrv2' => null]);
+        $this->fakeVerification($this->passedVerification());
+
+        $this->artisan('system:deploy --fresh')
+            ->expectsOutputToContain('ilk kurulumda personel listesi alınamaz')
+            ->assertExitCode(1);
+        $this->assertFalse(app()->maintenanceMode()->active(), 'nothing was touched');
+
+        $this->mock(EmployeeService::class, fn (MockInterface $mock) => $mock->shouldReceive('getEmployees')->andThrow(new \RuntimeException('MSSQL kapalı')));
+        Employee::factory()->create();
+
+        $this->artisan('system:deploy')
+            ->expectsOutputToContain('personel senkronu çalışmaz')
+            ->expectsOutputToContain('Senkron başarısız')
+            ->assertExitCode(0);
     }
 
     public function test_weak_administrator_password_stops_before_anything_is_touched(): void

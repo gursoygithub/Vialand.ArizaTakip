@@ -2,8 +2,11 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\ActiveStatusEnum;
 use App\Enums\UserStatusEnum;
+use App\Models\Employee;
 use App\Models\User;
+use App\Services\EmployeeService;
 use App\Settings\GeneralSettings;
 use Closure;
 use Database\Seeders\DatabaseSeeder;
@@ -72,6 +75,8 @@ class SystemDeployCommand extends Command
 
     private ?User $admin = null;
 
+    private bool $fresh = false;
+
     /** @var array<int, string> */
     private array $policiesBefore = [];
 
@@ -81,7 +86,7 @@ class SystemDeployCommand extends Command
             return $this->verifyOnly($kernel);
         }
 
-        $fresh = (bool) $this->option('fresh');
+        $fresh = $this->fresh = (bool) $this->option('fresh');
         $this->banner($fresh);
 
         // ── 1. Checks: the running system is not touched ────────────────
@@ -112,6 +117,7 @@ class SystemDeployCommand extends Command
             'Bakım moduna alma' => fn () => $this->maintenance(true),
             'Veritabanı şeması' => fn () => $this->migrate(),
             'Roller, yetkiler ve SA' => fn () => $this->seedAccess(),
+            'Personel verisi (İK)' => fn () => $this->syncPersonnel(),
             'Sistem ayarları' => fn () => $this->checkSettings(),
             'Kuyruk' => fn () => $this->checkQueue(),
             'Önbellekler' => fn () => $this->cache(),
@@ -428,17 +434,28 @@ class SystemDeployCommand extends Command
      */
     private function checkHrSource(): array|string
     {
+        // A first install without personnel is not a working system.
+        $problem = null;
+
         if (! config('database.connections.sqlsrv2')) {
-            return [self::WARN, 'sqlsrv2 bağlantısı tanımlı değil: personel senkronu çalışmaz'];
+            $problem = 'sqlsrv2 bağlantısı tanımlı değil';
+        } else {
+            try {
+                DB::connection('sqlsrv2')->select('select 1 as ok');
+            } catch (Throwable $exception) {
+                $problem = 'Ulaşılamıyor ('.Str::limit($exception->getMessage(), 80).')';
+            }
         }
 
-        try {
-            DB::connection('sqlsrv2')->select('select 1 as ok');
-        } catch (Throwable $exception) {
-            return [self::WARN, 'Ulaşılamıyor; personel senkronu çalışmaz ('.Str::limit($exception->getMessage(), 80).')'];
+        if ($problem === null) {
+            return 'MSSQL bağlantısı çalışıyor';
         }
 
-        return 'MSSQL bağlantısı çalışıyor';
+        if ($this->fresh) {
+            throw new RuntimeException($problem.': ilk kurulumda personel listesi alınamaz.');
+        }
+
+        return [self::WARN, $problem.': personel senkronu çalışmaz'];
     }
 
     // ── Phase 2 ─────────────────────────────────────────────────────────
@@ -510,6 +527,39 @@ class SystemDeployCommand extends Command
         }
 
         return Role::query()->count().' rol · '.$permissions.' yetki · SA hazır';
+    }
+
+    /**
+     * The personnel list is loaded during the install, so teams, pickers and
+     * requests work the moment the system opens. A first install stops when
+     * no active person arrives; an update only warns (the 5-minute sync
+     * keeps trying).
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function syncPersonnel(): array|string
+    {
+        try {
+            $processed = app(EmployeeService::class)->getEmployees();
+        } catch (Throwable $exception) {
+            if ($this->fresh) {
+                throw $exception;
+            }
+
+            return [self::WARN, 'Senkron başarısız; mevcut liste kullanılıyor ('.Str::limit($exception->getMessage(), 100).')'];
+        }
+
+        $active = Employee::query()->where('status', ActiveStatusEnum::ACTIVE)->count();
+
+        if ($active === 0) {
+            if ($this->fresh) {
+                throw new RuntimeException('İK kaynağından hiç aktif personel gelmedi.');
+            }
+
+            return [self::WARN, 'Hiç aktif personel yok'];
+        }
+
+        return number_format($processed, 0, ',', '.').' kayıt işlendi · '.number_format($active, 0, ',', '.').' aktif personel';
     }
 
     /**
