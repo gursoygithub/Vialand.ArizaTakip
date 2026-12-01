@@ -8,7 +8,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
-use Illuminate\View\View;
 use Laravel\Socialite\Facades\Socialite;
 use Symfony\Component\HttpFoundation\RedirectResponse as SymfonyRedirect;
 use Throwable;
@@ -20,8 +19,6 @@ use Throwable;
 class KeycloakController extends Controller
 {
     public const ID_TOKEN_SESSION_KEY = 'keycloak_id_token';
-
-    public const CLAIMS_SESSION_KEY = 'keycloak_claims';
 
     public function __construct(protected KeycloakLoginService $loginService) {}
 
@@ -60,49 +57,7 @@ class KeycloakController extends Controller
         $request->session()->regenerate();
         $request->session()->put(self::ID_TOKEN_SESSION_KEY, $provider->idToken());
 
-        // Only the decoded contents: the access token itself never leaves
-        // this request.
-        $request->session()->put(self::CLAIMS_SESSION_KEY, [
-            'id_token' => self::jwtClaims($provider->idToken()),
-            'access_token' => self::jwtClaims($keycloakUser->token ?? null),
-            'userinfo' => $keycloakUser->getRaw(),
-        ]);
-
         return redirect()->intended(route('filament.dashboard.pages.dashboard'));
-    }
-
-    /**
-     * Temporary page for GYS: what Keycloak tells us about the signed-in
-     * super admin. On only while KEYCLOAK_SHOW_CLAIMS is set.
-     */
-    public function claims(Request $request): View
-    {
-        abort_unless(self::enabled() && config('services.keycloak.show_claims'), 404);
-        abort_unless($request->user()?->hasRole('super_admin'), 403);
-
-        return view('auth.keycloak-claims', [
-            'claims' => $request->session()->get(self::CLAIMS_SESSION_KEY),
-            'idToken' => $request->session()->get(self::ID_TOKEN_SESSION_KEY),
-        ]);
-    }
-
-    /**
-     * The payload of a JWT, without checking the signature: the token came
-     * straight from Keycloak's token endpoint over TLS and is only shown.
-     *
-     * @return array<string, mixed>
-     */
-    public static function jwtClaims(?string $jwt): array
-    {
-        $parts = explode('.', (string) $jwt);
-
-        if (count($parts) !== 3) {
-            return [];
-        }
-
-        $payload = json_decode((string) base64_decode(strtr($parts[1], '-_', '+/'), true), true);
-
-        return is_array($payload) ? $payload : [];
     }
 
     public static function enabled(): bool

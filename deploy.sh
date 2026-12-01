@@ -32,6 +32,45 @@ ok()    { printf '  %s✔%s %s\n' "$GREEN" "$RESET" "$1"; }
 fail()  { printf '\n  %s%s✖ %s%s\n\n' "$RED" "$BOLD" "$1" "$RESET"; exit 1; }
 
 trap 'fail "Beklenmeyen hata (satır $LINENO). Yukarıdaki çıktıya bakın."' ERR
+trap '[[ -t 1 ]] && printf "\e[?25h"' EXIT
+
+elapsed() { local s=$(( SECONDS - $1 )); printf '%d:%02d' $(( s / 60 )) $(( s % 60 )); }
+
+# Runs a long command and shows it is alive: a spinner, the elapsed time and
+# the line the command printed last. On failure the last lines are shown.
+run_live() {
+    local label="$1"; shift
+    local log status=0 start=$SECONDS i=0 last width
+    log="$(mktemp)"
+
+    if [[ ! -t 1 ]]; then
+        "$@" >"$log" 2>&1 || status=$?
+    else
+        local frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+        width=$(( ${COLUMNS:-$(tput cols 2>/dev/null || echo 100)} - ${#label} - 16 ))
+        (( width < 20 )) && width=20
+        "$@" >"$log" 2>&1 &
+        local pid=$!
+        printf '\e[?25l'
+        while kill -0 "$pid" 2>/dev/null; do
+            last="$(tail -n 1 "$log" 2>/dev/null | tr -d '\r' | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | cut -c1-"$width")"
+            printf '\r\e[2K  %s%s%s %s %s%s%s  %s%s%s' "$BLUE" "${frames[i++ % 10]}" "$RESET" "$label" "$GRAY" "$(elapsed "$start")" "$RESET" "$GRAY" "$last" "$RESET"
+            sleep 0.2
+        done
+        wait "$pid" || status=$?
+        printf '\r\e[2K\e[?25h'
+    fi
+
+    if (( status != 0 )); then
+        printf '  %s✖%s %s %s(%s)%s\n' "$RED" "$RESET" "$label" "$GRAY" "$(elapsed "$start")" "$RESET"
+        tail -n 25 "$log" | sed "s/^/    ${GRAY}│${RESET} /"
+        rm -f "$log"
+        return "$status"
+    fi
+
+    rm -f "$log"
+    ok "$label $GRAY($(elapsed "$start"))$RESET"
+}
 
 printf '\n%s%sTalep Yönetim Sistemi · Deploy%s  %s%s · %s · %s%s\n' \
     "$BLUE" "$BOLD" "$RESET" "$GRAY" "$PROJECT" "$COMPOSE_FILE" "$(date '+%d.%m.%Y %H:%M')" "$RESET"
@@ -47,7 +86,7 @@ fi
 
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 BEFORE="$(git rev-parse --short HEAD)"
-git fetch --quiet origin "$BRANCH"
+run_live "Uzak depo kontrol ediliyor" git fetch --quiet origin "$BRANCH" || fail "git fetch başarısız."
 INCOMING="$(git log --oneline HEAD..origin/"$BRANCH")"
 
 if [[ -n "$INCOMING" ]]; then
@@ -60,7 +99,9 @@ fi
 
 # ── 2. İmaj ve konteyner ─────────────────────────────────────────────────
 step "İmaj ve konteyner"
-docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d --build --quiet-pull 2>&1 | sed "s/^/  ${GRAY}│${RESET} /" | tail -n 8
+export BUILDKIT_PROGRESS=plain
+run_live "İmaj derleniyor" docker compose -p "$PROJECT" -f "$COMPOSE_FILE" build || fail "İmaj derlenemedi."
+run_live "Konteyner başlatılıyor" docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d || fail "Konteyner başlatılamadı."
 
 CONTAINER="$(docker compose -p "$PROJECT" -f "$COMPOSE_FILE" ps -q "$SERVICE")"
 [[ -n "$CONTAINER" ]] || fail "'$SERVICE' konteyneri bulunamadı."
@@ -74,8 +115,7 @@ ok "Konteyner çalışıyor ($(docker inspect -f '{{.Name}}' "$CONTAINER" | tr -
 
 # ── 3. Bağımlılıklar ─────────────────────────────────────────────────────
 step "PHP bağımlılıkları"
-docker exec "$CONTAINER" composer install --no-dev --optimize-autoloader --no-interaction --no-progress --quiet
-ok "composer install (--no-dev, optimize)"
+run_live "composer install" docker exec "$CONTAINER" composer install --no-dev --optimize-autoloader --no-interaction --no-progress || fail "Bağımlılıklar kurulamadı."
 
 # ── 4. Kurulum ve doğrulama ──────────────────────────────────────────────
 step "Kurulum ve doğrulama"
