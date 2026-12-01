@@ -1,3 +1,7 @@
+@php
+    $keycloakEnabled = \App\Http\Controllers\KeycloakController::enabled();
+    $passwordFormOpen = ! $keycloakEnabled || filled(old('username'));
+@endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 
@@ -6,139 +10,249 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <title>{{ __('ui.login') }} · {{ __('ui.app_name') }}</title>
+    <title>{{ __('ui.login') }} · {{ config('app.name') }}</title>
 
-    <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700" rel="stylesheet" />
+    <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700" rel="stylesheet" />
 
-    <!-- Styles / Scripts -->
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    {{-- Self-contained: the page must not depend on the Vite build being current. --}}
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        :root {
+            --brand: #1d4ed8;
+            --brand-dark: #1e3a8a;
+            --brand-hover: #1e40af;
+            --ink: #0f172a;
+            --muted: #64748b;
+            --line: #e2e8f0;
+            --surface: #ffffff;
+            --bg: #f1f5f9;
+            --danger-bg: #fef2f2;
+            --danger-line: #fecaca;
+            --danger-ink: #b91c1c;
+        }
+        html, body { margin: 0; height: 100%; }
+        body {
+            font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+            color: var(--ink);
+            background: var(--bg);
+            -webkit-font-smoothing: antialiased;
+        }
+        .layout { display: flex; min-height: 100vh; }
+
+        .brand-panel {
+            display: none;
+            position: relative;
+            overflow: hidden;
+            flex: 1 1 50%;
+            padding: 56px;
+            color: #fff;
+            background: linear-gradient(150deg, var(--brand) 0%, var(--brand-dark) 100%);
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .brand-panel::after {
+            content: '';
+            position: absolute;
+            right: -160px;
+            bottom: -160px;
+            width: 480px;
+            height: 480px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, .12);
+            box-shadow: 0 0 0 80px rgba(255, 255, 255, .03), 0 0 0 160px rgba(255, 255, 255, .02);
+        }
+        .brand-mark { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 15px; letter-spacing: .01em; }
+        .brand-mark .logo {
+            display: grid; place-items: center;
+            width: 40px; height: 40px; border-radius: 10px;
+            background: rgba(255, 255, 255, .14);
+        }
+        .brand-copy h2 { margin: 0 0 12px; font-size: 32px; line-height: 1.2; font-weight: 700; max-width: 420px; }
+        .brand-copy p { margin: 0; font-size: 15px; line-height: 1.6; color: rgba(255, 255, 255, .78); max-width: 400px; }
+        .brand-foot { font-size: 13px; color: rgba(255, 255, 255, .6); }
+
+        .form-panel {
+            flex: 1 1 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 32px 16px;
+        }
+        .form-box { width: 100%; max-width: 400px; }
+        .mobile-mark { display: flex; align-items: center; gap: 10px; margin-bottom: 32px; font-weight: 600; color: var(--brand); }
+        .mobile-mark .logo { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--brand); color: #fff; }
+
+        h1 { margin: 0 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -.01em; }
+        .lead { margin: 0 0 28px; color: var(--muted); font-size: 15px; }
+
+        .alert {
+            display: flex; gap: 10px; align-items: flex-start;
+            margin-bottom: 20px; padding: 12px 14px;
+            border: 1px solid var(--danger-line); border-radius: 10px;
+            background: var(--danger-bg); color: var(--danger-ink);
+            font-size: 14px; line-height: 1.45;
+        }
+        .alert svg { flex: none; margin-top: 1px; }
+
+        .btn {
+            display: flex; align-items: center; justify-content: center; gap: 10px;
+            width: 100%; height: 48px; padding: 0 16px;
+            border-radius: 10px; border: 1px solid transparent;
+            font: inherit; font-size: 15px; font-weight: 600;
+            text-decoration: none; cursor: pointer;
+            transition: background-color .15s, border-color .15s, box-shadow .15s;
+        }
+        .btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(29, 78, 216, .3); }
+        .btn-primary { background: var(--brand); color: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .12); }
+        .btn-primary:hover { background: var(--brand-hover); }
+        .btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--line); }
+        .btn-secondary:hover { border-color: #cbd5e1; background: #f8fafc; }
+
+        .divider { display: flex; align-items: center; gap: 12px; margin: 24px 0; color: var(--muted); font-size: 13px; }
+        .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+
+        details > summary { list-style: none; }
+        details > summary::-webkit-details-marker { display: none; }
+        details[open] > summary { display: none; }
+
+        .field { margin-bottom: 16px; }
+        .field label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; }
+        .input-wrap { position: relative; }
+        .input-wrap input {
+            width: 100%; height: 46px; padding: 0 44px 0 14px;
+            border: 1px solid #cbd5e1; border-radius: 10px;
+            background: var(--surface); color: var(--ink);
+            font: inherit; font-size: 15px;
+            transition: border-color .15s, box-shadow .15s;
+        }
+        .input-wrap input::placeholder { color: #94a3b8; }
+        .input-wrap input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(29, 78, 216, .15); }
+        .toggle-password {
+            position: absolute; top: 0; right: 0; height: 46px; width: 44px;
+            display: grid; place-items: center;
+            border: 0; background: none; color: var(--muted); cursor: pointer;
+        }
+        .toggle-password:hover { color: var(--ink); }
+        .password-form .btn { margin-top: 8px; }
+
+        .footnote { margin-top: 28px; font-size: 13px; color: var(--muted); text-align: center; }
+
+        @media (min-width: 960px) {
+            .brand-panel { display: flex; }
+            .mobile-mark { display: none; }
+        }
+    </style>
 </head>
 
-<body class="min-h-screen flex items-center justify-center p-4"
-    style="background-image: linear-gradient(135deg, #f8fafc 0%, #e0e7ff 100%);">
-
-    <div class="w-full max-w-md">
-        <!-- Brand -->
-        <div class="text-center mb-8">
-            <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-blue-600 text-white shadow-md mb-4">
-                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
-                </svg>
-            </div>
-            <h1 class="text-3xl font-bold text-gray-900 tracking-tight">
-                {{ env('APP_NAME') }}
-            </h1>
-            <p class="mt-2 text-sm text-gray-600">
+<body>
+    <div class="layout">
+        <aside class="brand-panel">
+            <div class="brand-mark">
+                <span class="logo">
+                    <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+                    </svg>
+                </span>
                 {{ __('ui.gursoy_group') }}
-            </p>
-        </div>
+            </div>
 
-        <!-- Login Card -->
-        <div class="bg-white rounded-2xl shadow-xl border border-gray-100 p-8">
-            <!-- Error Messages -->
-            @if ($errors->any())
-                <div class="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg">
-                    <div class="flex items-center gap-2 text-red-700">
-                        <svg class="w-5 h-5 shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                            <path fill-rule="evenodd"
-                                d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z"
-                                clip-rule="evenodd" />
+            <div class="brand-copy">
+                <h2>{{ config('app.name') }}</h2>
+                <p>{{ __('ui.login_tagline') }}</p>
+            </div>
+
+            <div class="brand-foot">© {{ now()->year }} {{ __('ui.gursoy_group') }}</div>
+        </aside>
+
+        <main class="form-panel">
+            <div class="form-box">
+                <div class="mobile-mark">
+                    <span class="logo">
+                        <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
                         </svg>
-                        <span class="text-sm font-medium">{{ $errors->first() }}</span>
+                    </span>
+                    {{ config('app.name') }}
+                </div>
+
+                <h1>{{ __('ui.login') }}</h1>
+                <p class="lead">{{ __('ui.corporate_login_hint') }}</p>
+
+                @if ($errors->any())
+                    <div class="alert" role="alert">
+                        <svg width="18" height="18" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                            <path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm-.75-11.5a.75.75 0 0 1 1.5 0v4a.75.75 0 0 1-1.5 0v-4zM10 14.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z" clip-rule="evenodd" />
+                        </svg>
+                        <span>{{ $errors->first() }}</span>
                     </div>
-                </div>
-            @endif
+                @endif
 
-            @if (\App\Http\Controllers\KeycloakController::enabled())
-                <a href="{{ route('login.keycloak') }}"
-                    class="flex w-full items-center justify-center gap-2 py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 shadow-sm">
-                    {{ __('ui.keycloak_login_button') }}
-                </a>
+                @if ($keycloakEnabled)
+                    <a href="{{ route('login.keycloak') }}" class="btn btn-primary">
+                        <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4" />
+                        </svg>
+                        {{ __('ui.keycloak_login_button') }}
+                    </a>
 
-                <div class="my-6 flex items-center gap-3 text-xs text-gray-400">
-                    <span class="h-px flex-1 bg-gray-200"></span>
-                    {{ __('ui.keycloak_or_password') }}
-                    <span class="h-px flex-1 bg-gray-200"></span>
-                </div>
-            @endif
+                    <div class="divider">{{ __('ui.or') }}</div>
+                @endif
 
-            <form method="POST" action="{{ route('login.submit') }}" class="space-y-5">
-                @csrf
+                <details @if ($passwordFormOpen) open @endif>
+                    <summary class="btn btn-secondary">{{ __('ui.login_with_password') }}</summary>
 
-                <!-- Username Field -->
-                <div>
-                    <label for="username" class="block text-sm font-medium text-gray-700 mb-2">
-                        {{ __('ui.username') }}
-                    </label>
-                    <div class="relative">
-                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                            </svg>
+                    <form method="POST" action="{{ route('login.submit') }}" class="password-form">
+                        @csrf
+
+                        <div class="field">
+                            <label for="username">{{ __('ui.username') }}</label>
+                            <div class="input-wrap">
+                                <input type="text" name="username" id="username" value="{{ old('username') }}" required
+                                    autocomplete="username" placeholder="{{ __('ui.enter_username') }}"
+                                    @if (! $keycloakEnabled || filled(old('username'))) autofocus @endif>
+                            </div>
                         </div>
-                        <input type="text" name="username" id="username" value="{{ old('username') }}" required
-                            autofocus autocomplete="username"
-                            placeholder="Kullanıcı adınızı giriniz"
-                            class="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg bg-white text-gray-900 placeholder-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors">
-                    </div>
-                </div>
 
-                <!-- Password Field with show/hide toggle -->
-                <div x-data="{ show: false }">
-                    <label for="password" class="block text-sm font-medium text-gray-700 mb-2">
-                        {{ __('ui.password') }}
-                    </label>
-                    <div class="relative">
-                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                            </svg>
+                        <div class="field">
+                            <label for="password">{{ __('ui.password') }}</label>
+                            <div class="input-wrap">
+                                <input type="password" name="password" id="password" required
+                                    autocomplete="current-password" placeholder="{{ __('ui.enter_password') }}">
+                                <button type="button" class="toggle-password" data-toggle-password
+                                    aria-label="{{ __('ui.show_password') }}"
+                                    data-label-show="{{ __('ui.show_password') }}"
+                                    data-label-hide="{{ __('ui.hide_password') }}">
+                                    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.5 12C3.8 7.9 7.5 5 12 5s8.2 2.9 9.5 7c-1.3 4.1-5 7-9.5 7s-8.2-2.9-9.5-7z" />
+                                        <circle cx="12" cy="12" r="3" />
+                                    </svg>
+                                </button>
+                            </div>
                         </div>
-                        <input :type="show ? 'text' : 'password'" name="password" id="password" required
-                            autocomplete="current-password"
-                            placeholder="Parolanızı giriniz"
-                            class="w-full pl-10 pr-12 py-3 border border-gray-300 rounded-lg bg-white text-gray-900 placeholder-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors">
-                        <button type="button" @click="show = !show"
-                            class="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-500 hover:text-gray-700 focus:outline-none"
-                            :aria-label="show ? 'Parolayı gizle' : 'Parolayı göster'">
-                            <!-- Eye icon (show password) -->
-                            <svg x-show="!show" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                            </svg>
-                            <!-- Eye-slash icon (hide password) -->
-                            <svg x-show="show" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"
-                                style="display: none;">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M13.875 18.825A10.05 10.05 0 0112 19c-4.477 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
-                            </svg>
+
+                        <button type="submit" class="btn {{ $keycloakEnabled ? 'btn-secondary' : 'btn-primary' }}">
+                            {{ __('ui.login') }}
                         </button>
-                    </div>
-                </div>
+                    </form>
+                </details>
 
-                <!-- Submit Button -->
-                <button type="submit"
-                    class="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 shadow-sm">
-                    {{ __('ui.login') }}
-                </button>
-            </form>
-        </div>
-
-        <!-- Footer note -->
-        <p class="mt-6 text-center text-sm text-gray-500">
-            {{ __('ui.corporate_login_hint') }}
-        </p>
+                <p class="footnote">{{ __('ui.login_help') }}</p>
+            </div>
+        </main>
     </div>
 
-    <!-- Alpine.js for show/hide password toggle -->
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script>
+        document.querySelectorAll('[data-toggle-password]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                var input = document.getElementById('password');
+                var show = input.type === 'password';
+                input.type = show ? 'text' : 'password';
+                button.setAttribute('aria-label', show ? button.dataset.labelHide : button.dataset.labelShow);
+            });
+        });
+    </script>
 </body>
 
 </html>

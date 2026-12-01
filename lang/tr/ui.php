@@ -1276,7 +1276,12 @@ return [
     'employee_summary_rates' => 'Son 30 gün: :last30 · Tüm zamanlar: :all · Hedef: :target',
 
     'keycloak_login_button' => 'Kurumsal Hesapla Giriş Yap',
-    'keycloak_or_password' => 'veya kullanıcı adı ve parola ile',
+    'or' => 'veya',
+    'login_with_password' => 'Kullanıcı adı ve parola ile giriş',
+    'show_password' => 'Parolayı göster',
+    'hide_password' => 'Parolayı gizle',
+    'login_tagline' => 'Taleplerinizi tek yerden açın, ekiplere iletin ve çözülene kadar takip edin.',
+    'login_help' => 'Giriş yapamıyorsanız BT Destek ekibine başvurun.',
     'keycloak_login_failed' => 'Kurumsal hesapla giriş yapılamadı. Lütfen tekrar deneyin.',
     'keycloak_account_conflict' => 'Bu hesap başka bir kurumsal kimliğe bağlı. Lütfen sistem yöneticisine başvurun.',
 ];
