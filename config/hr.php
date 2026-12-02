@@ -1,0 +1,29 @@
+<?php
+
+/*
+ * Personnel source. "mssql": the old _TGRY_PERSONEL view, read every five
+ * minutes (employee:sync). "kafka": GYS.HR's personnel feed
+ * (hr.personnel.changed.v1), consumed continuously by hr:consume-personnel.
+ */
+return [
+
+    'source' => env('HR_SOURCE', 'mssql'),
+
+    'kafka' => [
+        'brokers' => env('HR_KAFKA_BROKERS'),
+        'topic' => env('HR_KAFKA_TOPIC', 'gys.hr.dev.personnel.v1'),
+        'group_id' => env('HR_KAFKA_GROUP_ID', 'gys.ticket.personnel'),
+        'security_protocol' => env('HR_KAFKA_SECURITY_PROTOCOL', 'SASL_SSL'),
+        'sasl_mechanism' => env('HR_KAFKA_SASL_MECHANISM', 'PLAIN'),
+        'username' => env('HR_KAFKA_USERNAME'),
+        'password' => env('HR_KAFKA_PASSWORD'),
+        'ca_location' => env('HR_KAFKA_CA_LOCATION'),
+
+        // Only messages of this tenant are processed (tenant isolation).
+        'tenant_id' => env('HR_KAFKA_TENANT_ID'),
+
+        // Handled event ids are kept this long to drop repeated messages.
+        'inbox_days' => (int) env('HR_KAFKA_INBOX_DAYS', 30),
+    ],
+
+];

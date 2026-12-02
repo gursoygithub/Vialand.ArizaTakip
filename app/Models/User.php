@@ -171,15 +171,23 @@ class User extends Authenticatable implements FilamentUser
     }
 
     /**
-     * The person behind this account: by the TC kimlik no from AD
-     * (employeeID) when HR has it, otherwise by e-mail. Among several HR
-     * records of the person the active (and newest) one wins.
+     * The person behind this account: by the Keycloak account HR names
+     * (employees.keycloak_sub), else by the TC kimlik no from AD (employeeID)
+     * when HR has it, otherwise by e-mail. Among several HR records of the
+     * person the active (and newest) one wins.
      *
      * Eager loading runs on a blank model and so always matches by e-mail;
      * access checks use the lazy relation / employeeIds().
      */
     public function employee()
     {
+        // HR (Kafka) names the Keycloak account of each person: the surest link.
+        if (filled($this->keycloak_sub) && Employee::query()->where('keycloak_sub', $this->keycloak_sub)->exists()) {
+            return $this->hasOne(Employee::class, 'keycloak_sub', 'keycloak_sub')
+                ->orderByDesc('status')
+                ->orderByDesc('id');
+        }
+
         $byTc = filled($this->tc_no) && Employee::query()->where('tc_no', $this->tc_no)->exists();
 
         return $this->hasOne(Employee::class, $byTc ? 'tc_no' : 'email', $byTc ? 'tc_no' : 'email')

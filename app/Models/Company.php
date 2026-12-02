@@ -15,7 +15,9 @@ class Company extends Model
     use HasFactory, Notifiable, SoftDeletes, LogsActivity;
 
     protected $fillable = [
+        'external_id',
         'name',
+        'normalized_name',
         'status',
         'created_by',
         'updated_by',
@@ -54,7 +56,8 @@ class Company extends Model
     protected static function booted()
     {
         static::creating(function ($company) {
-            $company->created_by = auth()->id();
+            // Background jobs (HR feed) have no signed-in user: keep theirs.
+            $company->created_by = auth()->id() ?? $company->created_by;
         });
 
         static::updating(function ($company) {

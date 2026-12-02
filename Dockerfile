@@ -49,7 +49,8 @@ RUN apt-get install -y \
     php8.4-readline \
     php8.4-ldap \
     php8.4-pgsql \
-    php8.4-soap
+    php8.4-soap \
+    php8.4-rdkafka
 
 RUN apt-get install -y libssh2-1-dev
 

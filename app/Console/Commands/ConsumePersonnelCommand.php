@@ -1,0 +1,151 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Exceptions\InvalidPersonnelMessageException;
+use App\Services\PersonnelEventHandler;
+use App\Support\RawKafkaDeserializer;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Junges\Kafka\Contracts\ConsumerBuilder;
+use Junges\Kafka\Contracts\ConsumerMessage;
+use Junges\Kafka\Contracts\MessageConsumer;
+use Junges\Kafka\Facades\Kafka;
+
+/**
+ * Reads GYS.HR's personnel feed. Runs for good under Supervisor; with
+ * --until-idle it stops once every partition is read (first load).
+ *
+ * Each message is committed only after it was handled. A broken message is
+ * kept in hr_failed_messages and committed, so the partition never blocks.
+ * A database or network error is retried, then the consumer stops without
+ * committing; Supervisor restarts it and the message is read again.
+ */
+class ConsumePersonnelCommand extends Command
+{
+    protected $signature = 'hr:consume-personnel
+        {--until-idle : Bekleyen mesajlar bitince durur (ilk yükleme ve kurulum için)}';
+
+    protected $description = 'GYS.HR personel yayınını (Kafka) okur ve personel listesini günceller';
+
+    public function handle(PersonnelEventHandler $handler): int
+    {
+        if (config('hr.source') !== 'kafka') {
+            $this->components->info('HR_SOURCE=kafka değil; personel Kafka\'dan okunmuyor.');
+
+            return self::SUCCESS;
+        }
+
+        if (($missing = self::missingSettings()) !== []) {
+            $this->components->error('Eksik ayar: '.implode(', ', $missing));
+
+            return self::FAILURE;
+        }
+
+        $outcomes = [];
+
+        $consumer = $this->builder()
+            ->withHandler(function (ConsumerMessage $message, MessageConsumer $consumer) use ($handler, &$outcomes): void {
+                $outcome = $this->process($handler, $message);
+                $consumer->commit($message);
+                $outcomes[$outcome] = ($outcomes[$outcome] ?? 0) + 1;
+            });
+
+        if ($this->option('until-idle')) {
+            $consumer = $consumer->stopAfterLastMessage();
+        }
+
+        try {
+            $consumer->build()->consume();
+        } catch (\Throwable $exception) {
+            Log::error('İK personel tüketicisi durdu; Supervisor yeniden başlatacak.', ['error' => $exception->getMessage()]);
+            $this->components->error('Tüketici durdu: '.$exception->getMessage());
+
+            // A short pause so a broker or database outage does not spin.
+            sleep($this->option('until-idle') ? 0 : 10);
+
+            return self::FAILURE;
+        }
+
+        $summary = collect($outcomes)->map(fn (int $count, string $outcome): string => "{$outcome}: {$count}")->implode(' · ');
+        $this->components->info('Personel yayını okundu'.($summary !== '' ? ' · '.$summary : ' · yeni mesaj yok'));
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Settings the consumer cannot run without.
+     *
+     * @return array<int, string>
+     */
+    public static function missingSettings(): array
+    {
+        $kafka = config('hr.kafka');
+        $required = [
+            'HR_KAFKA_BROKERS' => $kafka['brokers'] ?? null,
+            'HR_KAFKA_TOPIC' => $kafka['topic'] ?? null,
+            'HR_KAFKA_GROUP_ID' => $kafka['group_id'] ?? null,
+            'HR_KAFKA_TENANT_ID' => $kafka['tenant_id'] ?? null,
+        ];
+
+        if (str_starts_with(strtoupper((string) ($kafka['security_protocol'] ?? '')), 'SASL')) {
+            $required['HR_KAFKA_USERNAME'] = $kafka['username'] ?? null;
+            $required['HR_KAFKA_PASSWORD'] = $kafka['password'] ?? null;
+        }
+
+        return array_keys(array_filter($required, fn (mixed $value): bool => blank($value)));
+    }
+
+    private function builder(): ConsumerBuilder
+    {
+        $kafka = config('hr.kafka');
+        $protocol = strtoupper((string) $kafka['security_protocol']);
+
+        $builder = Kafka::consumer([$kafka['topic']], $kafka['group_id'], $kafka['brokers'])
+            ->withManualCommit()
+            ->usingDeserializer(new RawKafkaDeserializer)
+            ->withOption('auto.offset.reset', 'earliest')
+            ->retryFailedMessages(3, 2000)
+            ->stopOnFailure();
+
+        $builder = str_starts_with($protocol, 'SASL')
+            ? $builder->withSasl((string) $kafka['username'], (string) $kafka['password'], (string) $kafka['sasl_mechanism'], $protocol)
+            : $builder->withSecurityProtocol($protocol);
+
+        if (filled($kafka['ca_location'] ?? null)) {
+            $builder = $builder->withOption('ssl.ca.location', $kafka['ca_location']);
+        }
+
+        return $builder;
+    }
+
+    private function process(PersonnelEventHandler $handler, ConsumerMessage $message): string
+    {
+        $headers = PersonnelEventHandler::headers($message->getHeaders());
+
+        try {
+            return $handler->handle(is_string($message->getBody()) ? $message->getBody() : null, $headers);
+        } catch (InvalidPersonnelMessageException $exception) {
+            DB::table('hr_failed_messages')->insert([
+                'topic' => (string) $message->getTopicName(),
+                'partition' => $message->getPartition(),
+                'offset' => $message->getOffset(),
+                'message_key' => is_scalar($message->getKey()) ? (string) $message->getKey() : null,
+                'event_id' => $headers['message-id'] ?? null,
+                'payload' => is_string($message->getBody()) ? $message->getBody() : null,
+                'error' => $exception->getMessage(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            Log::warning('İK personel mesajı işlenemedi, kenara alındı.', [
+                'event_id' => $headers['message-id'] ?? null,
+                'offset' => $message->getOffset(),
+                'error' => $exception->getMessage(),
+            ]);
+
+            return 'failed';
+        }
+    }
+}

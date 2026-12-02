@@ -26,6 +26,8 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use LdapRecord\Container;
+use RdKafka\Conf;
+use RdKafka\KafkaConsumer;
 use RuntimeException;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -434,6 +436,10 @@ class SystemDeployCommand extends Command
      */
     private function checkHrSource(): array|string
     {
+        if (config('hr.source') === 'kafka') {
+            return $this->checkKafkaSource();
+        }
+
         // A first install without personnel is not a working system.
         $problem = null;
 
@@ -456,6 +462,83 @@ class SystemDeployCommand extends Command
         }
 
         return [self::WARN, $problem.': personel senkronu çalışmaz'];
+    }
+
+    /**
+     * Settings, broker, login (SASL) and topic of the GYS.HR personnel
+     * feed. Unreachable: a first install stops, an update only warns.
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkKafkaSource(): array|string
+    {
+        if (($missing = ConsumePersonnelCommand::missingSettings()) !== []) {
+            throw new RuntimeException('Kafka ayarı eksik: '.implode(', ', $missing));
+        }
+
+        if (! extension_loaded('rdkafka')) {
+            throw new RuntimeException('PHP rdkafka eklentisi yok (imaj yeniden derlenmeli).');
+        }
+
+        $kafka = config('hr.kafka');
+
+        try {
+            $partitions = $this->kafkaTopicPartitions($kafka);
+        } catch (Throwable $exception) {
+            $problem = 'Kafka\'ya ulaşılamıyor ('.Str::limit($exception->getMessage(), 120).')';
+
+            if ($this->fresh) {
+                throw new RuntimeException($problem.': ilk kurulumda personel listesi alınamaz.');
+            }
+
+            return [self::WARN, $problem.': personel güncellenmez'];
+        }
+
+        return "Broker, giriş ve topic doğrulandı · {$kafka['topic']} · {$partitions} bölüm";
+    }
+
+    /**
+     * @param  array<string, mixed>  $kafka
+     */
+    private function kafkaTopicPartitions(array $kafka): int
+    {
+        $conf = new Conf;
+        $conf->set('bootstrap.servers', (string) $kafka['brokers']);
+        $conf->set('group.id', (string) $kafka['group_id']);
+        $conf->set('security.protocol', strtolower((string) $kafka['security_protocol']));
+        $conf->set('socket.timeout.ms', '10000');
+
+        if (str_starts_with(strtoupper((string) $kafka['security_protocol']), 'SASL')) {
+            $conf->set('sasl.mechanisms', (string) $kafka['sasl_mechanism']);
+            $conf->set('sasl.username', (string) $kafka['username']);
+            $conf->set('sasl.password', (string) $kafka['password']);
+        }
+
+        if (filled($kafka['ca_location'] ?? null)) {
+            $conf->set('ssl.ca.location', (string) $kafka['ca_location']);
+        }
+
+        $consumer = new KafkaConsumer($conf);
+
+        try {
+            $metadata = $consumer->getMetadata(false, $consumer->newTopic((string) $kafka['topic']), 10000);
+
+            foreach ($metadata->getTopics() as $topic) {
+                if ($topic->getErr() !== RD_KAFKA_RESP_ERR_NO_ERROR) {
+                    throw new RuntimeException('Topic okunamıyor: '.rd_kafka_err2str($topic->getErr()));
+                }
+
+                if (count($topic->getPartitions()) === 0) {
+                    throw new RuntimeException('Topic bulunamadı: '.$kafka['topic']);
+                }
+
+                return count($topic->getPartitions());
+            }
+        } finally {
+            $consumer->close();
+        }
+
+        throw new RuntimeException('Topic bulunamadı: '.$kafka['topic']);
     }
 
     // ── Phase 2 ─────────────────────────────────────────────────────────
@@ -540,7 +623,7 @@ class SystemDeployCommand extends Command
     private function syncPersonnel(): array|string
     {
         try {
-            $processed = app(EmployeeService::class)->getEmployees();
+            $processed = config('hr.source') === 'kafka' ? $this->readKafkaBacklog() : app(EmployeeService::class)->getEmployees();
         } catch (Throwable $exception) {
             if ($this->fresh) {
                 throw $exception;
@@ -559,7 +642,24 @@ class SystemDeployCommand extends Command
             return [self::WARN, 'Hiç aktif personel yok'];
         }
 
-        return number_format($processed, 0, ',', '.').' kayıt işlendi · '.number_format($active, 0, ',', '.').' aktif personel';
+        $processedText = is_int($processed) ? number_format($processed, 0, ',', '.').' kayıt işlendi' : $processed;
+
+        return $processedText.' · '.number_format($active, 0, ',', '.').' aktif personel';
+    }
+
+    /**
+     * Reads the personnel feed until every partition is drained, in its own
+     * process like the Supervisor consumer.
+     */
+    private function readKafkaBacklog(): string
+    {
+        $result = Process::path(base_path())->timeout(900)->run([PHP_BINARY, 'artisan', 'hr:consume-personnel', '--until-idle', '--no-ansi']);
+
+        if ($result->failed()) {
+            throw new RuntimeException('Kafka okunamadı: '.Str::limit(trim($result->errorOutput() ?: $result->output()), 300));
+        }
+
+        return trim(Str::after(trim($result->output()), 'Personel yayını okundu')) ?: 'Kafka okundu';
     }
 
     /**
@@ -629,13 +729,30 @@ class SystemDeployCommand extends Command
      */
     private function restartWorkers(): array|string
     {
-        if (config('queue.default') === 'sync') {
-            return [self::SKIP, 'Kuyruk sync: yeniden başlatılacak işleyici yok'];
+        $done = [];
+
+        if (config('queue.default') !== 'sync') {
+            $this->artisanProcess('queue:restart');
+            $done[] = 'kuyruk işleyicileri mevcut işi bitirip yeni kodla başlayacak';
         }
 
-        $this->artisanProcess('queue:restart');
+        $conf = '/etc/supervisor/supervisord.conf';
 
-        return 'İşleyiciler mevcut işi bitirip yeni kodla başlayacak';
+        if (is_file($conf) && str_contains((string) @file_get_contents($conf), '[program:hr-consumer]')) {
+            $restart = Process::timeout(60)->run(['supervisorctl', '-c', $conf, 'restart', 'hr-consumer']);
+
+            if (config('hr.source') === 'kafka' && $restart->failed()) {
+                throw new RuntimeException('Personel tüketicisi yeniden başlatılamadı: '.Str::limit(trim($restart->output().$restart->errorOutput()), 200));
+            }
+
+            $done[] = 'personel tüketicisi yeniden başlatıldı';
+        }
+
+        if ($done === []) {
+            return [self::SKIP, 'Yeniden başlatılacak işleyici yok'];
+        }
+
+        return Str::ucfirst(implode(', ', $done));
     }
 
     // ── Phase 3 ─────────────────────────────────────────────────────────
@@ -703,21 +820,20 @@ class SystemDeployCommand extends Command
     {
         Artisan::call('schedule:list');
         $list = Artisan::output();
-        $missing = array_values(array_filter(['employee:sync', 'process-team-ticket-sla'], fn (string $job): bool => ! str_contains($list, $job)));
+        $personnelJob = config('hr.source') === 'kafka' ? 'hr:maintain-personnel' : 'employee:sync';
+        $missing = array_values(array_filter([$personnelJob, 'process-team-ticket-sla'], fn (string $job): bool => ! str_contains($list, $job)));
 
         if ($missing !== []) {
             throw new RuntimeException('Tanımlı değil: '.implode(', ', $missing));
         }
 
-        return 'Personel senkronu ve SLA takibi 5 dakikada bir';
+        return (config('hr.source') === 'kafka' ? 'Personel bakımı' : 'Personel senkronu').' ve SLA takibi 5 dakikada bir';
     }
 
     /**
-     * @return array{0: string, 1: string}|string
-     */
-    /**
-     * The scheduler (personnel sync, SLA) and, unless the queue is sync, the
-     * queue workers must be running under Supervisor.
+     * The scheduler (personnel sync, SLA), the queue workers (unless the
+     * queue is sync) and, with HR_SOURCE=kafka, the personnel consumer must
+     * be running under Supervisor.
      *
      * @return array{0: string, 1: string}|string
      */
@@ -734,7 +850,13 @@ class SystemDeployCommand extends Command
         $needQueue = config('queue.default') !== 'sync';
         $scheduler = $lines->filter(fn (string $line): bool => str_contains($line, 'scheduler'));
         $workers = $lines->filter(fn (string $line): bool => Str::contains($line, ['worker', 'queue']));
-        $down = $scheduler->merge($needQueue ? $workers : [])->reject(fn (string $line): bool => str_contains($line, 'RUNNING'));
+        $needConsumer = config('hr.source') === 'kafka';
+        $consumer = $lines->filter(fn (string $line): bool => str_starts_with($line, 'hr-consumer'));
+        $down = $scheduler->merge($needQueue ? $workers : [])->merge($needConsumer ? $consumer : [])->reject(fn (string $line): bool => str_contains($line, 'RUNNING'));
+
+        if ($needConsumer && $consumer->isEmpty()) {
+            throw new RuntimeException('Personel tüketicisi (hr-consumer) Supervisor\'da tanımlı değil.');
+        }
 
         if ($scheduler->isEmpty()) {
             throw new RuntimeException('Zamanlayıcı (laravel-scheduler) tanımlı değil: personel senkronu ve SLA takibi çalışmaz.');
@@ -748,7 +870,7 @@ class SystemDeployCommand extends Command
             throw new RuntimeException('Çalışmıyor: '.$down->map(fn (string $line): string => Str::before($line, ' '))->implode(', '));
         }
 
-        return 'Zamanlayıcı'.($needQueue ? ' ve '.$workers->count().' kuyruk işleyicisi' : '').' çalışıyor';
+        return 'Zamanlayıcı'.($needQueue ? ', '.$workers->count().' kuyruk işleyicisi' : '').($needConsumer ? ', personel tüketicisi' : '').' çalışıyor';
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────

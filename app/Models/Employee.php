@@ -18,8 +18,10 @@ class Employee extends Model
     use HasEmailStatus, HasFactory, Notifiable, SoftDeletes, LogsActivity;
 
     protected $fillable = [
-        'employee_id', 'tc_no', 'name', 'email', 'phone',
-        'status', 'title', 'profession',
+        'employee_id', 'personnel_id', 'keycloak_sub', 'registration_number',
+        'tc_no', 'name', 'email', 'phone',
+        'status', 'title', 'profession', 'department', 'exit_date',
+        'employments', 'organization_assignments', 'hr_event_at',
         'company_name', 'company_id',
         'created_by', 'updated_by', 'deleted_by',
         'performance_score',
@@ -28,6 +30,9 @@ class Employee extends Model
 
     protected $casts = [
         'status' => ActiveStatusEnum::class,
+        'exit_date' => 'date',
+        'employments' => 'array',
+        'organization_assignments' => 'array',
     ];
 
     // --- İlişkiler ---
@@ -85,6 +90,11 @@ class Employee extends Model
             ->whereNotNull('username')
             ->whereNull('deleted_at');
 
+        // HR's userId is the Keycloak account: the surest link.
+        if (filled($this->keycloak_sub) && ($bySub = $active()->where('keycloak_sub', $this->keycloak_sub)->first())) {
+            return $bySub;
+        }
+
         if (filled($this->tc_no) && ($byTc = $active()->where('tc_no', $this->tc_no)->first())) {
             return $byTc;
         }
@@ -104,9 +114,10 @@ class Employee extends Model
 
         return User::query()
             ->where(fn ($q) => $q
+                ->when(filled($this->keycloak_sub), fn ($w) => $w->orWhere('keycloak_sub', $this->keycloak_sub))
                 ->when(filled($this->tc_no), fn ($w) => $w->orWhere('tc_no', $this->tc_no))
                 ->when($emails->isNotEmpty(), fn ($w) => $w->orWhereIn('email', $emails))
-                ->when(blank($this->tc_no) && $emails->isEmpty(), fn ($w) => $w->whereRaw('1 = 0')))
+                ->when(blank($this->keycloak_sub) && blank($this->tc_no) && $emails->isEmpty(), fn ($w) => $w->whereRaw('1 = 0')))
             ->pluck('id')->map(fn ($id): int => (int) $id)->all();
     }
 
@@ -154,6 +165,7 @@ class Employee extends Model
     {
         return LogOptions::defaults()
             ->logAll()
+            ->logExcept(['employments', 'organization_assignments', 'hr_event_at'])
             ->logOnlyDirty()
             ->useLogName(static::$logName);
     }

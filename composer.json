@@ -25,6 +25,7 @@
         "laravel/tinker": "^2.10.1",
         "league/flysystem-aws-s3-v3": "^3.0",
         "maatwebsite/excel": "^3.1",
+        "mateusjunges/laravel-kafka": "^2.13",
         "owenvoke/blade-fontawesome": "^2.9",
         "postare/blade-mdi": "^1.1",
         "socialiteproviders/keycloak": "^5.3",

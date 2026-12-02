@@ -15,7 +15,16 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo('/auth/login');
     })
     ->withSchedule(callback: function (\Illuminate\Console\Scheduling\Schedule $schedule): void {
+        // Personnel: the old MSSQL view (HR_SOURCE=mssql) or GYS.HR's Kafka
+        // feed, consumed by the hr-consumer Supervisor program (HR_SOURCE=kafka).
+        $schedule->command('hr:maintain-personnel')
+            ->everyFiveMinutes()
+            ->timezone(config('app.timezone', 'UTC'))
+            ->when(fn (): bool => config('hr.source') === 'kafka')
+            ->withoutOverlapping();
+
         $schedule->command('employee:sync')
+            ->when(fn (): bool => config('hr.source') !== 'kafka')
             ->everyFiveMinutes()
             ->timezone(timezone: config('app.timezone', 'UTC'))
             ->onSuccess(callback: function (): void {
