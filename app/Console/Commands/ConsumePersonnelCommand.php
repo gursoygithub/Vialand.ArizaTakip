@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Exceptions\InvalidPersonnelMessageException;
 use App\Services\PersonnelEventHandler;
+use App\Support\HrKafka;
 use App\Support\RawKafkaDeserializer;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -113,8 +114,8 @@ class ConsumePersonnelCommand extends Command
             ? $builder->withSasl((string) $kafka['username'], (string) $kafka['password'], (string) $kafka['sasl_mechanism'], $protocol)
             : $builder->withSecurityProtocol($protocol);
 
-        if (filled($kafka['ca_location'] ?? null)) {
-            $builder = $builder->withOption('ssl.ca.location', $kafka['ca_location']);
+        foreach (HrKafka::sslOptions() as $name => $value) {
+            $builder = $builder->withOption($name, $value);
         }
 
         return $builder;

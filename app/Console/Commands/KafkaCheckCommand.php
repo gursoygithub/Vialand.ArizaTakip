@@ -105,6 +105,7 @@ class KafkaCheckCommand extends Command
         $hint = match (true) {
             Str::contains($error, ['transport failure', 'timed out', 'Connection refused'], true) => 'Broker\'a ulaşılamıyor: sunucudan broker adresine ağ erişimi (güvenlik duvarı) açık olmalı.',
             Str::contains($error, ['authentication', 'SASL'], true) => 'Kullanıcı adı veya parola reddedildi (HR_KAFKA_USERNAME / HR_KAFKA_PASSWORD).',
+            Str::contains($error, ['hostname', 'Hostname'], true) => 'Sertifikadaki ad, bağlanılan adresle uyuşmuyor: HR_KAFKA_VERIFY_HOSTNAME=false ile ad kontrolü kapatılabilir.',
             Str::contains($error, ['SSL', 'certificate'], true) => 'Sertifika doğrulanamadı: GYS\'den CA dosyasını alıp HR_KAFKA_CA_LOCATION ile verin.',
             Str::contains($error, ['authorization', 'not authorized'], true) => 'Bu hesabın topic\'i okuma yetkisi yok (Read ACL).',
             default => null,

@@ -26,6 +26,7 @@ class KafkaCheckCommandTest extends TestCase
         $this->assertStringStartsWith('Kullanıcı adı veya parola', KafkaCheckCommand::explain('SASL authentication error: Authentication failed'));
         $this->assertStringStartsWith('Sertifika doğrulanamadı', KafkaCheckCommand::explain('SSL handshake failed: certificate verify failed'));
         $this->assertStringStartsWith('Bu hesabın topic', KafkaCheckCommand::explain('Broker: Topic authorization failed'));
+        $this->assertStringStartsWith('Sertifikadaki ad', KafkaCheckCommand::explain('SSL handshake failed: Hostname verification failed'));
         $this->assertSame('başka bir hata', KafkaCheckCommand::explain('başka bir hata'));
     }
 }

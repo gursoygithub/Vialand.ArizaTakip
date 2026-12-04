@@ -12,6 +12,26 @@ use RdKafka\Conf;
 class HrKafka
 {
     /**
+     * TLS options shared by the checks and the consumer.
+     *
+     * @return array<string, string>
+     */
+    public static function sslOptions(): array
+    {
+        $options = [];
+
+        if (filled(config('hr.kafka.ca_location'))) {
+            $options['ssl.ca.location'] = (string) config('hr.kafka.ca_location');
+        }
+
+        if (! config('hr.kafka.verify_hostname', true)) {
+            $options['ssl.endpoint.identification.algorithm'] = 'none';
+        }
+
+        return $options;
+    }
+
+    /**
      * @param  array<string, string>  $extra  further librdkafka options
      */
     public static function conf(array $extra = []): Conf
@@ -30,8 +50,8 @@ class HrKafka
             $conf->set('sasl.password', (string) $kafka['password']);
         }
 
-        if (filled($kafka['ca_location'] ?? null)) {
-            $conf->set('ssl.ca.location', (string) $kafka['ca_location']);
+        foreach (self::sslOptions() as $name => $value) {
+            $conf->set($name, $value);
         }
 
         foreach ($extra as $name => $value) {

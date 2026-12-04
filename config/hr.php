@@ -19,6 +19,10 @@ return [
         'password' => env('HR_KAFKA_PASSWORD'),
         'ca_location' => env('HR_KAFKA_CA_LOCATION'),
 
+        // Whether the broker certificate must name the host we connect to.
+        // Off only when the certificate lacks the broker's IP/name (dev).
+        'verify_hostname' => (bool) env('HR_KAFKA_VERIFY_HOSTNAME', true),
+
         // Only messages of this tenant are processed (tenant isolation).
         'tenant_id' => env('HR_KAFKA_TENANT_ID'),
 
