@@ -1,0 +1,172 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Support\HrKafka;
+use Illuminate\Console\Command;
+use Illuminate\Support\Str;
+use RdKafka\Consumer;
+use RdKafka\ConsumerTopic;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Read-only check of the GYS.HR personnel feed, whatever HR_SOURCE says:
+ * connection and login, the topic, then a sample of messages read from the
+ * start of each partition. Nothing is written and no offset is committed
+ * (no consumer group is joined), so it is safe to run any time. Only
+ * counts are printed, never personal data.
+ */
+class KafkaCheckCommand extends Command
+{
+    protected $signature = 'hr:kafka-check
+        {--messages=50 : En fazla kaç mesaj okunacak}';
+
+    protected $description = 'Kafka personel yayınını yalnızca okuyarak dener (bağlantı, giriş, topic, örnek mesajlar)';
+
+    public function handle(): int
+    {
+        if (($missing = ConsumePersonnelCommand::missingSettings()) !== []) {
+            $this->components->error('Eksik ayar: '.implode(', ', $missing));
+
+            return self::FAILURE;
+        }
+
+        if (! extension_loaded('rdkafka')) {
+            $this->components->error('PHP rdkafka eklentisi yok (imaj yeniden derlenmeli).');
+
+            return self::FAILURE;
+        }
+
+        $topicName = (string) config('hr.kafka.topic');
+        $consumer = new Consumer(HrKafka::conf(['enable.partition.eof' => 'true']));
+        $topic = $consumer->newTopic($topicName);
+        $partitions = [];
+
+        try {
+            $this->components->task('Bağlantı, giriş ve topic', function () use ($consumer, $topic, $topicName, &$partitions): void {
+                foreach ($consumer->getMetadata(false, $topic, 10000)->getTopics() as $meta) {
+                    if ($meta->getErr() !== RD_KAFKA_RESP_ERR_NO_ERROR) {
+                        throw new RuntimeException('Topic okunamıyor: '.rd_kafka_err2str($meta->getErr()));
+                    }
+
+                    foreach ($meta->getPartitions() as $partition) {
+                        $partitions[] = $partition->getId();
+                    }
+                }
+
+                if ($partitions === []) {
+                    throw new RuntimeException('Topic bulunamadı: '.$topicName);
+                }
+            });
+        } catch (Throwable $exception) {
+            $this->components->error(self::explain($exception->getMessage()));
+
+            return self::FAILURE;
+        }
+
+        $this->components->twoColumnDetail('Topic', $topicName.' · '.count($partitions).' bölüm');
+
+        $stats = $this->sample($consumer, $topic, $partitions, max(1, (int) $this->option('messages')));
+
+        if ($stats['error'] !== null) {
+            $this->components->error('Mesaj okunamadı: '.self::explain($stats['error']));
+
+            return self::FAILURE;
+        }
+
+        foreach ([
+            'Okunan mesaj' => $stats['read'],
+            'Personel olayı (hr.personnel.changed.v1)' => $stats['personnel'],
+            'Bizim tenant' => $stats['our_tenant'],
+            'Başka tenant' => $stats['other_tenant'],
+            'Başka olay tipi' => $stats['other_type'],
+            'Bozuk / eksik kimlikli' => $stats['broken'],
+        ] as $label => $count) {
+            $this->components->twoColumnDetail($label, (string) $count);
+        }
+
+        if ($stats['read'] === 0) {
+            $this->components->warn('Topic\'te okunacak mesaj yok (saklama süresi dolmuş olabilir): ilk yükleme için HR\'dan republish istenmeli.');
+        } elseif ($stats['our_tenant'] === 0) {
+            $this->components->warn('Bizim tenant\'a ait mesaj yok: HR_KAFKA_TENANT_ID değerini kontrol edin.');
+        }
+
+        $this->components->info('Okuma yetkisi çalışıyor. Consumer group yetkisi ancak HR_SOURCE=kafka ile tüketici başlayınca doğrulanır.');
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * librdkafka's message with what to do about it.
+     */
+    public static function explain(string $error): string
+    {
+        $hint = match (true) {
+            Str::contains($error, ['transport failure', 'timed out', 'Connection refused'], true) => 'Broker\'a ulaşılamıyor: sunucudan broker adresine ağ erişimi (güvenlik duvarı) açık olmalı.',
+            Str::contains($error, ['authentication', 'SASL'], true) => 'Kullanıcı adı veya parola reddedildi (HR_KAFKA_USERNAME / HR_KAFKA_PASSWORD).',
+            Str::contains($error, ['SSL', 'certificate'], true) => 'Sertifika doğrulanamadı: GYS\'den CA dosyasını alıp HR_KAFKA_CA_LOCATION ile verin.',
+            Str::contains($error, ['authorization', 'not authorized'], true) => 'Bu hesabın topic\'i okuma yetkisi yok (Read ACL).',
+            default => null,
+        };
+
+        return $hint ? "{$hint} ({$error})" : $error;
+    }
+
+    /**
+     * @param  array<int, int>  $partitions
+     * @return array{read: int, personnel: int, our_tenant: int, other_tenant: int, other_type: int, broken: int, error: ?string}
+     */
+    private function sample(Consumer $consumer, ConsumerTopic $topic, array $partitions, int $limit): array
+    {
+        $stats = ['read' => 0, 'personnel' => 0, 'our_tenant' => 0, 'other_tenant' => 0, 'other_type' => 0, 'broken' => 0, 'error' => null];
+        $tenant = Str::lower((string) config('hr.kafka.tenant_id'));
+        $queue = $consumer->newQueue();
+        $drained = [];
+        $deadline = microtime(true) + 30;
+
+        foreach ($partitions as $partition) {
+            $topic->consumeQueueStart($partition, RD_KAFKA_OFFSET_BEGINNING, $queue);
+        }
+
+        try {
+            while ($stats['read'] < $limit && count($drained) < count($partitions) && microtime(true) < $deadline) {
+                $message = $queue->consume(1000);
+
+                if ($message === null || $message->err === RD_KAFKA_RESP_ERR__TIMED_OUT) {
+                    continue;
+                }
+
+                if ($message->err === RD_KAFKA_RESP_ERR__PARTITION_EOF) {
+                    $drained[$message->partition] = true;
+
+                    continue;
+                }
+
+                if ($message->err !== RD_KAFKA_RESP_ERR_NO_ERROR) {
+                    $stats['error'] = $message->errstr();
+
+                    break;
+                }
+
+                $stats['read']++;
+                $envelope = json_decode((string) $message->payload, true);
+
+                if (! is_array($envelope) || ! Str::isUuid((string) ($envelope['eventId'] ?? '')) || ! Str::isUuid((string) ($envelope['data']['personnelId'] ?? ''))) {
+                    $stats['broken']++;
+                } elseif (($envelope['eventType'] ?? null) !== 'hr.personnel.changed.v1') {
+                    $stats['other_type']++;
+                } else {
+                    $stats['personnel']++;
+                    Str::lower((string) ($envelope['tenantId'] ?? '')) === $tenant ? $stats['our_tenant']++ : $stats['other_tenant']++;
+                }
+            }
+        } finally {
+            foreach ($partitions as $partition) {
+                rescue(fn () => $topic->consumeStop($partition), report: false);
+            }
+        }
+
+        return $stats;
+    }
+}

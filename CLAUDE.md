@@ -260,6 +260,8 @@ All data was test data; production starts on an empty database.
 - **No TC kimlik no** comes from HR (user decision: never store TC). Account ↔ person: `employees.keycloak_sub` (HR userId) = `users.keycloak_sub`, checked first in `User::employee()` / `Employee::panelUser()`
 - Status: active while `isActive` and the exit date (last working day) is not past
 - First load: HR's republish API (GYS triggers it); `system:deploy` reads the backlog with `hr:consume-personnel --until-idle` and checks broker/SASL/topic via rdkafka metadata. Logs carry only eventId/personnelId/tenantId
+- `php artisan hr:kafka-check` — read-only check whatever HR_SOURCE says: broker, login, topic, then a sample from the start of each partition (no consumer group, no commit, no writes; prints counts only). Errors come with a Turkish hint (network / password / CA / ACL)
+- Dev: broker `10.50.24.20:9094`, topic `gys.hr.dev.personnel.v1`. GYS allowed the producer account `gys_hr_dms` for now; get our own consumer account before production
 - Image: `php8.4-rdkafka` (Dockerfile), package `mateusjunges/laravel-kafka`
 
 ## Deploy & first install

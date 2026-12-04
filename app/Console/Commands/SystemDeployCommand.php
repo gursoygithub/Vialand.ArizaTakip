@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Models\User;
 use App\Services\EmployeeService;
 use App\Settings\GeneralSettings;
+use App\Support\HrKafka;
 use Closure;
 use Database\Seeders\DatabaseSeeder;
 use Filament\Facades\Filament;
@@ -26,7 +27,6 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use LdapRecord\Container;
-use RdKafka\Conf;
 use RdKafka\KafkaConsumer;
 use RuntimeException;
 use Spatie\Permission\Models\Permission;
@@ -485,7 +485,7 @@ class SystemDeployCommand extends Command
         try {
             $partitions = $this->kafkaTopicPartitions($kafka);
         } catch (Throwable $exception) {
-            $problem = 'Kafka\'ya ulaşılamıyor ('.Str::limit($exception->getMessage(), 120).')';
+            $problem = KafkaCheckCommand::explain(Str::limit($exception->getMessage(), 120));
 
             if ($this->fresh) {
                 throw new RuntimeException($problem.': ilk kurulumda personel listesi alınamaz.');
@@ -502,21 +502,7 @@ class SystemDeployCommand extends Command
      */
     private function kafkaTopicPartitions(array $kafka): int
     {
-        $conf = new Conf;
-        $conf->set('bootstrap.servers', (string) $kafka['brokers']);
-        $conf->set('group.id', (string) $kafka['group_id']);
-        $conf->set('security.protocol', strtolower((string) $kafka['security_protocol']));
-        $conf->set('socket.timeout.ms', '10000');
-
-        if (str_starts_with(strtoupper((string) $kafka['security_protocol']), 'SASL')) {
-            $conf->set('sasl.mechanisms', (string) $kafka['sasl_mechanism']);
-            $conf->set('sasl.username', (string) $kafka['username']);
-            $conf->set('sasl.password', (string) $kafka['password']);
-        }
-
-        if (filled($kafka['ca_location'] ?? null)) {
-            $conf->set('ssl.ca.location', (string) $kafka['ca_location']);
-        }
+        $conf = HrKafka::conf(['group.id' => (string) $kafka['group_id']]);
 
         $consumer = new KafkaConsumer($conf);
 
