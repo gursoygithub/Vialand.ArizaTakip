@@ -195,7 +195,7 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 | `start_work` | İşleme Al | – |
 | `hold` | Beklet | `reason` ✔ (`hold_reasons`), `note` (`awaiting_approval` ise ✔) |
 | `resume` | Devam Et | – |
-| `resolve` | Çözüldü | `note` ✔, `topic_id` (`topic_required` ise ✔), `area_id`, `sub_area_id` |
+| `resolve` | Çözüldü | `note` ✔, `topic_id` (`topic_required` ise ✔; liste talep tipine göre gelir), `area_id`, `sub_area_id` |
 | `confirm` | Onayla | `satisfaction` (1–5, isteğe bağlı), `comment` (puan 1 ya da 2 ise ✔) |
 | `reject_resolution` | Çözümü Reddet | `reason` ✔ |
 | `reopen` | Yeniden Aç | `reason` ✔ |

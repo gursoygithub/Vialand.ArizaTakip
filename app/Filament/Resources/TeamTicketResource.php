@@ -12,7 +12,7 @@ use App\Models\Area;
 use App\Models\Employee;
 use App\Models\SubArea;
 use App\Models\Team;
-use App\Models\TeamTopic;
+use App\Models\TicketTopic;
 use App\Models\Ticket;
 use App\Models\TicketType;
 use App\Models\User;
@@ -518,11 +518,11 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                     ->label(__('ui.team_topic'))
                     ->multiple()
                     ->searchable()
-                    ->options(fn (): array => TeamTopic::withTrashed()->with('team')
+                    ->options(fn (): array => TicketTopic::withTrashed()->with('ticketType')
                         ->whereIn('id', static::getEloquentQuery()->whereNotNull('topic_id')->select('topic_id'))
                         ->orderBy('name')
                         ->get()
-                        ->mapWithKeys(fn (TeamTopic $topic): array => [$topic->id => $topic->name.' ('.$topic->team?->name.')'])
+                        ->mapWithKeys(fn (TicketTopic $topic): array => [$topic->id => $topic->name.' ('.$topic->ticketType?->name.')'])
                         ->all()),
                 Tables\Filters\SelectFilter::make('created_by')
                     ->label(__('ui.requester'))

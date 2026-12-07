@@ -209,7 +209,7 @@ class SystemDeployCommandTest extends TestCase
     public function test_verify_only_reports_a_broken_screen(): void
     {
         $this->seed(DatabaseSeeder::class);
-        Schema::drop('team_topics');
+        Schema::drop('ticket_topics');
 
         $this->artisan('system:deploy --verify-only')
             ->expectsOutputToContain('ekran açılmadı')

@@ -101,9 +101,12 @@ class Team extends Model
         return $this->hasMany(TeamSlaPolicy::class)->orderBy('priority');
     }
 
+    /**
+     * Resolve topics of the team's request type (managed on the type).
+     */
     public function topics(): HasMany
     {
-        return $this->hasMany(TeamTopic::class)->orderBy('sort_order')->orderBy('id');
+        return $this->hasMany(TicketTopic::class, 'ticket_type_id', 'ticket_type_id')->orderBy('sort_order')->orderBy('id');
     }
 
     public function tickets(): HasMany

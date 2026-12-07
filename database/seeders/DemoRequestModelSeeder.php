@@ -37,14 +37,25 @@ use RuntimeException;
 class DemoRequestModelSeeder extends Seeder
 {
     /**
-     * Team name => [type name, supervisor (exact HR name), calendar, topics].
+     * Team name => [type name, supervisor (exact HR name), calendar].
      *
-     * @var array<string, array{0: string, 1: string, 2: string, 3: array<int, string>}>
+     * @var array<string, array{0: string, 1: string, 2: string}>
      */
     public const TEAMS = [
-        'BT Destek Ekibi' => ['BT Destek', 'KEMAL MURAT DERVENT', 'Hafta içi 08:30-18:00', ['Donanım', 'Yazılım / Hesap', 'Ağ / İnternet']],
-        'Teknik Arıza Ekibi' => ['Teknik Arıza', 'YUNUS BEL', '7/24 Kesintisiz', ['Elektrik', 'Mekanik']],
-        'Diğer Talepler Ekibi' => ['Diğer Talep', 'MAHAMOUD BRAHIM ADOUM', 'Hafta içi 08:30-18:00', []],
+        'BT Destek Ekibi' => ['BT Destek', 'KEMAL MURAT DERVENT', 'Hafta içi 08:30-18:00'],
+        'Teknik Arıza Ekibi' => ['Teknik Arıza', 'YUNUS BEL', '7/24 Kesintisiz'],
+        'Diğer Talepler Ekibi' => ['Diğer Talep', 'MAHAMOUD BRAHIM ADOUM', 'Hafta içi 08:30-18:00'],
+    ];
+
+    /**
+     * Resolve topics per request type (Talep Tipleri → Çözüm Konuları).
+     *
+     * @var array<string, array<int, string>>
+     */
+    private const TOPICS = [
+        'BT Destek' => ['Bilgisayar', 'Yazıcı', 'Telefon', 'Ağ / İnternet', 'Yazılım / Hesap'],
+        'Teknik Arıza' => ['Elektrik', 'Mekanik', 'Tesisat'],
+        'Diğer Talep' => [],
     ];
 
     /**
@@ -75,7 +86,7 @@ class DemoRequestModelSeeder extends Seeder
 
         $teams = [];
 
-        foreach (self::TEAMS as $teamName => [$typeName, $supervisorName, $calendarName, $topics]) {
+        foreach (self::TEAMS as $teamName => [$typeName, $supervisorName, $calendarName]) {
             $calendar = $calendars[$calendarName];
 
             $team = $teams[$teamName] = Team::updateOrCreate(
@@ -99,10 +110,6 @@ class DemoRequestModelSeeder extends Seeder
                     ['priority' => $priority->value],
                     ['response_minutes' => $response, 'resolution_minutes' => $resolution, 'success_threshold' => 80],
                 );
-            }
-
-            foreach ($topics as $topic) {
-                $team->topics()->firstOrCreate(['name' => $topic]);
             }
         }
 
@@ -213,7 +220,7 @@ class DemoRequestModelSeeder extends Seeder
             $at('-118 hours');
             $ticket = $workflow->startWork($ticket, $accountOf($murat));
             $at('-116 hours');
-            $ticket = $workflow->resolve($ticket, $accountOf($murat), 'Klavye değiştirildi.', $topic($bt, 'Donanım'));
+            $ticket = $workflow->resolve($ticket, $accountOf($murat), 'Klavye değiştirildi.', $topic($bt, 'Bilgisayar'));
             $at('-4 days');
             $workflow->confirm($ticket, $admin, 5, 'Hızlı çözüldü, teşekkürler.');
 
@@ -321,6 +328,10 @@ class DemoRequestModelSeeder extends Seeder
                 ['name' => $name],
                 $attributes + ['is_active' => true, 'sort_order' => $order += 10],
             );
+
+            foreach (self::TOPICS[$name] ?? [] as $index => $topic) {
+                $types[$name]->topics()->firstOrCreate(['name' => $topic], ['sort_order' => $index + 1]);
+            }
         }
 
         return $types;

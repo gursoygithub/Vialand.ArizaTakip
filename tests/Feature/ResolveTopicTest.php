@@ -8,11 +8,11 @@ use App\Enums\TaskPriorityEnum;
 use App\Enums\TaskStatusEnum;
 use App\Enums\UserStatusEnum;
 use App\Exceptions\TicketWorkflowException;
-use App\Filament\Resources\TeamResource\Pages\EditTeam;
 use App\Filament\Resources\TeamTicketResource;
 use App\Filament\Resources\TeamTicketResource\Pages\CreateTeamTicket;
 use App\Filament\Resources\TeamTicketResource\Pages\ListTeamTickets;
 use App\Filament\Resources\TeamTicketResource\Pages\ViewTeamTicket;
+use App\Filament\Resources\TicketTypeResource\Pages\EditTicketType;
 use App\Models\Area;
 use App\Models\Employee;
 use App\Models\SubArea;
@@ -152,25 +152,36 @@ class ResolveTopicTest extends TestCase
         $this->assertFalse($this->team->topics()->whereKey($topic->id)->exists());
     }
 
-    public function test_transfer_drops_the_old_teams_topic(): void
+    public function test_transfer_to_another_type_drops_the_topic_the_same_type_keeps_it(): void
     {
         $topic = $this->team->topics()->create(['name' => 'Yazıcı']);
         $ticket = $this->started();
-        $ticket->update(['topic_id' => null]);
         $ticket->forceFill(['topic_id' => $topic->id])->save();
 
-        $ticket = $this->workflow->transfer($ticket, Team::factory()->create(), $this->supervisor, 'Onların işi.');
+        $sameType = Team::factory()->create(['ticket_type_id' => $this->team->ticket_type_id, 'supervisor_employee_id' => $this->team->supervisor_employee_id]);
+        $ticket = $this->workflow->transfer($ticket, $sameType, $this->supervisor, 'Diğer şube.');
+        $this->assertSame($topic->id, (int) $ticket->topic_id, 'same type, same list');
 
+        $ticket = $this->workflow->transfer($ticket, Team::factory()->create(), $this->supervisor, 'Onların işi.');
         $this->assertNull($ticket->topic_id);
     }
 
-    public function test_topics_are_managed_on_the_team_form(): void
+    public function test_teams_of_a_type_share_its_topics(): void
     {
-        $this->actingAs($this->userWithResourcePermissions(['team']));
+        $sibling = Team::factory()->create(['ticket_type_id' => $this->team->ticket_type_id]);
+        $this->team->ticketType->topics()->create(['name' => 'Yazıcı']);
+
+        $this->assertSame(['Yazıcı'], $sibling->topics()->pluck('name')->all());
+        $this->assertSame([], Team::factory()->create()->topics()->pluck('name')->all());
+    }
+
+    public function test_topics_are_managed_on_the_ticket_type_form(): void
+    {
+        $this->actingAs($this->userWithResourcePermissions(['ticket::type']));
         $old = $this->team->topics()->create(['name' => 'Faks']);
         $undo = Repeater::fake();
 
-        Livewire::test(EditTeam::class, ['record' => $this->team->getKey()])
+        Livewire::test(EditTicketType::class, ['record' => $this->team->ticket_type_id])
             ->fillForm(['topics' => [['name' => 'Ağ', 'is_active' => true], ['name' => 'Yazıcı', 'is_active' => false]]])
             ->call('save')
             ->assertHasNoFormErrors();

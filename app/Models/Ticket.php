@@ -90,11 +90,11 @@ class Ticket extends Model implements HasMedia
     }
 
     /**
-     * Picked when resolving; kept even after the team removes the topic.
+     * Picked when resolving; kept even after the type removes the topic.
      */
     public function topic(): \Illuminate\Database\Eloquent\Relations\BelongsTo
     {
-        return $this->belongsTo(TeamTopic::class, 'topic_id')->withTrashed();
+        return $this->belongsTo(TicketTopic::class, 'topic_id')->withTrashed();
     }
 
     public function slaCycles(): \Illuminate\Database\Eloquent\Relations\HasMany

@@ -10,15 +10,16 @@ use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 
 /**
- * What a request turned out to be about, from the team's own list; picked
- * by whoever resolves it. Removed topics stay on past requests.
+ * What a request turned out to be about, from its type's list (Talep
+ * Tipleri → Çözüm Konuları); picked by whoever resolves it. Removed topics
+ * stay on past requests.
  */
-class TeamTopic extends Model
+class TicketTopic extends Model
 {
     use LogsActivity, SoftDeletes;
 
     protected $fillable = [
-        'team_id',
+        'ticket_type_id',
         'name',
         'is_active',
         'sort_order',
@@ -32,9 +33,9 @@ class TeamTopic extends Model
         ];
     }
 
-    public function team(): BelongsTo
+    public function ticketType(): BelongsTo
     {
-        return $this->belongsTo(Team::class);
+        return $this->belongsTo(TicketType::class);
     }
 
     public function scopeActive(Builder $query): Builder
@@ -44,6 +45,6 @@ class TeamTopic extends Model
 
     public function getActivitylogOptions(): LogOptions
     {
-        return LogOptions::defaults()->logAll()->logOnlyDirty()->useLogName('team_topics');
+        return LogOptions::defaults()->logAll()->logOnlyDirty()->useLogName('ticket_topics');
     }
 }

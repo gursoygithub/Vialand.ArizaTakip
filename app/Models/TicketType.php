@@ -51,6 +51,15 @@ class TicketType extends Model
         return $this->hasMany(Team::class);
     }
 
+    /**
+     * Resolve topics (Çözüm Konuları): whoever resolves a request of this
+     * type picks one when the list is not empty.
+     */
+    public function topics(): HasMany
+    {
+        return $this->hasMany(TicketTopic::class)->orderBy('sort_order')->orderBy('id');
+    }
+
     public function activeTeams(): HasMany
     {
         return $this->teams()->where('is_active', true);

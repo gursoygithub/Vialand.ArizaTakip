@@ -555,9 +555,13 @@ class TicketWorkflowService
 
             $cycle = $this->startCycle($ticket, $target, $ticket->priority, $now, $old->cycle_no + 1);
 
+            // Topics belong to the request type: another type's list differs.
+            if ((int) $target->ticket_type_id !== (int) $ticket->ticket_type_id) {
+                $ticket->topic_id = null;
+            }
+
             $ticket->team_id = $target->id;
             $ticket->ticket_type_id = $target->ticket_type_id;
-            $ticket->topic_id = null; // topics belong to one team
             $ticket->employee_id = null;
             $ticket->assigned_at = null;
 
