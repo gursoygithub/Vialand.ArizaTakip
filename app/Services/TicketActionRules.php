@@ -1,0 +1,158 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\ActiveStatusEnum;
+use App\Enums\TaskStatusEnum;
+use App\Models\Employee;
+use App\Models\Team;
+use App\Models\Ticket;
+use App\Models\TicketSlaCycle;
+use App\Models\User;
+use Illuminate\Support\Collection;
+
+/**
+ * Which steps a user may take on a request right now. The panel's buttons
+ * and the mobile API both ask here, so they can never differ; the
+ * workflow services re-check every step when it is carried out.
+ */
+class TicketActionRules
+{
+    public const SELF_ASSIGN = 'self_assign';
+
+    public const ASSIGN = 'assign';
+
+    public const START_WORK = 'start_work';
+
+    public const HOLD = 'hold';
+
+    public const RESUME = 'resume';
+
+    public const RESOLVE = 'resolve';
+
+    public const CONFIRM = 'confirm';
+
+    public const REJECT_RESOLUTION = 'reject_resolution';
+
+    public const REOPEN = 'reopen';
+
+    public const COMMENT = 'comment';
+
+    public const TRANSFER = 'transfer';
+
+    public const REJECT = 'reject';
+
+    public const REQUEST_EXEMPTION = 'request_exemption';
+
+    public const CANCEL = 'cancel';
+
+    public const ALL = [
+        self::SELF_ASSIGN, self::ASSIGN, self::START_WORK, self::HOLD, self::RESUME, self::RESOLVE,
+        self::CONFIRM, self::REJECT_RESOLUTION, self::REOPEN, self::COMMENT, self::TRANSFER,
+        self::REJECT, self::REQUEST_EXEMPTION, self::CANCEL,
+    ];
+
+    public function __construct(
+        private TicketWorkflowService $workflow,
+        private SlaExemptionService $exemptions,
+    ) {}
+
+    /**
+     * Every step the user may take on the ticket now.
+     *
+     * @return array<int, string>
+     */
+    public function available(Ticket $ticket, User $user): array
+    {
+        return array_values(array_filter(self::ALL, fn (string $action): bool => $this->allows($action, $ticket, $user)));
+    }
+
+    public function allows(string $action, Ticket $ticket, User $user): bool
+    {
+        if (! $ticket->usesTeamWorkflow()) {
+            return false;
+        }
+
+        return match ($action) {
+            self::SELF_ASSIGN => $this->is($ticket, TaskStatusEnum::OPEN)
+                && $ticket->team?->allow_self_assign
+                && ($employee = $user->employee) !== null
+                && $this->workflow->canWorkInTeam($ticket->team, $employee),
+            self::ASSIGN, self::TRANSFER => $this->workflow->isSupervisor($ticket, $user)
+                && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS),
+            self::START_WORK => $this->workflow->isAssignee($ticket, $user) && $this->is($ticket, TaskStatusEnum::ASSIGNED),
+            self::HOLD, self::RESOLVE => $this->workflow->isAssignee($ticket, $user) && $this->is($ticket, TaskStatusEnum::IN_PROGRESS),
+            self::RESUME => ($this->workflow->isAssignee($ticket, $user) || $this->workflow->isSupervisor($ticket, $user))
+                && $this->is($ticket, TaskStatusEnum::ON_HOLD),
+            self::CONFIRM, self::REJECT_RESOLUTION => $this->workflow->isRequester($ticket, $user) && $this->is($ticket, TaskStatusEnum::RESOLVED),
+            self::REOPEN => $this->workflow->isRequester($ticket, $user) && $this->is($ticket, TaskStatusEnum::CLOSED)
+                && $ticket->reopen_until?->isFuture(),
+            self::COMMENT => $this->workflow->isRequester($ticket, $user) || $this->workflow->isAssignee($ticket, $user)
+                || $this->workflow->isSupervisor($ticket, $user) || $ticket->isWatchedBy($user),
+            self::REJECT => $this->workflow->isSupervisor($ticket, $user) && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED),
+            self::REQUEST_EXEMPTION => ($cycle = $this->cycle($ticket)) !== null && $this->exemptions->canRequest($cycle, $user),
+            self::CANCEL => $this->canCancel($ticket, $user),
+            default => false,
+        };
+    }
+
+    /**
+     * Who the ticket can be handed to: the team's supervisor and members,
+     * active, one record per person, never the current holder.
+     *
+     * @return Collection<int, Employee>
+     */
+    public function assignableEmployees(Ticket $ticket): Collection
+    {
+        $team = $ticket->team()->with(['members.company', 'supervisor.company'])->first();
+        $holderIds = $ticket->employee?->personIds() ?? [];
+
+        if ($team === null) {
+            return collect();
+        }
+
+        return $team->members
+            ->push($team->supervisor)
+            ->filter(fn (?Employee $employee): bool => $employee !== null
+                && $employee->status === ActiveStatusEnum::ACTIVE
+                && ! in_array((int) $employee->id, $holderIds, true))
+            ->unique(fn (Employee $employee): string => filled($employee->tc_no) ? $employee->tc_no : 'id:'.$employee->id)
+            ->sortBy('name')
+            ->values();
+    }
+
+    /**
+     * Teams the ticket can be moved to: every other active team.
+     *
+     * @return \Illuminate\Database\Eloquent\Collection<int, Team>
+     */
+    public function transferTeams(Ticket $ticket): \Illuminate\Database\Eloquent\Collection
+    {
+        return Team::query()->active()->whereKeyNot($ticket->team_id)->with('ticketType')->orderBy('name')->get();
+    }
+
+    private function canCancel(Ticket $ticket, User $user): bool
+    {
+        if (! $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD)) {
+            return false;
+        }
+
+        if ($this->workflow->isSupervisor($ticket, $user)) {
+            return true;
+        }
+
+        return $this->workflow->isRequester($ticket, $user)
+            && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED)
+            && $this->cycle($ticket)?->responded_at === null;
+    }
+
+    private function cycle(Ticket $ticket): ?TicketSlaCycle
+    {
+        return $ticket->currentCycle()->with('team')->first();
+    }
+
+    private function is(Ticket $ticket, TaskStatusEnum ...$statuses): bool
+    {
+        return in_array($ticket->status, $statuses, true);
+    }
+}

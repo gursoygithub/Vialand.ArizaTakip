@@ -217,6 +217,22 @@ class PersonnelEventHandlerTest extends TestCase
         Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => array_keys($context) === ['event_id', 'schema_version'])->once();
     }
 
+    public function test_the_tc_is_read_from_the_configured_field_and_kept_when_missing(): void
+    {
+        $this->handler->handle($this->message(['identityNumber' => '12345678901']));
+        $this->assertNull($this->person()->tc_no, 'no field configured: no TC');
+
+        config(['hr.kafka.tc_field' => 'identityNumber']);
+        $this->handler->handle($this->message(['identityNumber' => '12345678901'], ['occurredAt' => '2026-12-01T10:00:00Z']));
+        $this->assertSame('12345678901', $this->person()->tc_no);
+
+        $this->handler->handle($this->message(['identityNumber' => null], ['occurredAt' => '2026-12-01T11:00:00Z']));
+        $this->assertSame('12345678901', $this->person()->tc_no, 'kept when HR sends none');
+
+        $this->handler->handle($this->message(['identityNumber' => 'A123'], ['occurredAt' => '2026-12-01T12:00:00Z']));
+        $this->assertSame('12345678901', $this->person()->tc_no, 'an invalid value never replaces it');
+    }
+
     public function test_an_email_entered_in_the_panel_survives_an_empty_one_from_hr(): void
     {
         $this->handler->handle($this->message(['email' => null]));

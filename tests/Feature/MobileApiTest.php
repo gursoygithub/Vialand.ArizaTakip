@@ -1,0 +1,373 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\ActiveStatusEnum;
+use App\Enums\TaskPriorityEnum;
+use App\Enums\TaskStatusEnum;
+use App\Enums\UserStatusEnum;
+use App\Models\Employee;
+use App\Models\FcmToken;
+use App\Models\Team;
+use App\Models\Ticket;
+use App\Models\User;
+use App\Services\FcmService;
+use App\Services\MobileTokenService;
+use App\Services\TicketWorkflowService;
+use Carbon\CarbonImmutable;
+use Database\Seeders\PermissionSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
+use Mockery\MockInterface;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+/**
+ * Mobile API (/api/v1): only a valid GYS mobile token gets in, the TC in it
+ * picks the person, and the person acts with their panel account and
+ * rights; every step follows the panel's rules.
+ */
+class MobileApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const SECRET = 'test-payload-secret-0123456789';
+
+    private Team $team;
+
+    private Employee $requesterPerson;
+
+    private User $requester;
+
+    private Employee $supervisorPerson;
+
+    private User $supervisor;
+
+    private Employee $techPerson;
+
+    private User $tech;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 10:00:00'));
+        Notification::fake();
+        Storage::fake('s3');
+        $this->seed(PermissionSeeder::class);
+        $this->mock(FcmService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('sendToUser')->andReturnNull();
+            $mock->shouldReceive('sendToUsers')->andReturnNull();
+        });
+
+        config([
+            'mobile.enabled' => true,
+            'mobile.payload_secret' => self::SECRET,
+            'mobile.jwt_secret' => null,
+            'mobile.issuer' => 'gys-mobile-auth',
+            'mobile.audience' => 'gys-hr-api',
+        ]);
+
+        $role = Role::findOrCreate('personel', 'web');
+        $role->givePermissionTo(collect(['view_any_team::ticket', 'view_team::ticket', 'create_team::ticket'])
+            ->map(fn (string $name) => Permission::findOrCreate($name, 'web')));
+
+        [$this->requesterPerson, $this->requester] = $this->person('11111111110');
+        [$this->supervisorPerson, $this->supervisor] = $this->person('22222222220');
+        [$this->techPerson, $this->tech] = $this->person('33333333330');
+
+        $this->team = Team::factory()->create(['supervisor_employee_id' => $this->supervisorPerson->id]);
+        $this->team->members()->attach($this->techPerson->id);
+    }
+
+    /**
+     * @return array{0: Employee, 1: User}
+     */
+    private function person(string $tc): array
+    {
+        $email = 'kisi'.$tc.'@example.com';
+        $employee = Employee::factory()->create(['tc_no' => $tc, 'email' => $email, 'status' => ActiveStatusEnum::ACTIVE]);
+        $user = User::factory()->create(['email' => $email, 'tc_no' => $tc, 'username' => 'u'.$tc, 'status' => UserStatusEnum::ACTIVE]);
+        $user->assignRole('personel');
+
+        return [$employee, $user];
+    }
+
+    /**
+     * A token as gys-mobile-auth issues it: HS256 JWT, TC in reqId
+     * (AES-256-GCM, key = sha256(secret) hex, first 32 characters).
+     *
+     * @param  array<string, mixed>  $claims
+     */
+    private function token(string $tc, array $claims = [], ?string $secret = null, string $alg = 'HS256'): string
+    {
+        $secret ??= self::SECRET;
+        $key = substr(hash('sha256', $secret), 0, 32);
+        $iv = random_bytes(12);
+        $cipher = openssl_encrypt($tc, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, '', 16);
+        $now = now()->getTimestamp();
+
+        $header = MobileTokenService::base64UrlEncode(json_encode(['alg' => $alg, 'typ' => 'JWT']));
+        $payload = MobileTokenService::base64UrlEncode(json_encode(array_merge([
+            'id' => 397, 'collection' => 'users', 'iss' => 'gys-mobile-auth', 'aud' => 'gys-hr-api',
+            'reqId' => MobileTokenService::base64UrlEncode($iv.$cipher.$tag),
+            'iat' => $now, 'exp' => $now + 8 * 3600,
+        ], $claims)));
+
+        return "{$header}.{$payload}.".MobileTokenService::base64UrlEncode(hash_hmac('sha256', "{$header}.{$payload}", $secret, true));
+    }
+
+    private function api(string $method, string $uri, string $tc, array $data = []): TestResponse
+    {
+        return $this->withHeaders(['Authorization' => 'Bearer '.$this->token($tc), 'Accept' => 'application/json'])
+            ->json($method, '/api/v1/'.ltrim($uri, '/'), $data);
+    }
+
+    private function openTicket(): Ticket
+    {
+        $this->actingAs($this->requester);
+        $ticket = app(TicketWorkflowService::class)->open($this->requester, $this->team, TaskPriorityEnum::High, 'Klima su akıtıyor, bakılması lazım.');
+        auth()->logout();
+
+        return $ticket;
+    }
+
+    // ── Token ───────────────────────────────────────────────────────────
+
+    public function test_the_api_is_closed_until_switched_on_with_a_secret(): void
+    {
+        config(['mobile.enabled' => false]);
+        $this->api('GET', 'me', '11111111110')->assertStatus(503)->assertJsonPath('code', 'api_disabled');
+
+        config(['mobile.enabled' => true, 'mobile.payload_secret' => null]);
+        $this->api('GET', 'me', '11111111110')->assertStatus(503);
+    }
+
+    public function test_a_valid_token_signs_in_the_person_by_the_tc_inside(): void
+    {
+        $this->api('GET', 'me', '11111111110')
+            ->assertOk()
+            ->assertJsonPath('data.id', $this->requester->id)
+            ->assertJsonPath('data.permissions.create_requests', true);
+    }
+
+    public function test_forged_expired_or_foreign_tokens_are_refused(): void
+    {
+        $valid = $this->token('11111111110');
+        [$header, $payload] = explode('.', $valid);
+        $claims = json_decode(MobileTokenService::base64UrlDecode($payload), true);
+
+        $cases = [
+            'token_missing' => null,
+            'token_malformed' => 'bozuk-token',
+            'token_signature' => $this->token('11111111110', secret: 'baska-bir-anahtar'),
+            'token_algorithm' => $this->token('11111111110', alg: 'none'),
+            'token_expired' => $this->token('11111111110', ['exp' => now()->subMinutes(5)->getTimestamp()]),
+            'token_not_yet_valid' => $this->token('11111111110', ['iat' => now()->addHour()->getTimestamp()]),
+            'token_issuer' => $this->token('11111111110', ['iss' => 'baska-sistem']),
+            'token_audience' => $this->token('11111111110', ['aud' => 'baska-api']),
+            // Someone else's TC pasted into a signed token's claims breaks the signature.
+            'token_signature ' => $header.'.'.MobileTokenService::base64UrlEncode(json_encode(array_merge($claims, ['reqId' => json_decode(MobileTokenService::base64UrlDecode(explode('.', $this->token('22222222220'))[1]), true)['reqId']]))).'.'.explode('.', $valid)[2],
+            'token_tc' => $this->token('11111111110', ['reqId' => MobileTokenService::base64UrlEncode(random_bytes(40))]),
+        ];
+
+        foreach ($cases as $code => $token) {
+            $this->withHeaders(array_filter(['Authorization' => $token ? 'Bearer '.$token : null, 'Accept' => 'application/json']))
+                ->getJson('/api/v1/me')
+                ->assertStatus(401)
+                ->assertJsonPath('code', trim($code));
+        }
+    }
+
+    public function test_the_signing_key_can_differ_from_the_payload_secret(): void
+    {
+        config(['mobile.jwt_secret' => 'ayri-imza-anahtari']);
+
+        $this->api('GET', 'me', '11111111110')->assertStatus(401)->assertJsonPath('code', 'token_signature');
+
+        $token = $this->token('11111111110');
+        [$header, $payload] = explode('.', $token);
+        $resigned = "{$header}.{$payload}.".MobileTokenService::base64UrlEncode(hash_hmac('sha256', "{$header}.{$payload}", 'ayri-imza-anahtari', true));
+
+        $this->withHeaders(['Authorization' => 'Bearer '.$resigned])->getJson('/api/v1/me')->assertOk();
+    }
+
+    // ── Person and account ──────────────────────────────────────────────
+
+    public function test_unknown_or_inactive_people_and_closed_accounts_are_refused(): void
+    {
+        $this->api('GET', 'me', '99999999990')->assertStatus(403)->assertJsonPath('code', 'person_not_found');
+
+        $this->techPerson->update(['status' => ActiveStatusEnum::INACTIVE]);
+        $this->api('GET', 'me', '33333333330')->assertStatus(403)->assertJsonPath('code', 'person_inactive');
+
+        $this->supervisor->update(['status' => UserStatusEnum::INACTIVE]);
+        $this->api('GET', 'me', '22222222220')->assertStatus(403)->assertJsonPath('code', 'account_inactive');
+    }
+
+    public function test_someone_without_an_account_gets_one_with_the_default_role(): void
+    {
+        $person = Employee::factory()->create(['tc_no' => '44444444440', 'email' => 'yeni.kisi@example.com', 'status' => ActiveStatusEnum::ACTIVE, 'keycloak_sub' => '0d1f6d5e-0000-4000-8000-000000000001']);
+
+        $this->api('GET', 'me', '44444444440')->assertOk()->assertJsonPath('data.permissions.view_requests', false);
+
+        $account = User::withoutGlobalScopes()->where('tc_no', '44444444440')->firstOrFail();
+        $this->assertSame('yeni.kisi', $account->username);
+        $this->assertSame('0d1f6d5e-0000-4000-8000-000000000001', $account->keycloak_sub);
+        $this->assertTrue($account->hasRole('default'));
+        $this->assertSame($person->id, $account->employee->id);
+
+        $this->api('GET', 'me', '44444444440')->assertOk();
+        $this->assertSame(1, User::withoutGlobalScopes()->where('tc_no', '44444444440')->count(), 'the account is reused');
+    }
+
+    public function test_an_existing_panel_account_is_reused_by_email_and_gets_the_tc(): void
+    {
+        Employee::factory()->create(['tc_no' => '55555555550', 'email' => 'panel.kullanici@example.com', 'status' => ActiveStatusEnum::ACTIVE]);
+        $panel = User::factory()->create(['email' => 'panel.kullanici@example.com', 'username' => 'panel.kullanici', 'tc_no' => null, 'status' => UserStatusEnum::ACTIVE]);
+
+        $this->api('GET', 'me', '55555555550')->assertOk()->assertJsonPath('data.id', $panel->id);
+        $this->assertSame('55555555550', $panel->fresh()->tc_no);
+    }
+
+    // ── Rights ──────────────────────────────────────────────────────────
+
+    public function test_requests_need_the_same_permissions_as_in_the_panel(): void
+    {
+        $this->requester->syncRoles([]);
+
+        $this->api('GET', 'tickets', '11111111110')->assertStatus(403)->assertJsonPath('code', 'forbidden');
+        $this->api('POST', 'tickets', '11111111110', ['team_id' => $this->team->id])->assertStatus(403);
+    }
+
+    public function test_a_request_the_person_may_not_see_is_not_found(): void
+    {
+        $ticket = $this->openTicket();
+        [, $outsider] = $this->person('66666666660');
+
+        $this->api('GET', "tickets/{$ticket->id}", '66666666660')->assertNotFound()->assertJsonPath('code', 'not_found');
+        $this->api('POST', "tickets/{$ticket->id}/actions/comment", '66666666660', ['note' => 'Merhaba'])->assertNotFound();
+        $this->assertNotNull($outsider);
+    }
+
+    // ── Lists and forms ─────────────────────────────────────────────────
+
+    public function test_me_lists_the_panel_tabs_and_lookups_build_the_form(): void
+    {
+        $this->openTicket();
+
+        $this->api('GET', 'me', '22222222220')
+            ->assertOk()
+            ->assertJsonPath('data.tabs.0.key', 'assigned')
+            ->assertJsonFragment(['key' => 'supervised', 'count' => 1]);
+
+        $this->api('GET', 'lookups', '11111111110')
+            ->assertOk()
+            ->assertJsonPath('data.ticket_types.0.teams.0.id', $this->team->id)
+            ->assertJsonStructure(['data' => ['areas', 'priorities', 'statuses', 'hold_reasons', 'rejection_reasons', 'exemption_reasons']]);
+    }
+
+    public function test_the_list_follows_the_tabs_and_filters(): void
+    {
+        $ticket = $this->openTicket();
+
+        $this->api('GET', 'tickets?tab=created', '11111111110')->assertOk()->assertJsonPath('data.0.ticket_no', $ticket->ticket_no);
+        $this->api('GET', 'tickets?tab=supervised', '22222222220')->assertOk()->assertJsonCount(1, 'data');
+        $this->api('GET', 'tickets?tab=created&status[]='.TaskStatusEnum::CLOSED->value, '11111111110')->assertOk()->assertJsonCount(0, 'data');
+        $this->api('GET', 'tickets?tab=all&search='.$ticket->ticket_no, '22222222220')->assertOk()->assertJsonCount(1, 'data');
+    }
+
+    // ── Opening ─────────────────────────────────────────────────────────
+
+    public function test_a_request_is_opened_with_attachments_and_validation_speaks_turkish(): void
+    {
+        $this->api('POST', 'tickets', '11111111110', ['team_id' => $this->team->id, 'priority' => 2, 'description' => 'kısa'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['description']);
+
+        $response = $this->withHeaders(['Authorization' => 'Bearer '.$this->token('11111111110'), 'Accept' => 'application/json'])
+            ->post('/api/v1/tickets', [
+                'team_id' => $this->team->id,
+                'priority' => TaskPriorityEnum::High->value,
+                'description' => "Yazıcı kağıt sıkıştırıyor.\n<script>alert(1)</script>",
+                'attachments' => [UploadedFile::fake()->image('ariza.jpg')],
+            ]);
+
+        $response->assertCreated()->assertJsonPath('data.status.value', TaskStatusEnum::OPEN->value);
+        $ticket = Ticket::query()->findOrFail($response->json('data.id'));
+        $this->assertSame($this->requester->id, (int) $ticket->created_by);
+        $this->assertStringNotContainsString('<script>', $ticket->description);
+        $this->assertCount(1, $ticket->getMedia('task_attachments'));
+        $this->assertContains('cancel', $response->json('data.actions'));
+    }
+
+    // ── Steps ───────────────────────────────────────────────────────────
+
+    public function test_a_request_goes_through_its_whole_life_from_the_app(): void
+    {
+        $ticket = $this->openTicket();
+        $path = "tickets/{$ticket->id}/actions";
+
+        $this->api('GET', "tickets/{$ticket->id}", '11111111110')->assertOk()->assertJsonPath('data.actions', ['comment', 'cancel']);
+        $this->api('POST', "{$path}/assign", '11111111110', ['employee_id' => $this->techPerson->id])->assertForbidden();
+
+        $options = $this->api('GET', "tickets/{$ticket->id}/options", '22222222220')->assertOk();
+        $this->assertContains($this->techPerson->id, collect($options->json('data.assignees'))->pluck('id')->all());
+
+        $this->api('POST', "{$path}/assign", '22222222220', ['employee_id' => $this->techPerson->id])->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::ASSIGNED->value);
+        $this->api('POST', "{$path}/start_work", '33333333330')->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::IN_PROGRESS->value);
+        $this->api('POST', "{$path}/hold", '33333333330', ['reason' => 'awaiting_approval'])->assertStatus(422)->assertJsonValidationErrors(['note']);
+        $this->api('POST', "{$path}/hold", '33333333330', ['reason' => 'awaiting_parts'])->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::ON_HOLD->value);
+        $this->api('POST', "{$path}/resume", '33333333330')->assertOk();
+        $this->api('POST', "{$path}/comment", '11111111110', ['note' => 'Ne zaman biter?'])->assertOk();
+        $this->api('POST', "{$path}/resolve", '33333333330', ['note' => 'Parça değişti.'])->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::RESOLVED->value);
+        $this->api('POST', "{$path}/confirm", '11111111110', ['satisfaction' => 2])->assertStatus(422)->assertJsonValidationErrors(['comment']);
+        $this->api('POST', "{$path}/confirm", '11111111110', ['satisfaction' => 5])->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::CLOSED->value);
+
+        $history = $this->api('GET', "tickets/{$ticket->id}", '11111111110')->json('data.history');
+        $this->assertContains('Ne zaman biter?', collect($history)->pluck('note')->all());
+    }
+
+    public function test_a_step_not_allowed_now_is_refused_and_workflow_errors_are_explained(): void
+    {
+        $ticket = $this->openTicket();
+
+        $this->api('POST', "tickets/{$ticket->id}/actions/start_work", '33333333330')->assertForbidden();
+        $this->api('POST', "tickets/{$ticket->id}/actions/assign", '22222222220', ['employee_id' => $this->requesterPerson->id])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'workflow');
+    }
+
+    public function test_after_a_transfer_the_old_supervisor_is_sent_back_to_the_list(): void
+    {
+        $ticket = $this->openTicket();
+        $other = Team::factory()->create(['ticket_type_id' => $this->team->ticket_type_id]);
+
+        $this->api('POST', "tickets/{$ticket->id}/actions/transfer", '22222222220', ['team_id' => $other->id, 'reason' => 'Yanlış ekip.'])
+            ->assertOk()
+            ->assertJsonPath('data', null);
+
+        $this->assertSame($other->id, (int) $ticket->fresh()->team_id);
+    }
+
+    public function test_the_phone_push_token_is_registered_and_removed(): void
+    {
+        $this->api('POST', 'devices', '11111111110', ['token' => 'fcm-telefon-1'])->assertOk();
+        $this->assertTrue(FcmToken::query()->where('user_id', $this->requester->id)->where('is_active', true)->exists());
+
+        $this->api('DELETE', 'devices', '11111111110', ['token' => 'fcm-telefon-1'])->assertOk();
+        $this->assertFalse(FcmToken::query()->where('user_id', $this->requester->id)->where('is_active', true)->exists());
+    }
+
+    public function test_the_token_check_command_never_prints_the_tc(): void
+    {
+        $this->artisan('mobile:token-check', ['token' => $this->token('11111111110')])
+            ->expectsOutputToContain('11*******10')
+            ->doesntExpectOutputToContain('11111111110')
+            ->assertExitCode(0);
+    }
+}

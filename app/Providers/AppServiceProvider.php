@@ -74,6 +74,11 @@ class AppServiceProvider extends ServiceProvider
             );
         });
 
+        // Mobile API: per person (or address before sign-in), per minute.
+        \Illuminate\Support\Facades\RateLimiter::for('mobile', fn (\Illuminate\Http\Request $request) => \Illuminate\Cache\RateLimiting\Limit::perMinute(max(1, (int) config('mobile.rate_limit')))
+            ->by((string) ($request->user()?->id ?? $request->ip()))
+            ->response(fn () => response()->json(['message' => __('ui.mobile_too_many_requests'), 'code' => 'too_many_requests'], 429)));
+
         Event::listen(
             'Illuminate\Auth\Events\Authenticated',
             UserAuthenticated::class

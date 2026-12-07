@@ -141,6 +141,16 @@ class PersonnelEventHandler
             'hr_event_at' => $occurredAt->format('Y-m-d H:i:s.u'),
         ]);
 
+        // TC kimlik no (mobile app login): only a valid 11-digit value, and a
+        // known one is kept when a message comes without it. Never logged.
+        if (filled($tcField = config('hr.kafka.tc_field'))) {
+            $tc = UserService::tcFrom(data_get($data, $tcField));
+
+            if ($tc !== null) {
+                $employee->tc_no = $tc;
+            }
+        }
+
         // An address entered in the panel is kept when HR has none.
         if ($email !== '' || ! $employee->exists) {
             $employee->email = $email;

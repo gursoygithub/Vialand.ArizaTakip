@@ -1,0 +1,100 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\ActiveStatusEnum;
+use App\Enums\UserStatusEnum;
+use App\Exceptions\MobileAuthException;
+use App\Models\Employee;
+use App\Models\User;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
+
+/**
+ * The panel account behind a mobile request. The person is found by the
+ * TC kimlik no from the token (HR feed), and acts with the same account
+ * and rights as in the panel: an existing account is reused (by Keycloak
+ * id, TC or e-mail); somebody who never signed in gets one with the
+ * default role, like a first panel login.
+ */
+class MobileAccountService
+{
+    public function __construct(private SupervisorRoleService $supervisorRoles) {}
+
+    public function userFor(string $tc): User
+    {
+        $employee = Employee::query()
+            ->where('tc_no', $tc)
+            ->orderByDesc('status')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($employee === null) {
+            throw new MobileAuthException('person_not_found', 403);
+        }
+
+        if ($employee->status !== ActiveStatusEnum::ACTIVE) {
+            throw new MobileAuthException('person_inactive', 403);
+        }
+
+        $user = $this->existingAccount($employee, $tc);
+
+        if ($user !== null && ! $user->status?->is(UserStatusEnum::ACTIVE)) {
+            throw new MobileAuthException('account_inactive', 403);
+        }
+
+        $user ??= $this->createAccount($employee, $tc);
+
+        if (blank($user->tc_no) || (blank($user->keycloak_sub) && filled($employee->keycloak_sub))) {
+            $user->forceFill([
+                'tc_no' => $user->tc_no ?: $tc,
+                'keycloak_sub' => $user->keycloak_sub ?: $employee->keycloak_sub,
+            ])->save();
+        }
+
+        return $user;
+    }
+
+    private function existingAccount(Employee $employee, string $tc): ?User
+    {
+        $email = Str::lower(trim((string) $employee->email));
+
+        return User::withoutGlobalScopes()
+            ->where(fn ($query) => $query
+                ->where('tc_no', $tc)
+                ->when(filled($employee->keycloak_sub), fn ($q) => $q->orWhere('keycloak_sub', $employee->keycloak_sub))
+                ->when($email !== '', fn ($q) => $q->orWhereRaw('LOWER(email) = ?', [$email])))
+            ->whereNull('deleted_at')
+            ->whereNotNull('username')
+            ->orderByRaw('CASE WHEN tc_no = ? THEN 0 ELSE 1 END', [$tc])
+            ->orderByDesc('status')
+            ->first();
+    }
+
+    private function createAccount(Employee $employee, string $tc): User
+    {
+        $email = Str::lower(trim((string) $employee->email));
+        $emailFree = $email !== '' && ! User::withoutGlobalScopes()->whereRaw('LOWER(email) = ?', [$email])->exists();
+        $username = $emailFree ? Str::before($email, '@') : null;
+
+        if ($username === null || User::withoutGlobalScopes()->where('username', $username)->exists()) {
+            $username = 'mobil-'.$employee->id;
+        }
+
+        $user = User::create([
+            'username' => $username,
+            'name' => $employee->name,
+            'email' => $emailFree ? $email : 'mobil-'.$employee->id.'@mobil.invalid',
+            'status' => UserStatusEnum::ACTIVE,
+            'password' => Hash::make(Str::random(40)),
+            'employee_id' => $employee->employee_id,
+        ]);
+
+        $user->forceFill(['tc_no' => $tc, 'keycloak_sub' => $employee->keycloak_sub])->save();
+        $user->assignRole(Role::findOrCreate('default', 'web'));
+        $this->supervisorRoles->syncUser($user);
+
+        return $user;
+    }
+}

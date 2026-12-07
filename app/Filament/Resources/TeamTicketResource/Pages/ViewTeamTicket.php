@@ -17,6 +17,7 @@ use App\Models\Team;
 use App\Models\Ticket;
 use App\Models\TicketSlaCycle;
 use App\Services\SlaExemptionService;
+use App\Services\TicketActionRules;
 use App\Services\TicketCommentService;
 use App\Services\TicketWorkflowService;
 use App\Support\RichText;
@@ -58,29 +59,12 @@ class ViewTeamTicket extends ViewRecord
         return $this->ticket()->currentCycle()->with('workCalendar', 'breachEmployee')->first();
     }
 
-    private function is(TaskStatusEnum ...$statuses): bool
+    /**
+     * The same rule the mobile API uses (TicketActionRules).
+     */
+    private function allows(string $action): bool
     {
-        return in_array($this->ticket()->status, $statuses, true);
-    }
-
-    private function isSupervisor(): bool
-    {
-        return $this->workflow()->isSupervisor($this->ticket(), auth()->user());
-    }
-
-    private function isAssignee(): bool
-    {
-        return $this->workflow()->isAssignee($this->ticket(), auth()->user());
-    }
-
-    private function isRequester(): bool
-    {
-        return $this->workflow()->isRequester($this->ticket(), auth()->user());
-    }
-
-    private function isWatcher(): bool
-    {
-        return $this->ticket()->isWatchedBy(auth()->user());
+        return app(TicketActionRules::class)->allows($action, $this->ticket(), auth()->user());
     }
 
     /**
@@ -154,10 +138,7 @@ class ViewTeamTicket extends ViewRecord
                 ->label(__('ui.action_self_assign'))
                 ->icon('heroicon-o-hand-raised')
                 ->color('primary')
-                ->visible(fn (): bool => $this->is(TaskStatusEnum::OPEN)
-                    && $ticket->team?->allow_self_assign
-                    && auth()->user()->employee
-                    && $this->workflow()->canWorkInTeam($ticket->team, auth()->user()->employee))
+                ->visible(fn (): bool => $this->allows(TicketActionRules::SELF_ASSIGN))
                 ->requiresConfirmation()
                 ->action(fn () => $this->run(fn ($wf, $user) => $wf->selfAssign($ticket, $user), __('ui.action_done'))),
 
@@ -165,8 +146,7 @@ class ViewTeamTicket extends ViewRecord
                 ->label(fn (): string => $ticket->employee_id ? __('ui.action_reassign') : __('ui.action_assign'))
                 ->icon('heroicon-o-user-plus')
                 ->color('warning')
-                ->visible(fn (): bool => $this->isSupervisor()
-                    && $this->is(TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS))
+                ->visible(fn (): bool => $this->allows(TicketActionRules::ASSIGN))
                 ->form([
                     Forms\Components\Select::make('employee_id')
                         ->label(__('ui.assigned_employee'))
@@ -184,7 +164,7 @@ class ViewTeamTicket extends ViewRecord
                 ->label(__('ui.action_start_work'))
                 ->icon('heroicon-o-play')
                 ->color('primary')
-                ->visible(fn (): bool => $this->isAssignee() && $this->is(TaskStatusEnum::ASSIGNED))
+                ->visible(fn (): bool => $this->allows(TicketActionRules::START_WORK))
                 ->requiresConfirmation()
                 ->action(fn () => $this->run(fn ($wf, $user) => $wf->startWork($ticket, $user), __('ui.action_done'))),
 
@@ -192,7 +172,7 @@ class ViewTeamTicket extends ViewRecord
                 ->label(__('ui.action_hold'))
                 ->icon('heroicon-o-pause')
                 ->color('gray')
-                ->visible(fn (): bool => $this->isAssignee() && $this->is(TaskStatusEnum::IN_PROGRESS))
+                ->visible(fn (): bool => $this->allows(TicketActionRules::HOLD))
                 ->modalDescription(fn (): ?string => ($cycle = $this->ticket()->currentCycle) && ($cycle->resolution_breached || $cycle->resolution_due_at?->isPast())
                     ? __('ui.hold_after_breach_note')
                     : null)
@@ -215,7 +195,7 @@ class ViewTeamTicket extends ViewRecord
                 ->label(__('ui.action_resume'))
                 ->icon('heroicon-o-play-pause')
                 ->color('primary')
-                ->visible(fn (): bool => ($this->isAssignee() || $this->isSupervisor()) && $this->is(TaskStatusEnum::ON_HOLD))
+                ->visible(fn (): bool => $this->allows(TicketActionRules::RESUME))
                 ->requiresConfirmation()
                 ->action(fn () => $this->run(fn ($wf, $user) => $wf->resume($ticket, $user), __('ui.action_done'))),
 
@@ -223,7 +203,7 @@ class ViewTeamTicket extends ViewRecord
                 ->label(__('ui.action_resolve'))
                 ->icon('heroicon-o-check-badge')
                 ->color('success')
-                ->visible(fn (): bool => $this->isAssignee() && $this->is(TaskStatusEnum::IN_PROGRESS))
+                ->visible(fn (): bool => $this->allows(TicketActionRules::RESOLVE))
                 ->fillForm(fn (): array => [
                     'topic_id' => $ticket->topic_id,
                     'area_id' => $ticket->area_id,
@@ -242,7 +222,7 @@ class ViewTeamTicket extends ViewRecord
                 ->label(__('ui.action_confirm'))
                 ->icon('heroicon-o-hand-thumb-up')
                 ->color('success')
-                ->visible(fn (): bool => $this->isRequester() && $this->is(TaskStatusEnum::RESOLVED))
+                ->visible(fn (): bool => $this->allows(TicketActionRules::CONFIRM))
                 ->modalDescription(__('ui.action_confirm_description'))
                 ->form([
                     Forms\Components\ToggleButtons::make('satisfaction')
@@ -270,7 +250,7 @@ class ViewTeamTicket extends ViewRecord
                 ->label(__('ui.action_reject_resolution'))
                 ->icon('heroicon-o-hand-thumb-down')
                 ->color('danger')
-                ->visible(fn (): bool => $this->isRequester() && $this->is(TaskStatusEnum::RESOLVED))
+                ->visible(fn (): bool => $this->allows(TicketActionRules::REJECT_RESOLUTION))
                 ->form([$this->reasonField()])
                 ->action(fn (array $data) => $this->run(fn ($wf, $user) => $wf->rejectResolution($ticket, $user, $data['reason']), __('ui.action_done'))),
 
@@ -278,8 +258,7 @@ class ViewTeamTicket extends ViewRecord
                 ->label(__('ui.action_reopen'))
                 ->icon('heroicon-o-arrow-uturn-left')
                 ->color('warning')
-                ->visible(fn (): bool => $this->isRequester() && $this->is(TaskStatusEnum::CLOSED)
-                    && $ticket->reopen_until?->isFuture())
+                ->visible(fn (): bool => $this->allows(TicketActionRules::REOPEN))
                 ->form([$this->reasonField()])
                 ->action(fn (array $data) => $this->run(fn ($wf, $user) => $wf->reopen($ticket, $user, $data['reason']), __('ui.action_done'))),
 
@@ -287,7 +266,7 @@ class ViewTeamTicket extends ViewRecord
                 ->label(__('ui.add_note'))
                 ->icon('heroicon-o-chat-bubble-left')
                 ->color('gray')
-                ->visible(fn (): bool => $this->isRequester() || $this->isAssignee() || $this->isSupervisor() || $this->isWatcher())
+                ->visible(fn (): bool => $this->allows(TicketActionRules::COMMENT))
                 ->form([$this->reasonField('note')])
                 ->action(function (array $data) use ($ticket): void {
                     app(TicketCommentService::class)->addComment($ticket, auth()->user(), $data['note']);
@@ -298,13 +277,11 @@ class ViewTeamTicket extends ViewRecord
                 Action::make('transfer')
                     ->label(__('ui.action_transfer'))
                     ->icon('heroicon-o-arrows-right-left')
-                    ->visible(fn (): bool => $this->isSupervisor()
-                        && $this->is(TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS))
+                    ->visible(fn (): bool => $this->allows(TicketActionRules::TRANSFER))
                     ->form([
                         Forms\Components\Select::make('team_id')
                             ->label(__('ui.team'))
-                            ->options(fn (): array => Team::query()->active()->whereKeyNot($ticket->team_id)
-                                ->with('ticketType')->orderBy('name')->get()
+                            ->options(fn (): array => app(TicketActionRules::class)->transferTeams($ticket)
                                 ->mapWithKeys(fn (Team $team): array => [$team->id => "{$team->name} ({$team->ticketType->name})"])
                                 ->all())
                             ->required()
@@ -328,7 +305,7 @@ class ViewTeamTicket extends ViewRecord
                     ->label(__('ui.action_reject'))
                     ->icon('heroicon-o-no-symbol')
                     ->color('danger')
-                    ->visible(fn (): bool => $this->isSupervisor() && $this->is(TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED))
+                    ->visible(fn (): bool => $this->allows(TicketActionRules::REJECT))
                     ->form([
                         Forms\Components\Select::make('reason')
                             ->label(__('ui.rejection_reason'))
@@ -344,8 +321,7 @@ class ViewTeamTicket extends ViewRecord
                 Action::make('requestExemption')
                     ->label(__('ui.exemption_request'))
                     ->icon('heroicon-o-scale')
-                    ->visible(fn (): bool => ($cycle = $this->cycle()) !== null
-                        && app(SlaExemptionService::class)->canRequest($cycle, auth()->user()))
+                    ->visible(fn (): bool => $this->allows(TicketActionRules::REQUEST_EXEMPTION))
                     ->form([
                         Forms\Components\Select::make('reason')
                             ->label(__('ui.exemption_reason'))
@@ -366,7 +342,7 @@ class ViewTeamTicket extends ViewRecord
                     ->label(__('ui.action_cancel'))
                     ->icon('heroicon-o-x-circle')
                     ->color('danger')
-                    ->visible(fn (): bool => $this->canCancel())
+                    ->visible(fn (): bool => $this->allows(TicketActionRules::CANCEL))
                     ->form([$this->reasonField()])
                     ->action(fn (array $data) => $this->run(fn ($wf, $user) => $wf->cancel($ticket, $user, $data['reason']), __('ui.action_done'))),
             ])
@@ -377,21 +353,6 @@ class ViewTeamTicket extends ViewRecord
         ];
     }
 
-    private function canCancel(): bool
-    {
-        if (! $this->is(TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD)) {
-            return false;
-        }
-
-        if ($this->isSupervisor()) {
-            return true;
-        }
-
-        return $this->isRequester()
-            && $this->is(TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED)
-            && $this->cycle()?->responded_at === null;
-    }
-
     /**
      * Supervisor + members of the ticket's team, active, labelled with company.
      *
@@ -399,16 +360,7 @@ class ViewTeamTicket extends ViewRecord
      */
     private function assignableEmployees(): array
     {
-        $team = $this->ticket()->team()->with(['members.company', 'supervisor.company'])->first();
-        $holderIds = $this->ticket()->employee?->personIds() ?? [];
-
-        return $team->members
-            ->push($team->supervisor)
-            ->filter(fn (?Employee $employee): bool => $employee !== null
-                && $employee->status === ActiveStatusEnum::ACTIVE
-                && ! in_array((int) $employee->id, $holderIds, true))
-            ->unique(fn (Employee $employee): string => filled($employee->tc_no) ? $employee->tc_no : 'id:'.$employee->id)
-            ->sortBy('name')
+        return app(TicketActionRules::class)->assignableEmployees($this->ticket())
             ->mapWithKeys(fn (Employee $employee): array => [$employee->id => TeamResource::employeeLabel($employee)])
             ->all();
     }

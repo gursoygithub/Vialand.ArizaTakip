@@ -8,6 +8,7 @@ use function PHPUnit\Framework\callback;
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
+        api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
@@ -53,7 +54,35 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
+        $middleware->alias(['mobile.auth' => \App\Http\Middleware\AuthenticateMobileUser::class]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        // Mobile API: always JSON, in Turkish, never a stack trace.
+        $exceptions->shouldRenderJsonWhen(fn (\Illuminate\Http\Request $request): bool => $request->is('api/*'));
+
+        $exceptions->render(function (\App\Exceptions\TicketWorkflowException $exception, \Illuminate\Http\Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json(['message' => $exception->getMessage(), 'code' => 'workflow', 'field' => $exception->field], 422);
+            }
+        });
+
+        $exceptions->render(function (\Illuminate\Database\Eloquent\ModelNotFoundException $exception, \Illuminate\Http\Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json(['message' => __('ui.mobile_not_found'), 'code' => 'not_found'], 404);
+            }
+        });
+
+        $exceptions->render(function (\Illuminate\Auth\Access\AuthorizationException $exception, \Illuminate\Http\Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json(['message' => __('ui.mobile_forbidden'), 'code' => 'forbidden'], 403);
+            }
+        });
+
+        $exceptions->render(function (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $exception, \Illuminate\Http\Request $request) {
+            if ($request->is('api/*') && in_array($exception->getStatusCode(), [403, 404], true)) {
+                return $exception->getStatusCode() === 404
+                    ? response()->json(['message' => __('ui.mobile_not_found'), 'code' => 'not_found'], 404)
+                    : response()->json(['message' => __('ui.mobile_forbidden'), 'code' => 'forbidden'], 403);
+            }
+        });
     })->create();

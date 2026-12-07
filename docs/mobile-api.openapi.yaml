@@ -1,0 +1,432 @@
+openapi: 3.0.3
+info:
+  title: Talep Yönetim Sistemi – Mobil API
+  version: "1.0"
+  description: |
+    Gürsoy Grup Talep Yönetim Sistemi'nin mobil uygulama API'si. Paneldeki talep
+    işlemlerinin tamamı burada da yapılır; kurallar ve yetkiler panelle birebir aynıdır
+    (kişi panelde neyi yapabiliyorsa mobilde de yalnızca onu yapabilir).
+
+    ## Kimlik doğrulama
+    Her istekte `Authorization: Bearer <token>` başlığı gönderilir. Token, GYS mobil
+    girişinin (`gys-mobile-auth`) ürettiği HS256 JWT'dir:
+
+    - İmza, `iss` (`gys-mobile-auth`), `aud` (`gys-hr-api`) ve `exp` doğrulanır.
+    - `reqId` alanı TC kimlik no'yu AES-256-GCM ile şifreli taşır
+      (base64url: IV[12] + şifreli veri + etiket[16]; anahtar = sha256(PAYLOAD_SECRET)
+      hex, ilk 32 karakter).
+    - Kişi TC ile İK kaydından bulunur ve paneldeki hesabıyla işlem yapar. Panelde hiç
+      hesabı olmayan kişiye ilk istekte varsayılan rolle hesap açılır; talep yetkileri
+      sistem yöneticisinin verdiği role göre gelir.
+
+    ## Yanıtlar ve hatalar
+    Yanıtlar JSON'dur, mesajlar Türkçedir. Hata gövdesi: `{ "message": "...", "code": "..." }`.
+
+    | HTTP | code | Anlamı |
+    |---|---|---|
+    | 401 | token_missing, token_malformed, token_algorithm, token_signature, token_issuer, token_audience, token_expired, token_not_yet_valid, token_tc | Token geçersiz; kullanıcı yeniden giriş yapmalı |
+    | 403 | person_not_found, person_inactive, account_inactive | Kişi bulunamadı ya da kapalı |
+    | 403 | forbidden | Bu işlem için yetki yok |
+    | 404 | not_found | Kayıt yok ya da kişi bu talebi göremiyor |
+    | 422 | (yok) | Form doğrulama hatası; `errors` alanında alan bazında mesajlar |
+    | 422 | workflow | İş kuralı engeli (ör. yanlış durum); `field` ilgili alanı gösterebilir |
+    | 429 | too_many_requests | Dakikadaki istek sınırı aşıldı |
+    | 503 | api_disabled | Mobil API kapalı |
+
+    ## Akış önerisi
+    1. Açılışta `GET /me` (sekmeler, yetkiler) ve `GET /lookups` (form verileri).
+    2. Liste: `GET /tickets?tab=<me.tabs[].key>`.
+    3. Detay: `GET /tickets/{id}`; `actions` alanındaki adımlar için buton gösterilir.
+    4. Adım: gerekirse önce `GET /tickets/{id}/options`, sonra `POST /tickets/{id}/actions/{action}`.
+servers:
+  - url: https://dev-ticket.gursoygrup.com.tr/api/v1
+    description: Test
+security:
+  - gysMobileToken: []
+paths:
+  /me:
+    get:
+      summary: Giriş yapan kişi, yetkileri ve talep sekmeleri
+      responses:
+        "200":
+          description: Kişi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Me"
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /lookups:
+    get:
+      summary: Form verileri (talep tipleri ve ekipleri, bölgeler, öncelikler, nedenler)
+      responses:
+        "200":
+          description: Seçenekler
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Lookups"
+  /watcher-candidates:
+    get:
+      summary: Bilgi verilecek kişi (CC) adayları
+      parameters:
+        - { name: search, in: query, schema: { type: string }, description: Ad veya e-posta }
+      responses:
+        "200":
+          description: En fazla 30 kişi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Person" }
+  /tickets:
+    get:
+      summary: Talep listesi (panel sekmeleri ve filtreleri)
+      parameters:
+        - { name: tab, in: query, schema: { type: string }, description: "`/me` içindeki sekme anahtarı (assigned, team, supervised, created, watching, all). Boşsa varsayılan sekme." }
+        - { name: "status[]", in: query, schema: { type: array, items: { type: integer } }, style: form, explode: true }
+        - { name: priority, in: query, schema: { type: integer } }
+        - { name: ticket_type_id, in: query, schema: { type: integer } }
+        - { name: team_id, in: query, schema: { type: integer } }
+        - { name: search, in: query, schema: { type: string }, description: Talep no veya açıklama }
+        - { name: sla_breached, in: query, schema: { type: boolean } }
+        - { name: created_from, in: query, schema: { type: string, format: date } }
+        - { name: created_to, in: query, schema: { type: string, format: date } }
+        - { name: page, in: query, schema: { type: integer } }
+        - { name: per_page, in: query, schema: { type: integer, maximum: 50, default: 20 } }
+      responses:
+        "200":
+          description: Sayfalı liste (`data`, `links`, `meta`)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/TicketListItem" }
+                  meta: { type: object }
+                  links: { type: object }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Talep aç
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [team_id, priority, description]
+              properties:
+                team_id: { type: integer, description: "Seçilen tipin ekiplerinden biri (`lookups.ticket_types[].teams`)" }
+                priority: { type: integer, description: "`lookups.priorities[].value`" }
+                description: { type: string, minLength: 10, maxLength: 10000, description: Düz metin }
+                area_id: { type: integer, description: "Tipin `location_requirement` değeri `required` ise zorunlu" }
+                sub_area_id: { type: integer }
+                "watchers[]": { type: array, items: { type: integer }, description: "CC kişileri (`/watcher-candidates`); tip `cc_required` ise en az bir kişi" }
+                "custom_fields[<key>]": { type: string, description: "Tipin `form_fields` alanları; `required` olanlar zorunlu" }
+                "attachments[]": { type: array, maxItems: 5, items: { type: string, format: binary }, description: "jpeg/png/webp/pdf, en fazla 10 MB" }
+          application/json:
+            schema:
+              type: object
+              description: Ek dosya yoksa JSON da gönderilebilir (aynı alanlar).
+      responses:
+        "201":
+          description: Açılan talep
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data: { $ref: "#/components/schemas/TicketDetail" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /tickets/{id}:
+    get:
+      summary: Talep detayı ve kişinin şu an yapabileceği adımlar
+      parameters:
+        - $ref: "#/components/parameters/TicketId"
+      responses:
+        "200":
+          description: Talep
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/TicketDetail" }
+        "404": { $ref: "#/components/responses/Error" }
+  /tickets/{id}/options:
+    get:
+      summary: Adımların seçenekleri (atanabilecek kişiler, aktarılabilecek ekipler, çözüm konuları)
+      description: Yalnızca kişinin şu an yapabildiği adımların seçenekleri döner.
+      parameters:
+        - $ref: "#/components/parameters/TicketId"
+      responses:
+        "200":
+          description: Seçenekler
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      assignees: { type: array, items: { $ref: "#/components/schemas/Person" } }
+                      transfer_teams:
+                        type: array
+                        items:
+                          type: object
+                          properties: { id: { type: integer }, name: { type: string }, ticket_type: { type: string } }
+                      resolve:
+                        type: object
+                        properties:
+                          topics: { type: array, items: { type: object, properties: { id: { type: integer }, name: { type: string } } } }
+                          topic_required: { type: boolean }
+                          location_requirement: { $ref: "#/components/schemas/Enum" }
+                          area_id: { type: integer, nullable: true }
+                          sub_area_id: { type: integer, nullable: true }
+  /tickets/{id}/actions/{action}:
+    post:
+      summary: Talep üzerinde bir adım
+      description: |
+        Yalnızca detaydaki `actions` listesinde olan adım yapılabilir. Gövde alanları adıma göre:
+
+        | action | Alanlar |
+        |---|---|
+        | self_assign | – |
+        | assign | `employee_id` (zorunlu, `/options` assignees), `note` |
+        | start_work | – |
+        | hold | `reason` (zorunlu, `lookups.hold_reasons`), `note` (`awaiting_approval` ise zorunlu) |
+        | resume | – |
+        | resolve | `note` (zorunlu), `topic_id` (ekibin konusu varsa zorunlu), `area_id`, `sub_area_id` (tipe göre) |
+        | confirm | `satisfaction` (1–5, isteğe bağlı), `comment` (puan 1–2 ise zorunlu) |
+        | reject_resolution | `reason` (zorunlu) |
+        | reopen | `reason` (zorunlu) |
+        | comment | `note` (zorunlu) |
+        | transfer | `team_id` (zorunlu, `/options` transfer_teams), `reason` (zorunlu) |
+        | reject | `reason` (zorunlu, `lookups.rejection_reasons`), `note` |
+        | request_exemption | `reason` (zorunlu, `lookups.exemption_reasons`), `note` (zorunlu) |
+        | cancel | `reason` (zorunlu) |
+      parameters:
+        - $ref: "#/components/parameters/TicketId"
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [self_assign, assign, start_work, hold, resume, resolve, confirm, reject_resolution, reopen, comment, transfer, reject, request_exemption, cancel]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: Talebin yeni hâli. Kişi talebi artık göremiyorsa (ör. aktarım sonrası) `data` null döner; uygulama listeye dönmeli.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  data:
+                    allOf: [{ $ref: "#/components/schemas/TicketDetail" }]
+                    nullable: true
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /devices:
+    post:
+      summary: Telefonun bildirim (Firebase) token'ını kaydet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [token], properties: { token: { type: string } } }
+      responses:
+        "200": { description: Kaydedildi }
+    delete:
+      summary: Bildirim token'ını kaldır (çıkışta)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [token], properties: { token: { type: string } } }
+      responses:
+        "200": { description: Kaldırıldı }
+components:
+  securitySchemes:
+    gysMobileToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: GYS mobil girişinin ürettiği token (bkz. açıklama).
+  parameters:
+    TicketId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+  responses:
+    Error:
+      description: Hata
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message: { type: string }
+              code: { type: string }
+    ValidationError:
+      description: Doğrulama ya da iş kuralı hatası
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message: { type: string }
+              code: { type: string, description: "İş kuralı hatasında `workflow`" }
+              field: { type: string, nullable: true }
+              errors:
+                type: object
+                additionalProperties: { type: array, items: { type: string } }
+  schemas:
+    Enum:
+      type: object
+      properties:
+        value: { oneOf: [{ type: integer }, { type: string }], description: Sisteme geri gönderilecek değer }
+        label: { type: string, description: Gösterilecek Türkçe ad }
+    Person:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        label: { type: string, description: Ad ve şirket }
+    Me:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string }
+        title: { type: string, nullable: true }
+        department: { type: string, nullable: true }
+        company: { type: string, nullable: true }
+        permissions:
+          type: object
+          properties:
+            view_requests: { type: boolean }
+            create_requests: { type: boolean }
+            view_all_requests: { type: boolean }
+            view_company_requests: { type: boolean }
+        tabs:
+          type: array
+          items:
+            type: object
+            properties: { key: { type: string }, label: { type: string }, count: { type: integer } }
+        default_tab: { type: string }
+    Lookups:
+      type: object
+      properties:
+        ticket_types:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              description: { type: string, nullable: true }
+              color: { type: string, nullable: true }
+              location_requirement: { $ref: "#/components/schemas/Enum" }
+              resolve_location_requirement: { $ref: "#/components/schemas/Enum" }
+              cc_required: { type: boolean }
+              form_fields:
+                type: array
+                items:
+                  type: object
+                  description: "key, label, type (text, textarea, number, select, date, checkbox), required, options, help"
+              teams:
+                type: array
+                items: { type: object, properties: { id: { type: integer }, name: { type: string } } }
+        areas:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              sub_areas: { type: array, items: { type: object, properties: { id: { type: integer }, name: { type: string } } } }
+        priorities: { type: array, items: { $ref: "#/components/schemas/Enum" } }
+        statuses: { type: array, items: { $ref: "#/components/schemas/Enum" } }
+        hold_reasons: { type: array, items: { $ref: "#/components/schemas/Enum" } }
+        rejection_reasons: { type: array, items: { $ref: "#/components/schemas/Enum" } }
+        exemption_reasons: { type: array, items: { $ref: "#/components/schemas/Enum" } }
+    TicketListItem:
+      type: object
+      properties:
+        id: { type: integer }
+        ticket_no: { type: string }
+        status: { $ref: "#/components/schemas/Enum" }
+        priority: { $ref: "#/components/schemas/Enum" }
+        ticket_type: { type: object, nullable: true, properties: { id: { type: integer }, name: { type: string }, color: { type: string } } }
+        team: { type: object, nullable: true, properties: { id: { type: integer }, name: { type: string } } }
+        assignee: { type: object, nullable: true, properties: { id: { type: integer }, name: { type: string } } }
+        requester: { type: string, nullable: true }
+        summary: { type: string }
+        sla: { type: object, properties: { due_at: { type: string, format: date-time, nullable: true }, breached: { type: boolean } } }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    TicketDetail:
+      allOf:
+        - $ref: "#/components/schemas/TicketListItem"
+        - type: object
+          properties:
+            description_html: { type: string, description: Temizlenmiş HTML }
+            description_text: { type: string }
+            custom_fields: { type: array, items: { type: object, properties: { key: { type: string }, label: { type: string }, value: {} } } }
+            area: { type: object, nullable: true }
+            sub_area: { type: object, nullable: true }
+            topic: { type: object, nullable: true }
+            resolution_notes: { type: string, nullable: true }
+            hold: { type: object, nullable: true, properties: { reason: { $ref: "#/components/schemas/Enum" }, since: { type: string, format: date-time } } }
+            reopen_until: { type: string, format: date-time, nullable: true }
+            closed_at: { type: string, format: date-time, nullable: true }
+            sla_cycle: { type: object, nullable: true }
+            watchers: { type: array, items: { type: object, properties: { id: { type: integer }, name: { type: string } } } }
+            assignments: { type: array, items: { type: object } }
+            history:
+              type: array
+              items:
+                type: object
+                properties:
+                  from_status: { $ref: "#/components/schemas/Enum" }
+                  to_status: { $ref: "#/components/schemas/Enum" }
+                  by: { type: string, nullable: true }
+                  note: { type: string, nullable: true }
+                  at: { type: string, format: date-time }
+            attachments:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: integer }
+                  name: { type: string }
+                  mime_type: { type: string }
+                  size: { type: integer }
+                  url: { type: string, nullable: true, description: 15 dakika geçerli bağlantı }
+            actions:
+              type: array
+              description: Kişinin şu an yapabileceği adımlar (panel butonlarıyla aynı kural)
+              items: { type: string }

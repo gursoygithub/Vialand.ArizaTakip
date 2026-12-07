@@ -23,6 +23,10 @@ return [
         // Off only when the certificate lacks the broker's IP/name (dev).
         'verify_hostname' => (bool) env('HR_KAFKA_VERIFY_HOSTNAME', true),
 
+        // Field of the message's data holding the TC kimlik no (GYS adds it
+        // for the mobile app). Empty: no TC is read.
+        'tc_field' => env('HR_KAFKA_TC_FIELD'),
+
         // Only messages of this tenant are processed (tenant isolation).
         'tenant_id' => env('HR_KAFKA_TENANT_ID'),
 

@@ -1,0 +1,78 @@
+<?php
+
+namespace App\Http\Resources;
+
+use App\Models\Employee;
+use App\Models\Ticket;
+use App\Models\TicketAssignment;
+use App\Models\TicketStatusHistory;
+use App\Services\TicketActionRules;
+use App\Support\RichText;
+use Illuminate\Http\Request;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
+
+/**
+ * Everything the request page shows, plus the steps the signed-in person
+ * may take now ("actions", the same list the panel's buttons follow).
+ *
+ * @mixin Ticket
+ */
+class TicketDetailResource extends TicketListResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $cycle = $this->currentCycle;
+        $fields = collect($this->ticketType?->form_fields ?? [])->keyBy('key');
+
+        return array_merge(parent::toArray($request), [
+            'description_html' => RichText::clean($this->description),
+            'description_text' => RichText::plain($this->description),
+            'custom_fields' => collect($this->custom_fields ?? [])
+                ->map(fn (mixed $value, string $key): array => ['key' => $key, 'label' => $fields[$key]['label'] ?? $key, 'value' => $value])
+                ->values(),
+            'area' => $this->area ? ['id' => $this->area->id, 'name' => $this->area->name] : null,
+            'sub_area' => $this->subArea ? ['id' => $this->subArea->id, 'name' => $this->subArea->name] : null,
+            'topic' => $this->topic ? ['id' => $this->topic->id, 'name' => $this->topic->name] : null,
+            'resolution_notes' => $this->resolution_notes,
+            'hold' => $this->on_hold_since ? ['reason' => ApiEnum::of($this->hold_reason), 'since' => $this->on_hold_since->toIso8601String()] : null,
+            'reopen_until' => $this->reopen_until?->toIso8601String(),
+            'closed_at' => $this->closed_at?->toIso8601String(),
+            'sla_cycle' => $cycle ? [
+                'started_at' => $cycle->started_at?->toIso8601String(),
+                'response_due_at' => $cycle->response_due_at?->toIso8601String(),
+                'responded_at' => $cycle->responded_at?->toIso8601String(),
+                'resolution_due_at' => $cycle->resolution_due_at?->toIso8601String(),
+                'paused' => $cycle->paused_since !== null,
+                'response_breached' => (bool) $cycle->response_breached,
+                'resolution_breached' => (bool) $cycle->resolution_breached,
+                'satisfaction_score' => $cycle->satisfaction_score,
+            ] : null,
+            'watchers' => $this->watchers->map(fn (Employee $employee): array => ['id' => $employee->id, 'name' => $employee->name])->values(),
+            'assignments' => $this->assignments->map(fn (TicketAssignment $assignment): array => [
+                'employee' => $assignment->employee?->name,
+                'self_assigned' => (bool) $assignment->self_assigned,
+                'started_at' => $assignment->started_at?->toIso8601String(),
+                'ended_at' => $assignment->ended_at?->toIso8601String(),
+                'end_reason' => $assignment->end_reason,
+            ])->values(),
+            'history' => $this->statusHistories->map(fn (TicketStatusHistory $history): array => [
+                'from_status' => ApiEnum::of($history->from_status),
+                'to_status' => ApiEnum::of($history->to_status),
+                'by' => $history->changedBy?->employee?->name ?? $history->changedBy?->name,
+                'note' => $history->note,
+                'at' => $history->created_at?->toIso8601String(),
+            ])->values(),
+            'attachments' => $this->getMedia('task_attachments')->map(fn (Media $media): array => [
+                'id' => $media->id,
+                'name' => $media->file_name,
+                'mime_type' => $media->mime_type,
+                'size' => $media->size,
+                'url' => rescue(fn () => $media->getTemporaryUrl(now()->addMinutes(15)), fn () => rescue(fn () => $media->getUrl(), null, false), false),
+            ])->values(),
+            'actions' => app(TicketActionRules::class)->available($this->resource, $request->user()),
+        ]);
+    }
+}

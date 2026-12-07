@@ -1,0 +1,93 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Enums\ExemptionReasonEnum;
+use App\Enums\HoldReasonEnum;
+use App\Enums\RejectionReasonEnum;
+use App\Exceptions\TicketWorkflowException;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\TicketActionRequest;
+use App\Http\Resources\TicketDetailResource;
+use App\Models\Employee;
+use App\Models\Team;
+use App\Models\Ticket;
+use App\Models\User;
+use App\Services\SlaExemptionService;
+use App\Services\TicketActionRules as Actions;
+use App\Services\TicketCommentService;
+use App\Services\TicketWorkflowService;
+use Illuminate\Http\JsonResponse;
+
+/**
+ * One step on a request, exactly as the panel's button does it: allowed
+ * only when TicketActionRules says so, carried out by the same services
+ * (which check the rule again). Answers with the request as it is now.
+ */
+class TicketActionController extends Controller
+{
+    public function __construct(
+        private Actions $rules,
+        private TicketWorkflowService $workflow,
+    ) {}
+
+    public function store(TicketActionRequest $request, int $ticket, string $action): JsonResponse
+    {
+        $user = $request->user();
+        $record = TicketController::visibleTicketFor($request, $ticket);
+
+        abort_unless($this->rules->allows($action, $record, $user), 403);
+
+        $data = $request->validated();
+        $this->carryOut($action, $record, $data, $user);
+
+        $visible = Ticket::query()->visibleInTeamWorkflow($user)->whereKey($record->id)->exists();
+
+        return response()->json([
+            'message' => __('ui.action_done'),
+            // After a transfer or a change of hands the person may no longer
+            // see the request; the app then goes back to the list.
+            'data' => $visible ? new TicketDetailResource(TicketController::visibleTicketFor($request, $record->id)) : null,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function carryOut(string $action, Ticket $ticket, array $data, User $user): void
+    {
+        match ($action) {
+            Actions::SELF_ASSIGN => $this->workflow->selfAssign($ticket, $user),
+            Actions::ASSIGN => $this->workflow->assign($ticket, Employee::query()->findOrFail($data['employee_id']), $user, $data['note'] ?? null),
+            Actions::START_WORK => $this->workflow->startWork($ticket, $user),
+            Actions::HOLD => $this->workflow->hold($ticket, $user, HoldReasonEnum::from($data['reason']), $data['note'] ?? null),
+            Actions::RESUME => $this->workflow->resume($ticket, $user),
+            Actions::RESOLVE => $this->workflow->resolve(
+                $ticket,
+                $user,
+                $data['note'],
+                filled($data['topic_id'] ?? null) ? (int) $data['topic_id'] : null,
+                array_intersect_key($data, array_flip(['area_id', 'sub_area_id'])),
+            ),
+            Actions::CONFIRM => $this->workflow->confirm(
+                $ticket,
+                $user,
+                filled($data['satisfaction'] ?? null) ? (int) $data['satisfaction'] : null,
+                $data['comment'] ?? null,
+            ),
+            Actions::REJECT_RESOLUTION => $this->workflow->rejectResolution($ticket, $user, $data['reason']),
+            Actions::REOPEN => $this->workflow->reopen($ticket, $user, $data['reason']),
+            Actions::COMMENT => app(TicketCommentService::class)->addComment($ticket, $user, $data['note']),
+            Actions::TRANSFER => $this->workflow->transfer($ticket, Team::query()->findOrFail($data['team_id']), $user, $data['reason']),
+            Actions::REJECT => $this->workflow->reject($ticket, $user, RejectionReasonEnum::from($data['reason']), $data['note'] ?? null),
+            Actions::REQUEST_EXEMPTION => app(SlaExemptionService::class)->request(
+                $ticket->currentCycle()->firstOrFail(),
+                $user,
+                ExemptionReasonEnum::from($data['reason']),
+                $data['note'],
+            ),
+            Actions::CANCEL => $this->workflow->cancel($ticket, $user, $data['reason']),
+            default => throw TicketWorkflowException::notAllowed(),
+        };
+    }
+}
