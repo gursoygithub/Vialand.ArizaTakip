@@ -640,6 +640,15 @@ class SystemDeployCommand extends Command
      */
     private function readKafkaBacklog(): string
     {
+        // The running consumer is in the same group: with a single partition
+        // it could hold it and this read would wait for nothing. It is
+        // stopped here and started again by the "new code" step.
+        $conf = '/etc/supervisor/supervisord.conf';
+
+        if (is_file($conf)) {
+            Process::timeout(60)->run(['supervisorctl', '-c', $conf, 'stop', 'hr-consumer']);
+        }
+
         $result = Process::path(base_path())->timeout(900)->run([PHP_BINARY, 'artisan', 'hr:consume-personnel', '--until-idle', '--no-ansi']);
 
         if ($result->failed()) {
