@@ -20,6 +20,7 @@ use App\Services\SlaExemptionService;
 use App\Services\TicketActionRules;
 use App\Services\TicketCommentService;
 use App\Services\TicketWorkflowService;
+use App\Support\AreaOptions;
 use App\Support\RichText;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -112,8 +113,10 @@ class ViewTeamTicket extends ViewRecord
 
             $location === LocationRequirementEnum::Hidden ? null : Forms\Components\Select::make('area_id')
                 ->label(__('ui.area'))
-                ->options(fn (): array => Area::where('status', ActiveStatusEnum::ACTIVE)->orderBy('name')->pluck('name', 'id')->all()
-                    + ($ticket->area ? [$ticket->area_id => $ticket->area->name] : []))
+                ->options(fn (): array => AreaOptions::grouped(
+                    $ticket->createdBy?->employee?->company_id ?? $ticket->area?->company_id,
+                    array_filter([$ticket->area_id]),
+                ))
                 ->searchable()
                 ->live()
                 ->afterStateUpdated(fn (Forms\Set $set) => $set('sub_area_id', null))

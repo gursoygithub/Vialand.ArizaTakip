@@ -17,6 +17,7 @@ use App\Models\Ticket;
 use App\Models\TicketType;
 use App\Models\User;
 use App\Services\TicketWorkflowService;
+use App\Support\AreaOptions;
 use App\Support\CompanyEmail;
 use App\Support\RichText;
 use BezhanSalleh\FilamentShield\Contracts\HasShieldPermissions;
@@ -201,11 +202,7 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                     ->schema([
                         Forms\Components\Select::make('area_id')
                             ->label(__('ui.area'))
-                            ->options(fn (): array => Area::query()
-                                ->where('status', ActiveStatusEnum::ACTIVE)
-                                ->orderBy('name')
-                                ->pluck('name', 'id')
-                                ->all())
+                            ->options(fn (): array => AreaOptions::grouped(auth()->user()?->employee?->company_id))
                             ->searchable()
                             ->live()
                             ->afterStateUpdated(fn (Set $set) => $set('sub_area_id', null))
@@ -536,7 +533,7 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                 Tables\Filters\SelectFilter::make('area_id')
                     ->label(__('ui.area'))
                     ->multiple()
-                    ->options(fn (): array => Area::where('status', ActiveStatusEnum::ACTIVE)->orderBy('name')->pluck('name', 'id')->all()),
+                    ->options(fn (): array => AreaOptions::grouped()),
                 Tables\Filters\TernaryFilter::make('sla_breached')
                     ->label(__('ui.filter_sla_breached')),
                 Tables\Filters\Filter::make('created_between')

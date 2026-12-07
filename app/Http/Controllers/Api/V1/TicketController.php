@@ -146,6 +146,8 @@ class TicketController extends Controller
                 'location_requirement' => ApiEnum::of($ticket->ticketType?->resolve_location_requirement ?? LocationRequirementEnum::Hidden),
                 'area_id' => $ticket->area_id,
                 'sub_area_id' => $ticket->sub_area_id,
+                // Group /lookups areas with this company first.
+                'requester_company_id' => $ticket->createdBy?->employee?->company_id ?? $ticket->area?->company_id,
             ];
         }
 

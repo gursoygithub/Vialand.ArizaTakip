@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Enums\ActiveStatusEnum;
 use App\Enums\ExemptionReasonEnum;
 use App\Enums\HoldReasonEnum;
 use App\Enums\RejectionReasonEnum;
@@ -16,6 +15,7 @@ use App\Models\Area;
 use App\Models\Employee;
 use App\Models\Team;
 use App\Models\TicketType;
+use App\Support\AreaOptions;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,8 +26,10 @@ use Illuminate\Http\Request;
  */
 class LookupController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        $companyId = $request->user()?->employee?->company_id;
+
         return response()->json(['data' => [
             'ticket_types' => TicketType::query()
                 ->active()
@@ -47,17 +49,17 @@ class LookupController extends Controller
                     'teams' => $type->teams->map(fn (Team $team): array => ['id' => $team->id, 'name' => $team->name])->values(),
                 ])
                 ->values(),
-            'areas' => Area::query()
-                ->where('status', ActiveStatusEnum::ACTIVE)
-                ->with(['subAreas' => fn ($query) => $query->orderBy('name')])
-                ->orderBy('name')
-                ->get()
+            // Grouped by company in the app; the person's own company first.
+            'areas' => AreaOptions::areas($companyId)
+                ->load(['subAreas' => fn ($query) => $query->orderBy('name')])
                 ->map(fn (Area $area): array => [
                     'id' => $area->id,
                     'name' => $area->name,
+                    'company' => $area->company ? ['id' => $area->company->id, 'name' => $area->company->name] : null,
                     'sub_areas' => $area->subAreas->map(fn ($subArea): array => ['id' => $subArea->id, 'name' => $subArea->name])->values(),
                 ])
                 ->values(),
+            'own_company_id' => $companyId,
             'priorities' => ApiEnum::options(TaskPriorityEnum::class),
             'statuses' => array_map(fn ($status): array => ApiEnum::of($status), ListTeamTickets::STATUSES),
             'hold_reasons' => ApiEnum::options(HoldReasonEnum::class),

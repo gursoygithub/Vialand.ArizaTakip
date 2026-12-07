@@ -312,7 +312,7 @@ class MobileApiTest extends TestCase
         $this->api('GET', 'lookups', '11111111110')
             ->assertOk()
             ->assertJsonPath('data.ticket_types.0.teams.0.id', $this->team->id)
-            ->assertJsonStructure(['data' => ['areas', 'priorities', 'statuses', 'hold_reasons', 'rejection_reasons', 'exemption_reasons']]);
+            ->assertJsonStructure(['data' => ['areas', 'own_company_id', 'priorities', 'statuses', 'hold_reasons', 'rejection_reasons', 'exemption_reasons']]);
     }
 
     public function test_the_list_follows_the_tabs_and_filters(): void

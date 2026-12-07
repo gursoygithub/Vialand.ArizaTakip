@@ -77,7 +77,8 @@ Talep açma formu ve adım formları için seçenekler:
         "teams": [ { "id": 3, "name": "BT Destek Ekibi" } ]
       }
     ],
-    "areas": [ { "id": 1, "name": "Vialand", "sub_areas": [ { "id": 4, "name": "Ofis" } ] } ],
+    "areas": [ { "id": 1, "name": "Ana Bina", "company": { "id": 2, "name": "VİALAND" }, "sub_areas": [ { "id": 4, "name": "Ofis" } ] } ],
+    "own_company_id": 2,
     "priorities": [ { "value": 1, "label": "Düşük" }, { "value": 2, "label": "Orta" } ],
     "statuses": [ { "value": 10, "label": "Açık" } ],
     "hold_reasons": [ { "value": "awaiting_parts", "label": "Parça / tedarik bekleniyor" } ],
@@ -90,6 +91,7 @@ Talep açma formu ve adım formları için seçenekler:
 - Tüm seçimli alanlar `{ value, label }` biçimindedir: `label` gösterilir, `value` geri gönderilir.
 - `form_fields[].type`: `text`, `textarea`, `number`, `select`, `date` (YYYY-MM-DD), `checkbox`.
 - `location_requirement`: `hidden` ise bölge/lokasyon sorulmaz, `optional` ise sorulur, `required` ise zorunludur.
+- Her şirketin bölgeleri ayrıdır ve isimler tekrarlayabilir ("Depo", "Ofis"). Bölge seçimini `company` başlıkları altında gruplayarak gösterin. Liste, kişinin kendi şirketi (`own_company_id`) önde gelecek şekilde sıralı gelir. Çözümde ise `/options` içindeki `resolve.requester_company_id` şirketini öne alın.
 
 ### `GET /tickets`
 
