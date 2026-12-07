@@ -36,7 +36,7 @@ tekrarlanmamalı.
 ## LDAP Authentication
 - Config: `config/ldap.php` + `.env` (`LDAP_DEFAULT_HOSTS`, `LDAP_DEFAULT_BASE_DN`, etc.)
 - Attributes synced via `App\Ldap\AttributeHandler`, called in `AppServiceProvider` on `Synchronized` event
-- **First login**: user gets `default` role → zero permissions → admin must assign a real role
+- **First login**: user gets `default` role. On a first install (role created by `PermissionSeeder`) it holds `view_any_team::ticket`, `view_team::ticket`, `create_team::ticket`: open requests and see only those they are involved in. Given only at role creation, so Roles-screen changes survive deploys
 
 ## Keycloak SSO (GYS, Adım 1)
 - Socialite + socialiteproviders/keycloak, OIDC authorization code + PKCE. Off unless `KEYCLOAK_ENABLED=true`; then `/auth` shows a "Kurumsal Hesapla Giriş Yap" button beside the SA/LDAP form (both keep working)
@@ -52,7 +52,7 @@ tekrarlanmamalı.
 - Logout: `App\Http\Responses\LogoutResponse` (bound in `AppServiceProvider`) sends Keycloak users to Keycloak's end-session with `id_token_hint`, back to `/auth`. Keycloak client needs `/auth` as a valid post-logout redirect URI
 
 ## Shield (Permissions)
-- `default` role: zero permissions, always
+- `default` role: request basics only (see First login above); never `ticket.view.all` / `ticket.view.company`
 - All authorization via `$this->authorize()`, `@can()`, or Filament policies — never hardcode role names
 - Policies live in `app/Policies/`, bound in `AppServiceProvider`
 - Permissions defined in `database/seeders/PermissionSeeder.php`
@@ -255,6 +255,7 @@ subcontractors, subcontractor_employees, and `tickets.group_id/unit_id`).
 All data was test data; production starts on an empty database.
 
 ## Personnel from GYS.HR (Kafka)
+- `php artisan hr:kafka-check --fields --messages=5000` lists the data field names of the messages with fill counts and how many hold an 11-digit number (TC candidates); values are never printed
 - `HR_SOURCE=mssql|kafka` (`config/hr.php`). mssql: `employee:sync` every 5 min (old view). kafka: Supervisor program `hr-consumer` runs `hr:consume-personnel` (exits 0 at once unless kafka); `hr:maintain-personnel` every 5 min closes records past `exit_date`, runs `LeaverService`, prunes the inbox
 - Topic `gys.hr.{env}.personnel.v1`, key `personnelId`, full snapshot per message, at-least-once. `PersonnelEventHandler`: tenant filter (`HR_KAFKA_TENANT_ID`), dedupe by `eventId` (`hr_inbox_messages`), skip events older than `employees.hr_event_at` (microseconds), upsert by `employees.personnel_id`, employments/organization_assignments replaced (JSON), companies matched by `companies.external_id` (then normalized name). Broken messages → `hr_failed_messages` and committed; DB/network errors → retried, consumer exits uncommitted, Supervisor restarts it
 - **No TC kimlik no** comes from HR (user decision: never store TC). Account ↔ person: `employees.keycloak_sub` (HR userId) = `users.keycloak_sub`, checked first in `User::employee()` / `Employee::panelUser()`

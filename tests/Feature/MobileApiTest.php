@@ -223,7 +223,10 @@ class MobileApiTest extends TestCase
     {
         $person = Employee::factory()->create(['tc_no' => '44444444440', 'email' => 'yeni.kisi@example.com', 'status' => ActiveStatusEnum::ACTIVE, 'keycloak_sub' => '0d1f6d5e-0000-4000-8000-000000000001']);
 
-        $this->api('GET', 'me', '44444444440')->assertOk()->assertJsonPath('data.permissions.view_requests', false);
+        $this->api('GET', 'me', '44444444440')
+            ->assertOk()
+            ->assertJsonPath('data.permissions.create_requests', true)
+            ->assertJsonPath('data.permissions.view_all_requests', false);
 
         $account = User::withoutGlobalScopes()->where('tc_no', '44444444440')->firstOrFail();
         $this->assertSame('yeni.kisi', $account->username);

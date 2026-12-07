@@ -13,8 +13,9 @@ use Spatie\Permission\Models\Role;
  * Seeds Shield CRUD permissions (test DB only — production gets these
  * from shield:generate) and custom permissions (always seeded).
  *
- * Role assignments are managed exclusively via the Shield UI in
- * production — this seeder grants nothing except to super_admin. It only
+ * Role assignments are managed via the Shield UI in production. This
+ * seeder grants only super_admin's permissions and, once when the role is
+ * created (first install), the default role's request rights. It
  * guarantees:
  *
  *   1. All permission rows exist in the DB
@@ -76,6 +77,18 @@ class PermissionSeeder extends Seeder
         'super_admin', 'manager', 'default',
     ];
 
+    /**
+     * What everybody may do from day one: open requests and see their own
+     * (visibility is limited to requests they are involved in). Given only
+     * when the role is first created, so changes made on the Roles screen
+     * are never undone by a later deploy.
+     */
+    private const DEFAULT_ROLE_PERMISSIONS = [
+        'view_any_team::ticket',
+        'view_team::ticket',
+        'create_team::ticket',
+    ];
+
     public function run(): void
     {
         // 1. Ensure all custom permissions exist (idempotent).
@@ -85,7 +98,11 @@ class PermissionSeeder extends Seeder
 
         // 2. Ensure all roles exist so Shield UI can display and assign them.
         foreach (self::ROLES as $name) {
-            Role::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
+            $role = Role::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
+
+            if ($name === 'default' && $role->wasRecentlyCreated) {
+                $role->givePermissionTo(self::DEFAULT_ROLE_PERMISSIONS);
+            }
         }
 
         // 3. super_admin also holds every permission row, so the role screen

@@ -20,7 +20,8 @@ use Throwable;
 class KafkaCheckCommand extends Command
 {
     protected $signature = 'hr:kafka-check
-        {--messages=50 : En fazla kaç mesaj okunacak}';
+        {--messages=50 : En fazla kaç mesaj okunacak}
+        {--fields : Personel mesajındaki alan adlarını listeler (değerleri asla göstermez)}';
 
     protected $description = 'Kafka personel yayınını yalnızca okuyarak dener (bağlantı, giriş, topic, örnek mesajlar)';
 
@@ -93,9 +94,46 @@ class KafkaCheckCommand extends Command
             $this->components->warn('Bizim tenant\'a ait mesaj yok: HR_KAFKA_TENANT_ID değerini kontrol edin.');
         }
 
+        if ($this->option('fields')) {
+            $this->fieldReport($stats['fields']);
+        }
+
         $this->components->info('Okuma yetkisi çalışıyor. Consumer group yetkisi ancak HR_SOURCE=kafka ile tüketici başlayınca doğrulanır.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Field names of the personnel data with how often they are filled and
+     * how often they hold an 11-digit number (a TC kimlik no candidate).
+     * Values are never shown.
+     *
+     * @param  array<string, array{present: int, filled: int, tc_like: int}>  $fields
+     */
+    private function fieldReport(array $fields): void
+    {
+        if ($fields === []) {
+            $this->components->warn('Alan listesi için okunmuş personel mesajı yok.');
+
+            return;
+        }
+
+        ksort($fields);
+        $this->table(['Alan (data.*)', 'Mesajda', 'Dolu', '11 haneli sayı'], collect($fields)
+            ->map(fn (array $count, string $name): array => [$name, $count['present'], $count['filled'], $count['tc_like'] > 0 ? '<fg=yellow>'.$count['tc_like'].'</>' : '0'])
+            ->values()
+            ->all());
+
+        $candidates = collect($fields)->filter(fn (array $count): bool => $count['tc_like'] > 0)->keys();
+        $configured = (string) config('hr.kafka.tc_field');
+
+        if ($candidates->isNotEmpty()) {
+            $this->components->info('TC olabilecek alan(lar): '.$candidates->implode(', ').'. Doğru olanı HR_KAFKA_TC_FIELD ile verin.');
+        } else {
+            $this->components->warn('11 haneli sayı içeren alan yok: okunan mesajlarda TC henüz yok. Republish sonrası --messages ile daha fazla mesaj okuyun.');
+        }
+
+        $this->components->twoColumnDetail('HR_KAFKA_TC_FIELD', $configured === '' ? '<fg=gray>tanımlı değil</>' : ($candidates->contains($configured) ? "<fg=green>{$configured} · mesajda var</>" : "<fg=red>{$configured} · okunan mesajlarda yok</>"));
     }
 
     /**
@@ -117,11 +155,11 @@ class KafkaCheckCommand extends Command
 
     /**
      * @param  array<int, int>  $partitions
-     * @return array{read: int, personnel: int, our_tenant: int, other_tenant: int, other_type: int, broken: int, error: ?string}
+     * @return array{read: int, personnel: int, our_tenant: int, other_tenant: int, other_type: int, broken: int, error: ?string, fields: array<string, array{present: int, filled: int, tc_like: int}>}
      */
     private function sample(Consumer $consumer, ConsumerTopic $topic, array $partitions, int $limit): array
     {
-        $stats = ['read' => 0, 'personnel' => 0, 'our_tenant' => 0, 'other_tenant' => 0, 'other_type' => 0, 'broken' => 0, 'error' => null];
+        $stats = ['read' => 0, 'personnel' => 0, 'our_tenant' => 0, 'other_tenant' => 0, 'other_type' => 0, 'broken' => 0, 'error' => null, 'fields' => []];
         $tenant = Str::lower((string) config('hr.kafka.tenant_id'));
         $queue = $consumer->newQueue();
         $drained = [];
@@ -161,6 +199,14 @@ class KafkaCheckCommand extends Command
                 } else {
                     $stats['personnel']++;
                     Str::lower((string) ($envelope['tenantId'] ?? '')) === $tenant ? $stats['our_tenant']++ : $stats['other_tenant']++;
+
+                    foreach ((array) $envelope['data'] as $name => $value) {
+                        $count = $stats['fields'][$name] ?? ['present' => 0, 'filled' => 0, 'tc_like' => 0];
+                        $count['present']++;
+                        $count['filled'] += filled($value) ? 1 : 0;
+                        $count['tc_like'] += is_scalar($value) && preg_match('/^\d{11}$/', trim((string) $value)) === 1 ? 1 : 0;
+                        $stats['fields'][$name] = $count;
+                    }
                 }
             }
         } finally {
