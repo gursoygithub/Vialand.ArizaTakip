@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Console\Commands\KafkaCheckCommand;
+use App\Support\HrKafka;
 use Tests\TestCase;
 
 /**
@@ -18,6 +19,21 @@ class KafkaCheckCommandTest extends TestCase
         $this->artisan('hr:kafka-check')
             ->expectsOutputToContain('HR_KAFKA_BROKERS, HR_KAFKA_TENANT_ID, HR_KAFKA_USERNAME, HR_KAFKA_PASSWORD')
             ->assertExitCode(1);
+    }
+
+    public function test_the_real_cause_wins_over_a_generic_transport_failure(): void
+    {
+        HrKafka::resetErrors();
+        HrKafka::recordError('sasl_ssl://10.50.24.20:9094/bootstrap: SASL authentication error: Authentication failed: Invalid username or password (after 249ms in state AUTH_REQ)');
+        HrKafka::recordError('1/1 brokers are down');
+
+        $reason = HrKafka::reason('Local: Broker transport failure');
+
+        $this->assertStringStartsWith('SASL authentication error', $reason);
+        $this->assertStringStartsWith('Kullanıcı adı veya parola', KafkaCheckCommand::explain($reason));
+
+        HrKafka::resetErrors();
+        $this->assertSame('Local: Broker transport failure', HrKafka::reason('Local: Broker transport failure'));
     }
 
     public function test_common_errors_say_what_to_do(): void

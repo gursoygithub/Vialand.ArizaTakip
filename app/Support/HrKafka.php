@@ -12,6 +12,38 @@ use RdKafka\Conf;
 class HrKafka
 {
     /**
+     * Errors librdkafka reported while connecting (login, TLS, ACL). Its
+     * exceptions often only say "transport failure"; the cause is here.
+     *
+     * @var array<int, string>
+     */
+    private static array $errors = [];
+
+    /**
+     * The most telling error seen since the last reset: a login, TLS or
+     * permission problem beats a generic "brokers are down".
+     */
+    public static function reason(string $fallback): string
+    {
+        $specific = collect(self::$errors)->first(fn (string $error): bool => preg_match('/authentication|SASL|SSL|certificate|hostname|authoriz/i', $error) === 1);
+
+        return $specific ?? $fallback;
+    }
+
+    public static function resetErrors(): void
+    {
+        self::$errors = [];
+    }
+
+    /**
+     * One librdkafka error or log line, without its "broker/thread:" prefix.
+     */
+    public static function recordError(string $message): void
+    {
+        self::$errors[] = trim(preg_replace('/^.*?: (?=[A-Z])/', '', $message) ?? $message);
+    }
+
+    /**
      * TLS options shared by the checks and the consumer.
      *
      * @return array<string, string>
@@ -57,6 +89,15 @@ class HrKafka
         foreach ($extra as $name => $value) {
             $conf->set($name, $value);
         }
+
+        // Keep librdkafka's own error lines off the screen; remember them so
+        // the check can name the real cause.
+        $conf->setErrorCb(fn ($kafka, int $error, string $reason) => self::recordError($reason));
+        $conf->setLogCb(function ($kafka, int $level, string $facility, string $message): void {
+            if ($level <= LOG_ERR) {
+                self::recordError($message);
+            }
+        });
 
         return $conf;
     }

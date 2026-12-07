@@ -39,6 +39,7 @@ class KafkaCheckCommand extends Command
         }
 
         $topicName = (string) config('hr.kafka.topic');
+        HrKafka::resetErrors();
         $consumer = new Consumer(HrKafka::conf(['enable.partition.eof' => 'true']));
         $topic = $consumer->newTopic($topicName);
         $partitions = [];
@@ -60,7 +61,7 @@ class KafkaCheckCommand extends Command
                 }
             });
         } catch (Throwable $exception) {
-            $this->components->error(self::explain($exception->getMessage()));
+            $this->components->error(self::explain(HrKafka::reason($exception->getMessage())));
 
             return self::FAILURE;
         }
@@ -70,7 +71,7 @@ class KafkaCheckCommand extends Command
         $stats = $this->sample($consumer, $topic, $partitions, max(1, (int) $this->option('messages')));
 
         if ($stats['error'] !== null) {
-            $this->components->error('Mesaj okunamadı: '.self::explain($stats['error']));
+            $this->components->error('Mesaj okunamadı: '.self::explain(HrKafka::reason($stats['error'])));
 
             return self::FAILURE;
         }

@@ -485,7 +485,7 @@ class SystemDeployCommand extends Command
         try {
             $partitions = $this->kafkaTopicPartitions($kafka);
         } catch (Throwable $exception) {
-            $problem = KafkaCheckCommand::explain(Str::limit($exception->getMessage(), 120));
+            $problem = KafkaCheckCommand::explain(Str::limit(HrKafka::reason($exception->getMessage()), 160));
 
             if ($this->fresh) {
                 throw new RuntimeException($problem.': ilk kurulumda personel listesi alınamaz.');
@@ -502,6 +502,7 @@ class SystemDeployCommand extends Command
      */
     private function kafkaTopicPartitions(array $kafka): int
     {
+        HrKafka::resetErrors();
         $conf = HrKafka::conf(['group.id' => (string) $kafka['group_id']]);
 
         $consumer = new KafkaConsumer($conf);
