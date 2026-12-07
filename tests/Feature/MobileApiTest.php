@@ -118,7 +118,8 @@ class MobileApiTest extends TestCase
             'iat' => $now, 'exp' => $now + 8 * 3600,
         ], $claims)));
 
-        return "{$header}.{$payload}.".MobileTokenService::base64UrlEncode(hash_hmac('sha256', "{$header}.{$payload}", $secret, true));
+        // Signed with the same derived key, as gys-mobile-auth does.
+        return "{$header}.{$payload}.".MobileTokenService::base64UrlEncode(hash_hmac('sha256', "{$header}.{$payload}", $key, true));
     }
 
     private function api(string $method, string $uri, string $tc, array $data = []): TestResponse
@@ -181,6 +182,15 @@ class MobileApiTest extends TestCase
                 ->assertStatus(401)
                 ->assertJsonPath('code', trim($code));
         }
+    }
+
+    public function test_a_token_signed_with_the_raw_secret_is_refused(): void
+    {
+        $token = $this->token('11111111110');
+        [$header, $payload] = explode('.', $token);
+        $rawSigned = "{$header}.{$payload}.".MobileTokenService::base64UrlEncode(hash_hmac('sha256', "{$header}.{$payload}", self::SECRET, true));
+
+        $this->withHeaders(['Authorization' => 'Bearer '.$rawSigned])->getJson('/api/v1/me')->assertStatus(401)->assertJsonPath('code', 'token_signature');
     }
 
     public function test_the_signing_key_can_differ_from_the_payload_secret(): void

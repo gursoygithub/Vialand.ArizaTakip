@@ -12,7 +12,8 @@ return [
     // Decrypts reqId: AES-256-GCM, key = first 32 hex chars of SHA-256 of it.
     'payload_secret' => env('MOBILE_PAYLOAD_SECRET'),
 
-    // HS256 signing key of the token; GYS uses the payload secret for both.
+    // HS256 signing key of the token. Empty: the derived 32-character key
+    // above, which is what GYS signs with.
     'jwt_secret' => env('MOBILE_JWT_SECRET'),
 
     'issuer' => env('MOBILE_JWT_ISSUER', 'gys-mobile-auth'),

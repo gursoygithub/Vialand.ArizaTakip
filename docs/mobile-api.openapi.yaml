@@ -11,7 +11,8 @@ info:
     Her istekte `Authorization: Bearer <token>` başlığı gönderilir. Token, GYS mobil
     girişinin (`gys-mobile-auth`) ürettiği HS256 JWT'dir:
 
-    - İmza, `iss` (`gys-mobile-auth`), `aud` (`gys-hr-api`) ve `exp` doğrulanır.
+    - İmza (HS256, anahtar = sha256(PAYLOAD_SECRET) hex, ilk 32 karakter), `iss`
+      (`gys-mobile-auth`), `aud` (`gys-hr-api`) ve `exp` doğrulanır.
     - `reqId` alanı TC kimlik no'yu AES-256-GCM ile şifreli taşır
       (base64url: IV[12] + şifreli veri + etiket[16]; anahtar = sha256(PAYLOAD_SECRET)
       hex, ilk 32 karakter).

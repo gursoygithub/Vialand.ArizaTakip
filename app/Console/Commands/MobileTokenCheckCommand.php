@@ -36,8 +36,9 @@ class MobileTokenCheckCommand extends Command
             $signature = (string) MobileTokenService::base64UrlDecode($parts[2]);
             $signed = $parts[0].'.'.$parts[1];
 
-            $this->components->twoColumnDetail('İmza: MOBILE_JWT_SECRET / PAYLOAD_SECRET', MobileTokenService::signatureMatches($signed, $signature, MobileTokenService::signingKey()) ? '<fg=green>tutuyor</>' : '<fg=red>tutmuyor</>');
+            $this->components->twoColumnDetail('İmza: kullanılan anahtar', MobileTokenService::signatureMatches($signed, $signature, MobileTokenService::signingKey()) ? '<fg=green>tutuyor</>' : '<fg=red>tutmuyor</>');
             $this->components->twoColumnDetail('İmza: türetilmiş 32 karakterlik anahtar', MobileTokenService::signatureMatches($signed, $signature, MobileTokenService::payloadKey()) ? '<fg=green>tutuyor</>' : '<fg=gray>tutmuyor</>');
+            $this->components->twoColumnDetail('İmza: ham PAYLOAD_SECRET', MobileTokenService::signatureMatches($signed, $signature, (string) config('mobile.payload_secret')) ? '<fg=green>tutuyor</>' : '<fg=gray>tutmuyor</>');
             $this->components->twoColumnDetail('Üreten (iss) / hedef (aud)', ($claims['iss'] ?? '—').' / '.implode(',', (array) ($claims['aud'] ?? [])));
             $this->components->twoColumnDetail('Geçerlilik bitişi (exp)', is_numeric($claims['exp'] ?? null) ? now()->setTimestamp((int) $claims['exp'])->format('d.m.Y H:i:s') : '—');
 

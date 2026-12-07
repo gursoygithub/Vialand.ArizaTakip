@@ -3,12 +3,12 @@
 namespace App\Services;
 
 use App\Exceptions\MobileAuthException;
-use Illuminate\Support\Str;
 
 /**
  * Reads the token the GYS mobile login (gys-mobile-auth) issues:
  *
- *  1. an HS256 JWT: signature, issuer, audience and lifetime are checked,
+ *  1. an HS256 JWT signed with the same derived key (below): signature,
+ *     issuer, audience and lifetime are checked,
  *  2. its "reqId" claim is the TC kimlik no, AES-256-GCM encrypted
  *     (base64url of iv[12] + ciphertext + tag[16]) with the key
  *     sha256(PAYLOAD_SECRET) as hex, first 32 characters, as bytes.
@@ -120,9 +120,13 @@ class MobileTokenService
         return substr(hash('sha256', (string) config('mobile.payload_secret')), 0, 32);
     }
 
+    /**
+     * HMAC key of the token. GYS signs with the same derived 32-character
+     * key it encrypts the TC with; MOBILE_JWT_SECRET overrides it.
+     */
     public static function signingKey(): string
     {
-        return (string) (config('mobile.jwt_secret') ?: config('mobile.payload_secret'));
+        return filled(config('mobile.jwt_secret')) ? (string) config('mobile.jwt_secret') : self::payloadKey();
     }
 
     public static function base64UrlDecode(string $value): ?string
@@ -142,6 +146,6 @@ class MobileTokenService
      */
     public static function configured(): bool
     {
-        return (bool) config('mobile.enabled') && filled(config('mobile.payload_secret')) && Str::length(self::signingKey()) > 0;
+        return (bool) config('mobile.enabled') && filled(config('mobile.payload_secret'));
     }
 }
