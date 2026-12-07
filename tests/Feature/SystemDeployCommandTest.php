@@ -161,6 +161,17 @@ class SystemDeployCommandTest extends TestCase
             ->assertExitCode(1);
     }
 
+    public function test_a_fresh_install_that_stopped_half_way_can_be_run_again(): void
+    {
+        $this->fakeVerification($this->passedVerification());
+        $this->artisan('system:deploy --fresh')->assertExitCode(0);
+        $this->assertSame(1, User::withoutGlobalScopes()->count(), 'only the system administrator');
+
+        $this->artisan('system:deploy --fresh')
+            ->expectsOutputToContain('SİSTEM HAZIR')
+            ->assertExitCode(0);
+    }
+
     public function test_failed_verification_puts_the_system_back_into_maintenance(): void
     {
         $this->fakeVerification([['title' => 'Panel ekranları', 'status' => 'fail', 'detail' => '1/16 ekran açılmadı: Talepler (HTTP 500)', 'ms' => 10]]);

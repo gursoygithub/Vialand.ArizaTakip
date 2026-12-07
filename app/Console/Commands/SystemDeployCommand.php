@@ -287,7 +287,10 @@ class SystemDeployCommand extends Command
     private function checkInstallState(bool $fresh): string
     {
         $installed = Schema::hasTable('migrations');
-        $hasUsers = Schema::hasTable('users') && DB::table('users')->exists();
+        // Only the system administrator: an earlier --fresh stopped half way
+        // and may be run again.
+        $hasUsers = Schema::hasTable('users')
+            && DB::table('users')->where('username', '!=', (string) config('app.admin.username'))->orWhereNull('username')->exists();
 
         if ($fresh && $hasUsers) {
             throw new RuntimeException('--fresh yalnızca boş veritabanında çalışır; bu veritabanında kullanıcılar var.');
