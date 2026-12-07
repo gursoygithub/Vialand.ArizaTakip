@@ -121,10 +121,10 @@ run_live "composer install" docker exec "$CONTAINER" composer install --no-dev -
 step "Kurulum ve doğrulama"
 TTY=""; [[ -t 1 ]] && TTY="-t"
 
-set +e
-docker exec $TTY "$CONTAINER" php artisan system:deploy $FRESH
-RESULT=$?
-set -e
+# "|| RESULT=" keeps a stopped install from also tripping the error trap:
+# system:deploy has already said what went wrong.
+RESULT=0
+docker exec $TTY "$CONTAINER" php artisan system:deploy $FRESH || RESULT=$?
 
 # Dosyalar root olarak oluştu; php-fpm (www-data) yazabilmeli.
 docker exec "$CONTAINER" chown -R www-data:www-data storage bootstrap/cache

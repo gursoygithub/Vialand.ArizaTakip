@@ -33,6 +33,7 @@ use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Process\ExecutableFinder;
 use Throwable;
 
 /**
@@ -294,6 +295,17 @@ class SystemDeployCommand extends Command
 
         if (! $fresh && ! $installed) {
             throw new RuntimeException('Veritabanı boş. İlk kurulum için: php artisan system:deploy --fresh');
+        }
+
+        // On an empty MySQL database Laravel first loads the squashed schema
+        // (database/schema/mysql-schema.sql) with the mysql client.
+        $dump = database_path('schema/'.DB::connection()->getDriverName().'-schema.sql');
+
+        $neverMigrated = ! $installed || DB::table('migrations')->doesntExist();
+
+        if ($neverMigrated && is_file($dump) && DB::connection()->getDriverName() === 'mysql'
+            && (new ExecutableFinder)->find('mysql') === null) {
+            throw new RuntimeException('Boş veritabanına kurulum için mysql istemcisi gerekiyor (database/schema/mysql-schema.sql yüklenir); imaj yeniden derlenmeli.');
         }
 
         $pending = $this->pendingMigrations();

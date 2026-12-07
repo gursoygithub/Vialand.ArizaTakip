@@ -7,7 +7,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # --- Sistem bağımlılıkları ---
 RUN apt-get update && \
     apt-get install -y software-properties-common curl wget gnupg ca-certificates \
-    apt-transport-https unzip git lsb-release nano supervisor nginx
+    apt-transport-https unzip git lsb-release nano supervisor nginx mysql-client
 
 # --- Microsoft SQL Server repo ---
 RUN set -eux; \
