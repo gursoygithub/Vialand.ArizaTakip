@@ -69,7 +69,10 @@ class ConsumePersonnelCommand extends Command
             return self::FAILURE;
         }
 
-        $summary = collect($outcomes)->map(fn (int $count, string $outcome): string => "{$outcome}: {$count}")->implode(' · ');
+        $labels = ['processed' => 'işlendi', 'duplicate' => 'tekrar', 'stale' => 'eski', 'ignored' => 'yok sayıldı', 'failed' => 'hatalı'];
+        $summary = collect($outcomes)
+            ->map(fn (int $count, string $outcome): string => number_format($count, 0, ',', '.').' '.($labels[$outcome] ?? $outcome))
+            ->implode(' · ');
         $this->components->info('Personel yayını okundu'.($summary !== '' ? ' · '.$summary : ' · yeni mesaj yok'));
 
         return self::SUCCESS;

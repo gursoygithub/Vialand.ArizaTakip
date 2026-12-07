@@ -16,6 +16,7 @@ use Filament\Pages\Dashboard;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -670,7 +671,9 @@ class SystemDeployCommand extends Command
             throw new RuntimeException('Kafka okunamadı: '.Str::limit(trim($result->errorOutput() ?: $result->output()), 300));
         }
 
-        return trim(Str::after(trim($result->output()), 'Personel yayını okundu')) ?: 'Kafka okundu';
+        $summary = trim(Str::after(trim($result->output()), 'Personel yayını okundu'), " ·.\n");
+
+        return $summary !== '' ? 'Kafka: '.$summary : 'Kafka okundu';
     }
 
     /**
@@ -850,20 +853,30 @@ class SystemDeployCommand extends Command
      */
     private function checkWorkers(): array|string
     {
-        $conf = '/etc/supervisor/supervisord.conf';
-        $result = is_file($conf) ? Process::timeout(10)->run(['supervisorctl', '-c', $conf, 'status']) : null;
-        $lines = collect(explode("\n", trim((string) $result?->output())))->filter(fn (string $line): bool => preg_match('/\b(RUNNING|STOPPED|STARTING|BACKOFF|EXITED|FATAL)\b/', $line) === 1);
-
-        if ($lines->isEmpty()) {
-            return [self::WARN, 'Supervisor\'a ulaşılamadı; zamanlayıcı ve işleyiciler doğrulanamadı'];
-        }
-
         $needQueue = config('queue.default') !== 'sync';
-        $scheduler = $lines->filter(fn (string $line): bool => str_contains($line, 'scheduler'));
-        $workers = $lines->filter(fn (string $line): bool => Str::contains($line, ['worker', 'queue']));
         $needConsumer = config('hr.source') === 'kafka';
-        $consumer = $lines->filter(fn (string $line): bool => str_starts_with($line, 'hr-consumer'));
-        $down = $scheduler->merge($needQueue ? $workers : [])->merge($needConsumer ? $consumer : [])->reject(fn (string $line): bool => str_contains($line, 'RUNNING'));
+
+        // Workers were just told to restart with the new code: give them a
+        // little time to come back before calling one of them down.
+        $deadline = microtime(true) + 30;
+
+        do {
+            $lines = $this->supervisorStatus();
+
+            if ($lines->isEmpty()) {
+                return [self::WARN, 'Supervisor\'a ulaşılamadı; zamanlayıcı ve işleyiciler doğrulanamadı'];
+            }
+
+            $scheduler = $lines->filter(fn (string $line): bool => str_contains($line, 'scheduler'));
+            $workers = $lines->filter(fn (string $line): bool => Str::contains($line, ['worker', 'queue']));
+            $consumer = $lines->filter(fn (string $line): bool => str_starts_with($line, 'hr-consumer'));
+            $down = $scheduler->merge($needQueue ? $workers : [])->merge($needConsumer ? $consumer : [])->reject(fn (string $line): bool => str_contains($line, 'RUNNING'));
+            $settled = $down->isEmpty() || $down->contains(fn (string $line): bool => str_contains($line, 'FATAL'));
+
+            if (! $settled) {
+                usleep(2_000_000);
+            }
+        } while (! $settled && microtime(true) < $deadline);
 
         if ($needConsumer && $consumer->isEmpty()) {
             throw new RuntimeException('Personel tüketicisi (hr-consumer) Supervisor\'da tanımlı değil.');
@@ -878,10 +891,26 @@ class SystemDeployCommand extends Command
         }
 
         if ($down->isNotEmpty()) {
-            throw new RuntimeException('Çalışmıyor: '.$down->map(fn (string $line): string => Str::before($line, ' '))->implode(', '));
+            throw new RuntimeException('Çalışmıyor: '.$down->map(fn (string $line): string => trim(preg_replace('/\s+/', ' ', Str::before($line, ' pid')) ?? $line))->implode(', '));
         }
 
         return 'Zamanlayıcı'.($needQueue ? ', '.$workers->count().' kuyruk işleyicisi' : '').($needConsumer ? ', personel tüketicisi' : '').' çalışıyor';
+    }
+
+    /**
+     * Program lines of "supervisorctl status", empty when Supervisor is not
+     * reachable.
+     *
+     * @return Collection<int, string>
+     */
+    private function supervisorStatus(): Collection
+    {
+        $conf = '/etc/supervisor/supervisord.conf';
+        $result = is_file($conf) ? Process::timeout(10)->run(['supervisorctl', '-c', $conf, 'status']) : null;
+
+        return collect(explode("\n", trim((string) $result?->output())))
+            ->filter(fn (string $line): bool => preg_match('/\b(RUNNING|STOPPED|STARTING|BACKOFF|EXITED|FATAL)\b/', $line) === 1)
+            ->values();
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────
