@@ -57,6 +57,7 @@ class KeycloakLoginService
             ? $this->updateUser($user, $keycloakUser, $sub, $username, $email)
             : $this->createUser($keycloakUser, $sub, $username, $email);
 
+        app(PersonEmailService::class)->fillFromSignIn($user->employee, $email);
         app(SupervisorRoleService::class)->syncUser($user);
 
         return ['success' => true, 'message' => __('ui.login_success'), 'user' => $user];

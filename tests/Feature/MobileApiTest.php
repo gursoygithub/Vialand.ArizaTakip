@@ -238,6 +238,37 @@ class MobileApiTest extends TestCase
         $this->assertSame(1, User::withoutGlobalScopes()->where('tc_no', '44444444440')->count(), 'the account is reused');
     }
 
+    public function test_the_signed_email_fills_a_person_hr_knows_without_one(): void
+    {
+        $person = Employee::factory()->create(['tc_no' => '77777777770', 'email' => '', 'status' => ActiveStatusEnum::ACTIVE]);
+        $token = $this->token('77777777770', ['email' => 'Kemal.Murat@example.com']);
+
+        $this->withHeaders(['Authorization' => 'Bearer '.$token])->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.email', 'kemal.murat@example.com');
+
+        $this->assertSame('kemal.murat@example.com', $person->fresh()->email);
+        $this->assertSame('kemal.murat', User::withoutGlobalScopes()->where('tc_no', '77777777770')->value('username'));
+    }
+
+    public function test_a_placeholder_account_gets_the_real_email_later(): void
+    {
+        Employee::factory()->create(['tc_no' => '88888888880', 'email' => '', 'status' => ActiveStatusEnum::ACTIVE]);
+        $this->api('GET', 'me', '88888888880')->assertOk();
+        $this->assertStringEndsWith('@mobil.invalid', User::withoutGlobalScopes()->where('tc_no', '88888888880')->value('email'));
+
+        $this->withHeaders(['Authorization' => 'Bearer '.$this->token('88888888880', ['email' => 'gec.gelen@example.com'])])->getJson('/api/v1/me')->assertOk();
+
+        $this->assertSame('gec.gelen@example.com', User::withoutGlobalScopes()->where('tc_no', '88888888880')->value('email'));
+    }
+
+    public function test_an_email_another_active_person_holds_is_not_taken(): void
+    {
+        $person = Employee::factory()->create(['tc_no' => '99999999990', 'email' => '', 'status' => ActiveStatusEnum::ACTIVE]);
+
+        $this->withHeaders(['Authorization' => 'Bearer '.$this->token('99999999990', ['email' => 'kisi11111111110@example.com'])])->getJson('/api/v1/me')->assertOk();
+
+        $this->assertSame('', $person->fresh()->email);
+    }
+
     public function test_an_existing_panel_account_is_reused_by_email_and_gets_the_tc(): void
     {
         Employee::factory()->create(['tc_no' => '55555555550', 'email' => 'panel.kullanici@example.com', 'status' => ActiveStatusEnum::ACTIVE]);

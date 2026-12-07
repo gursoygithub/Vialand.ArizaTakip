@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\MobileAuthException;
+use Illuminate\Support\Str;
 
 /**
  * Reads the token the GYS mobile login (gys-mobile-auth) issues:
@@ -19,6 +20,17 @@ use App\Exceptions\MobileAuthException;
 class MobileTokenService
 {
     public function tcFrom(?string $token): string
+    {
+        return $this->identity($token)['tc'];
+    }
+
+    /**
+     * The person a valid token stands for: the TC and, when the sign-in
+     * carries one, the e-mail (both signed by GYS).
+     *
+     * @return array{tc: string, email: ?string}
+     */
+    public function identity(?string $token): array
     {
         if (blank($token)) {
             throw new MobileAuthException('token_missing');
@@ -50,7 +62,12 @@ class MobileTokenService
 
         $this->checkClaims($claims);
 
-        return self::decryptTc((string) ($claims['reqId'] ?? ''));
+        $email = Str::lower(trim((string) ($claims['email'] ?? '')));
+
+        return [
+            'tc' => self::decryptTc((string) ($claims['reqId'] ?? '')),
+            'email' => filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null,
+        ];
     }
 
     public static function signatureMatches(string $signedPart, string $signature, string $key): bool

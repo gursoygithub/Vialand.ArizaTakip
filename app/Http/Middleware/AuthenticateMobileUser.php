@@ -32,7 +32,8 @@ class AuthenticateMobileUser
         }
 
         try {
-            $user = $this->accounts->userFor($this->tokens->tcFrom($request->bearerToken()));
+            $identity = $this->tokens->identity($request->bearerToken());
+            $user = $this->accounts->userFor($identity['tc'], $identity['email']);
         } catch (MobileAuthException $exception) {
             Log::warning('Mobil API isteği reddedildi.', ['reason' => $exception->reason, 'ip' => $request->ip(), 'path' => $request->path()]);
 

@@ -20,9 +20,18 @@ use Spatie\Permission\Models\Role;
  */
 class MobileAccountService
 {
-    public function __construct(private SupervisorRoleService $supervisorRoles) {}
+    /** Address of an account opened for someone without an e-mail. */
+    public const PLACEHOLDER_DOMAIN = '@mobil.invalid';
 
-    public function userFor(string $tc): User
+    public function __construct(
+        private SupervisorRoleService $supervisorRoles,
+        private PersonEmailService $emails,
+    ) {}
+
+    /**
+     * @param  ?string  $email  corporate address from the signed token
+     */
+    public function userFor(string $tc, ?string $email = null): User
     {
         $employee = Employee::query()
             ->where('tc_no', $tc)
@@ -38,6 +47,8 @@ class MobileAccountService
             throw new MobileAuthException('person_inactive', 403);
         }
 
+        $this->emails->fillFromSignIn($employee, $email);
+
         $user = $this->existingAccount($employee, $tc);
 
         if ($user !== null && ! $user->status?->is(UserStatusEnum::ACTIVE)) {
@@ -51,6 +62,14 @@ class MobileAccountService
                 'tc_no' => $user->tc_no ?: $tc,
                 'keycloak_sub' => $user->keycloak_sub ?: $employee->keycloak_sub,
             ])->save();
+        }
+
+        // An account opened before the person had an e-mail gets the real one.
+        $real = Str::lower(trim((string) $employee->email));
+
+        if (str_ends_with((string) $user->email, self::PLACEHOLDER_DOMAIN) && $real !== ''
+            && ! User::withoutGlobalScopes()->whereKeyNot($user->id)->whereRaw('LOWER(email) = ?', [$real])->exists()) {
+            $user->forceFill(['email' => $real])->save();
         }
 
         return $user;
@@ -85,7 +104,7 @@ class MobileAccountService
         $user = User::create([
             'username' => $username,
             'name' => $employee->name,
-            'email' => $emailFree ? $email : 'mobil-'.$employee->id.'@mobil.invalid',
+            'email' => $emailFree ? $email : 'mobil-'.$employee->id.self::PLACEHOLDER_DOMAIN,
             'status' => UserStatusEnum::ACTIVE,
             'password' => Hash::make(Str::random(40)),
             'employee_id' => $employee->employee_id,

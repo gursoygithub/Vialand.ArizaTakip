@@ -4,40 +4,47 @@ namespace Database\Seeders;
 
 use App\Enums\ActiveStatusEnum;
 use App\Enums\FormFieldTypeEnum;
+use App\Enums\HoldReasonEnum;
 use App\Enums\LocationRequirementEnum;
 use App\Enums\TaskPriorityEnum;
+use App\Jobs\ProcessTeamTicketSla;
 use App\Models\Employee;
 use App\Models\Holiday;
 use App\Models\Team;
+use App\Models\Ticket;
 use App\Models\TicketType;
 use App\Models\User;
 use App\Models\WorkCalendar;
+use App\Services\MobileAccountService;
+use App\Services\TicketWorkflowService;
+use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Collection;
+use RuntimeException;
 
 /**
- * Demo set-up of the Phase 1 request model for the test environment:
- * ticket types, teams (cross-company), team SLAs, calendars and the
- * fixed-date national holidays. Idempotent — matched by name / date.
+ * Demo data for the test environment: three request types and teams, their
+ * SLAs, calendars and holidays, and requests in every stage.
  *
- * Team staff is taken from employees linked to these usernames when they
- * exist, otherwise from any active employees, so the seeder also runs on
- * an empty database.
+ * Only the people named here take part (demo data rule: nobody else gets a
+ * notification). Each is matched by exact name among active personnel; a
+ * missing or ambiguous name stops the seeder instead of picking someone.
+ * Requests are opened by the system administrator. Idempotent: set-up is
+ * matched by name, requests are created only once.
  *
  * php artisan db:seed --class=DemoRequestModelSeeder
  */
 class DemoRequestModelSeeder extends Seeder
 {
     /**
-     * Team name => [type name, supervisor username, member usernames, calendar name].
+     * Team name => [type name, supervisor (exact HR name), calendar, topics].
      *
-     * @var array<string, array{0: string, 1: string, 2: array<int, string>, 3: string|null}>
+     * @var array<string, array{0: string, 1: string, 2: string, 3: array<int, string>}>
      */
-    private const TEAMS = [
-        'Teknik Servis Ekibi' => ['Arıza', 'brahimmahamoud', ['furkancatal', 'hakan.aydin', 'emirhankaraca'], '7/24'],
-        'IT Destek Ekibi' => ['IT Destek', 'onurbozkurt', ['fatihsoyler', 'serkanfidanci', 'anilhekimoglu'], 'Hafta içi 08:30-18:00'],
-        'Elektrik Ekibi' => ['Elektrik', 'burakakin', ['sametkose', 'yunusbel'], 'Hafta içi + Cumartesi yarım gün'],
-        'Temizlik Ekibi' => ['Temizlik', 'hakan.aydin', ['sametkose', 'furkancatal'], '7/24'],
+    public const TEAMS = [
+        'BT Destek Ekibi' => ['BT Destek', 'KEMAL MURAT DERVENT', 'Hafta içi 08:30-18:00', ['Donanım', 'Yazılım / Hesap', 'Ağ / İnternet']],
+        'Teknik Arıza Ekibi' => ['Teknik Arıza', 'YUNUS BEL', '7/24 Kesintisiz', ['Elektrik', 'Mekanik']],
+        'Diğer Talepler Ekibi' => ['Diğer Talep', 'MAHAMOUD BRAHIM ADOUM', 'Hafta içi 08:30-18:00', []],
     ];
 
     /**
@@ -58,6 +65,7 @@ class DemoRequestModelSeeder extends Seeder
 
     public function run(): void
     {
+        $people = $this->people();
         $calendars = $this->seedCalendars();
         $types = $this->seedTypes();
 
@@ -65,35 +73,24 @@ class DemoRequestModelSeeder extends Seeder
             Holiday::updateOrCreate(['date' => $date], ['name' => $name]);
         }
 
-        $fallback = Employee::query()
-            ->where('status', ActiveStatusEnum::ACTIVE)
-            ->whereNotNull('company_id')
-            ->orderBy('id')
-            ->limit(20)
-            ->get();
+        $teams = [];
 
-        foreach (self::TEAMS as $teamName => [$typeName, $supervisorUsername, $memberUsernames, $calendarName]) {
-            $supervisor = $this->employeeFor($supervisorUsername) ?? $fallback->shift();
+        foreach (self::TEAMS as $teamName => [$typeName, $supervisorName, $calendarName, $topics]) {
+            $calendar = $calendars[$calendarName];
 
-            if (! $supervisor) {
-                $this->command?->warn("No employee available for {$teamName}; skipped.");
-
-                continue;
-            }
-
-            $team = Team::updateOrCreate(
+            $team = $teams[$teamName] = Team::updateOrCreate(
                 ['name' => $teamName],
                 [
                     'ticket_type_id' => $types[$typeName]->id,
-                    'supervisor_employee_id' => $supervisor->id,
-                    'work_calendar_id' => $calendarName === '7/24' ? null : $calendars[$calendarName]->id,
+                    'supervisor_employee_id' => $people[$supervisorName]->id,
+                    'work_calendar_id' => $calendar->is_24_7 ? null : $calendar->id,
                     'allow_self_assign' => true,
                     'is_active' => true,
                 ],
             );
 
-            $members = $this->membersFor($memberUsernames, $fallback);
-            $team->members()->sync($members->pluck('id'));
+            // Only the named people: the supervisor works the requests too.
+            $team->members()->sync([]);
 
             foreach (TaskPriorityEnum::cases() as $priority) {
                 [$response, $resolution] = Team::DEFAULT_SLA_MINUTES[$priority->value];
@@ -103,9 +100,161 @@ class DemoRequestModelSeeder extends Seeder
                     ['response_minutes' => $response, 'resolution_minutes' => $resolution, 'success_threshold' => 80],
                 );
             }
+
+            foreach ($topics as $topic) {
+                $team->topics()->firstOrCreate(['name' => $topic]);
+            }
         }
 
-        $this->command?->info('Demo request model ready: '.count($types).' types, '.Team::count().' teams.');
+        $this->seedRequests($teams, $people);
+
+        $this->command?->info('Demo hazır: '.count($types).' talep tipi, '.count($teams).' ekip, '
+            .Ticket::query()->whereIn('team_id', collect($teams)->pluck('id'))->count().' talep.');
+    }
+
+    /**
+     * The named people, matched exactly among active personnel.
+     *
+     * @return array<string, Employee>
+     */
+    private function people(): array
+    {
+        $people = [];
+
+        foreach (self::TEAMS as [, $name]) {
+            $matches = Employee::query()->where('status', ActiveStatusEnum::ACTIVE)->where('name', $name)->get();
+
+            if ($matches->count() !== 1) {
+                throw new RuntimeException("Demo: \"{$name}\" aktif personelde ".($matches->isEmpty() ? 'bulunamadı' : 'birden fazla').'; kimse tahmin edilmedi.');
+            }
+
+            $people[$name] = $matches->first();
+        }
+
+        return $people;
+    }
+
+    /**
+     * Requests in every stage, opened by the system administrator; the steps
+     * of the person working them are taken with their own account. Times are
+     * spread over the last days so lists, SLAs and reports look real.
+     *
+     * @param  array<string, Team>  $teams
+     * @param  array<string, Employee>  $people
+     */
+    private function seedRequests(array $teams, array $people): void
+    {
+        if (Ticket::query()->whereIn('team_id', collect($teams)->pluck('id'))->exists()) {
+            $this->command?->warn('Demo talepleri zaten var; yeni talep eklenmedi.');
+
+            return;
+        }
+
+        $admin = User::withoutGlobalScopes()->where('username', config('app.admin.username'))->firstOrFail();
+        $workflow = app(TicketWorkflowService::class);
+        $bt = $teams['BT Destek Ekibi'];
+        $technical = $teams['Teknik Arıza Ekibi'];
+        $other = $teams['Diğer Talepler Ekibi'];
+        $murat = $people['KEMAL MURAT DERVENT'];
+        $yunus = $people['YUNUS BEL'];
+        $mahamoud = $people['MAHAMOUD BRAHIM ADOUM'];
+
+        $accountOf = fn (Employee $employee): User => $employee->panelUser()
+            ?? app(MobileAccountService::class)->userFor((string) $employee->tc_no);
+
+        // Every moment is relative to when the seeder starts, never to the
+        // previous step's moment.
+        $start = CarbonImmutable::now();
+        $at = function (string $when) use ($start): void {
+            $moment = $start->modify($when);
+            Carbon::setTestNow(Carbon::instance($moment));
+            CarbonImmutable::setTestNow($moment);
+        };
+
+        $open = function (Team $team, TaskPriorityEnum $priority, string $text, array $fields, string $when) use ($workflow, $admin, $at): Ticket {
+            $at($when);
+
+            return $workflow->open($admin, $team, $priority, '<p>'.e($text).'</p>', $fields);
+        };
+
+        $assign = function (Ticket $ticket, Employee $employee, string $when) use ($workflow, $admin, $at): Ticket {
+            $at($when);
+
+            return $workflow->assign($ticket, $employee, $admin);
+        };
+
+        $topic = fn (Team $team, string $name): ?int => $team->topics()->where('name', $name)->value('id');
+
+        try {
+            auth()->setUser($admin);
+
+            // BT Destek – every stage, Kemal Murat works them.
+            $open($bt, TaskPriorityEnum::High, 'Muhasebe katındaki yazıcı kağıt sıkıştırıyor, çıktı alınamıyor.', ['device_kind' => 'Yazıcı', 'asset_no' => 'DMR-1042'], '-2 hours');
+
+            $ticket = $open($bt, TaskPriorityEnum::Medium, 'Yeni başlayan personel için e-posta hesabı açılması gerekiyor.', ['device_kind' => 'Yazılım / Hesap'], '-1 day');
+            $assign($ticket, $murat, '-20 hours');
+
+            $ticket = $open($bt, TaskPriorityEnum::Medium, 'Toplantı odasındaki projeksiyon bilgisayara bağlanmıyor.', ['device_kind' => 'Bilgisayar'], '-27 hours');
+            $ticket = $assign($ticket, $murat, '-26 hours');
+            $at('-25 hours');
+            $workflow->startWork($ticket, $accountOf($murat));
+
+            $ticket = $open($bt, TaskPriorityEnum::Low, 'Satış ekibinin VPN bağlantısı sık sık kopuyor.', ['device_kind' => 'Ağ / İnternet'], '-3 days');
+            $ticket = $assign($ticket, $murat, '-71 hours');
+            $at('-70 hours');
+            $ticket = $workflow->startWork($ticket, $accountOf($murat));
+            // Resolved a few hours ago: still waiting for the requester (older
+            // ones are closed automatically).
+            $at('-3 hours');
+            $workflow->resolve($ticket, $accountOf($murat), 'VPN istemcisi güncellendi, bağlantı ayarları yenilendi.', $topic($bt, 'Ağ / İnternet'));
+
+            $ticket = $open($bt, TaskPriorityEnum::Medium, 'Kasa bilgisayarında klavye çalışmıyor.', ['device_kind' => 'Bilgisayar', 'asset_no' => 'DMR-0877'], '-5 days');
+            $ticket = $assign($ticket, $murat, '-119 hours');
+            $at('-118 hours');
+            $ticket = $workflow->startWork($ticket, $accountOf($murat));
+            $at('-116 hours');
+            $ticket = $workflow->resolve($ticket, $accountOf($murat), 'Klavye değiştirildi.', $topic($bt, 'Donanım'));
+            $at('-4 days');
+            $workflow->confirm($ticket, $admin, 5, 'Hızlı çözüldü, teşekkürler.');
+
+            // Teknik Arıza – urgent breach, on hold, in progress; Yunus Bel.
+            $open($technical, TaskPriorityEnum::Urgent, 'Ana giriş kapısının motoru çalışmıyor, kapı açık kaldı.', ['equipment' => 'Ana giriş kapısı', 'is_operation_stopped' => true], '-6 hours');
+
+            $ticket = $open($technical, TaskPriorityEnum::High, 'Soğuk oda kompresörü aşırı ısınıyor.', ['equipment' => 'Soğuk oda kompresörü', 'is_operation_stopped' => false], '-2 days');
+            $ticket = $assign($ticket, $yunus, '-47 hours');
+            $at('-46 hours');
+            $ticket = $workflow->startWork($ticket, $accountOf($yunus));
+            $at('-45 hours');
+            $workflow->hold($ticket, $accountOf($yunus), HoldReasonEnum::AwaitingParts, 'Kompresör rölesi sipariş edildi.');
+
+            $ticket = $open($technical, TaskPriorityEnum::Medium, 'Otoparktaki aydınlatmaların yarısı yanmıyor.', ['equipment' => 'Otopark aydınlatması'], '-4 hours');
+            $ticket = $assign($ticket, $yunus, '-3 hours');
+            $at('-2 hours');
+            $workflow->startWork($ticket, $accountOf($yunus));
+
+            // Diğer Talep – open, cancelled, closed; Mahamoud.
+            $open($other, TaskPriorityEnum::Low, 'Ofis için ikinci bir su sebili talep ediyoruz.', [], '-1 day');
+
+            $ticket = $open($other, TaskPriorityEnum::Low, 'Toplantı salonuna beyaz tahta takılması.', [], '-3 days');
+            $at('-2 days');
+            $workflow->cancel($ticket, $admin, 'Talep sahibi vazgeçti.');
+
+            $ticket = $open($other, TaskPriorityEnum::Medium, 'Yeni personel için masa ve sandalye ihtiyacı.', [], '-6 days');
+            $ticket = $assign($ticket, $mahamoud, '-143 hours');
+            $at('-142 hours');
+            $ticket = $workflow->startWork($ticket, $accountOf($mahamoud));
+            $at('-5 days');
+            $ticket = $workflow->resolve($ticket, $accountOf($mahamoud), 'Masa ve sandalye teslim edildi.');
+            $at('-4 days');
+            $workflow->confirm($ticket, $admin, 4, null);
+        } finally {
+            Carbon::setTestNow();
+            CarbonImmutable::setTestNow();
+            auth()->forgetUser();
+        }
+
+        // Flag the deadlines already missed, as the 5-minute job would.
+        app()->call([new ProcessTeamTicketSla, 'handle']);
     }
 
     /**
@@ -122,15 +271,6 @@ class DemoRequestModelSeeder extends Seeder
                 ['name' => 'Hafta içi 08:30-18:00'],
                 ['is_24_7' => false, 'working_hours' => $weekdays('08:30', '18:00'), 'observes_holidays' => true, 'is_active' => true],
             ),
-            'Hafta içi + Cumartesi yarım gün' => WorkCalendar::updateOrCreate(
-                ['name' => 'Hafta içi + Cumartesi yarım gün'],
-                [
-                    'is_24_7' => false,
-                    'working_hours' => $weekdays('08:00', '18:00') + ['6' => ['start' => '08:00', 'end' => '13:00']],
-                    'observes_holidays' => true,
-                    'is_active' => true,
-                ],
-            ),
             '7/24 Kesintisiz' => WorkCalendar::updateOrCreate(
                 ['name' => '7/24 Kesintisiz'],
                 ['is_24_7' => true, 'working_hours' => null, 'observes_holidays' => false, 'is_active' => true],
@@ -144,17 +284,7 @@ class DemoRequestModelSeeder extends Seeder
     private function seedTypes(): array
     {
         $definitions = [
-            'Arıza' => [
-                'icon' => 'heroicon-o-wrench-screwdriver',
-                'color' => 'danger',
-                'location_requirement' => LocationRequirementEnum::Required,
-                'description' => 'Ünite, ekipman ve tesislerdeki arızalar.',
-                'form_fields' => [
-                    ['key' => 'equipment', 'label' => 'Arızalı Ekipman / Ünite', 'type' => FormFieldTypeEnum::Text->value, 'required' => true, 'options' => [], 'help' => null],
-                    ['key' => 'is_operation_stopped', 'label' => 'Operasyon durdu mu?', 'type' => FormFieldTypeEnum::Checkbox->value, 'required' => false, 'options' => [], 'help' => null],
-                ],
-            ],
-            'IT Destek' => [
+            'BT Destek' => [
                 'icon' => 'heroicon-o-computer-desktop',
                 'color' => 'info',
                 'location_requirement' => LocationRequirementEnum::Optional,
@@ -164,20 +294,21 @@ class DemoRequestModelSeeder extends Seeder
                     ['key' => 'asset_no', 'label' => 'Demirbaş No', 'type' => FormFieldTypeEnum::Text->value, 'required' => false, 'options' => [], 'help' => 'Cihazın üzerindeki etiket numarası'],
                 ],
             ],
-            'Elektrik' => [
-                'icon' => 'heroicon-o-bolt',
-                'color' => 'warning',
-                'location_requirement' => LocationRequirementEnum::Required,
-                'description' => 'Aydınlatma, priz, pano ve enerji kesintileri.',
+            'Teknik Arıza' => [
+                'icon' => 'heroicon-o-wrench-screwdriver',
+                'color' => 'danger',
+                'location_requirement' => LocationRequirementEnum::Optional,
+                'description' => 'Ekipman, tesis ve altyapı arızaları.',
                 'form_fields' => [
-                    ['key' => 'panel_no', 'label' => 'Pano No', 'type' => FormFieldTypeEnum::Text->value, 'required' => false, 'options' => [], 'help' => null],
+                    ['key' => 'equipment', 'label' => 'Arızalı Ekipman / Ünite', 'type' => FormFieldTypeEnum::Text->value, 'required' => true, 'options' => [], 'help' => null],
+                    ['key' => 'is_operation_stopped', 'label' => 'Operasyon durdu mu?', 'type' => FormFieldTypeEnum::Checkbox->value, 'required' => false, 'options' => [], 'help' => null],
                 ],
             ],
-            'Temizlik' => [
-                'icon' => 'heroicon-o-sparkles',
-                'color' => 'success',
-                'location_requirement' => LocationRequirementEnum::Required,
-                'description' => 'Alan temizliği ve hijyen talepleri.',
+            'Diğer Talep' => [
+                'icon' => 'heroicon-o-inbox',
+                'color' => 'gray',
+                'location_requirement' => LocationRequirementEnum::Optional,
+                'description' => 'Diğer başlıklara girmeyen talepler.',
                 'form_fields' => [],
             ],
         ];
@@ -193,24 +324,5 @@ class DemoRequestModelSeeder extends Seeder
         }
 
         return $types;
-    }
-
-    private function employeeFor(string $username): ?Employee
-    {
-        return User::query()->where('username', $username)->first()?->employee;
-    }
-
-    /**
-     * @param  array<int, string>  $usernames
-     * @param  Collection<int, Employee>  $fallback
-     * @return Collection<int, Employee>
-     */
-    private function membersFor(array $usernames, Collection $fallback): Collection
-    {
-        $members = collect($usernames)
-            ->map(fn (string $username): ?Employee => $this->employeeFor($username))
-            ->filter();
-
-        return $members->isNotEmpty() ? $members : $fallback->take(2);
     }
 }
