@@ -79,6 +79,12 @@ return Application::configure(basePath: dirname(__DIR__))
         });
 
         $exceptions->render(function (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $exception, \Illuminate\Http\Request $request) {
+            // Maintenance (deploys): the app shows a friendly message and may
+            // retry after the Retry-After seconds.
+            if ($request->is('api/*') && $exception->getStatusCode() === 503) {
+                return response()->json(['message' => __('ui.mobile_maintenance'), 'code' => 'maintenance'], 503, $exception->getHeaders());
+            }
+
             if ($request->is('api/*') && in_array($exception->getStatusCode(), [403, 404], true)) {
                 return $exception->getStatusCode() === 404
                     ? response()->json(['message' => __('ui.mobile_not_found'), 'code' => 'not_found'], 404)

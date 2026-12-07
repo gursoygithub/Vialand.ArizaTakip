@@ -1307,5 +1307,6 @@ return [
     'mobile_auth_account_inactive' => 'Hesabınız kapalı. Lütfen sistem yöneticisine başvurun.',
     'mobile_forbidden' => 'Bu işlem için yetkiniz yok.',
     'mobile_not_found' => 'Kayıt bulunamadı.',
+    'mobile_maintenance' => 'Sistem kısa bir bakımda. Birkaç dakika sonra tekrar deneyin.',
     'mobile_too_many_requests' => 'Çok fazla istek gönderildi. Lütfen biraz bekleyin.',
 ];

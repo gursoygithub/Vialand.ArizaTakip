@@ -398,6 +398,21 @@ class MobileApiTest extends TestCase
         $this->assertSame($other->id, (int) $ticket->fresh()->team_id);
     }
 
+    public function test_maintenance_mode_answers_in_turkish_with_a_retry_time(): void
+    {
+        $this->artisan('down', ['--retry' => 60]);
+
+        try {
+            $this->api('GET', 'me', '11111111110')
+                ->assertStatus(503)
+                ->assertJsonPath('code', 'maintenance')
+                ->assertJsonPath('message', __('ui.mobile_maintenance'))
+                ->assertHeader('Retry-After', '60');
+        } finally {
+            $this->artisan('up');
+        }
+    }
+
     public function test_the_phone_push_token_is_registered_and_removed(): void
     {
         $this->api('POST', 'devices', '11111111110', ['token' => 'fcm-telefon-1'])->assertOk();

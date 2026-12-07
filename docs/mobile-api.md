@@ -234,7 +234,8 @@ Gövde her zaman şu biçimdedir: `{ "message": "...", "code": "..." }`. `messag
 | 422 | – | Form hatası: `errors.<alan>[0]` ilgili alanın altında gösterilir |
 | 422 | `workflow` | İş kuralı (ör. talebin durumu değişmiş): mesajı gösterip detayı yenileyin |
 | 429 | `too_many_requests` | Kısa süre bekleyip tekrar deneyin |
-| 503 | `api_disabled` | Servis geçici olarak kapalı |
+| 503 | `maintenance` | Kısa bakım (güncelleme). Mesajı gösterin; `Retry-After` başlığındaki saniye kadar sonra tekrar deneyin |
+| 503 | `api_disabled` | Mobil erişim kapalı |
 
 Form hatası örneği:
 
