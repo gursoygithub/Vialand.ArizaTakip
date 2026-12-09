@@ -7,13 +7,14 @@ use App\Enums\UserStatusEnum;
 use App\Models\Employee;
 use App\Models\Holiday;
 use App\Models\User;
-use App\Support\CompanyEmail;
-use App\Support\SystemAlerts;
 use App\Services\EmployeeService;
 use App\Settings\GeneralSettings;
+use App\Support\CompanyEmail;
 use App\Support\HrKafka;
+use App\Support\SystemAlerts;
 use Closure;
 use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\HolidaySeeder;
 use Filament\Facades\Filament;
 use Filament\Pages\Dashboard;
 use Illuminate\Console\Command;
@@ -689,25 +690,36 @@ class SystemDeployCommand extends Command
     }
 
     /**
-     * Holidays are loaded by the seeder; SLA times skip them. A year without
-     * any holiday only warns: the current one always, the next one from
-     * October on, so the new calendar is entered in time.
+     * Holidays are loaded by the seeder; SLA times skip them. The years of
+     * the coming 30 and 90 days are checked (so the next year is due from
+     * early October, and a finished year is no longer asked for). Warns when
+     * such a year has no holiday, or misses official dates the seeder knows.
      *
      * @return array{0: string, 1: string}|string
      */
     private function checkHolidays(): array|string
     {
-        $year = now()->year;
-        $counts = collect([$year, $year + 1])->mapWithKeys(fn (int $y): array => [$y => Holiday::query()->whereYear('date', $y)->count()]);
-        $summary = $counts->map(fn (int $count, int $y): string => "{$y}: {$count} gün")->implode(' · ');
+        $years = collect([now()->addDays(30)->year, now()->addDays(90)->year])->unique()->values();
+        $problems = [];
+        $summary = [];
 
-        $missing = $counts->filter(fn (int $count, int $y): bool => $count === 0 && ($y === $year || now()->month >= 10))->keys();
+        foreach ($years as $year) {
+            $dates = Holiday::query()->whereYear('date', $year)->get()->map(fn (Holiday $holiday): string => $holiday->date->toDateString());
+            $summary[] = "{$year}: {$dates->count()} gün";
+            $missing = array_diff(array_keys(HolidaySeeder::HOLIDAYS[$year] ?? []), $dates->all());
 
-        if ($missing->isNotEmpty()) {
-            return [self::WARN, $summary.' · '.$missing->implode(', ').' tatilleri eksik (Talep Ayarları → Resmi Tatiller)'];
+            if ($dates->isEmpty()) {
+                $problems[] = "{$year} tatilleri girilmemiş";
+            } elseif ($missing !== []) {
+                $problems[] = "{$year} resmi takviminden ".count($missing).' gün eksik';
+            }
         }
 
-        return $summary;
+        if ($problems !== []) {
+            return [self::WARN, implode(' · ', $summary).' · '.implode(' · ', $problems).' (Talep Ayarları → Resmi Tatiller)'];
+        }
+
+        return implode(' · ', $summary);
     }
 
     /**

@@ -204,6 +204,25 @@ class SystemDeployCommandTest extends TestCase
         $this->assertSame([], Storage::disk('backups')->allFiles());
     }
 
+    public function test_holidays_warn_when_the_coming_year_misses_official_dates(): void
+    {
+        $this->travelTo('2026-12-09 10:00');
+        $this->fakeVerification($this->passedVerification());
+        $this->artisan('system:deploy --fresh')->assertExitCode(0);
+        Employee::factory()->create();
+
+        $this->artisan('system:deploy')
+            ->expectsOutputToContain('2027: 13 gün')
+            ->doesntExpectOutputToContain('2026: 0 gün')
+            ->assertExitCode(0);
+
+        Holiday::query()->whereDate('date', '2027-03-10')->delete();
+
+        $this->artisan('system:deploy')
+            ->expectsOutputToContain('2027 resmi takviminden 1 gün eksik')
+            ->assertExitCode(0);
+    }
+
     public function test_weak_administrator_password_stops_before_anything_is_touched(): void
     {
         config(['app.admin.password' => 'password']);
