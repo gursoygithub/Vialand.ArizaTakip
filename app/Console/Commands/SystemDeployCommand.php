@@ -7,6 +7,8 @@ use App\Enums\UserStatusEnum;
 use App\Models\Employee;
 use App\Models\Holiday;
 use App\Models\User;
+use App\Support\CompanyEmail;
+use App\Support\SystemAlerts;
 use App\Services\EmployeeService;
 use App\Settings\GeneralSettings;
 use App\Support\HrKafka;
@@ -125,6 +127,7 @@ class SystemDeployCommand extends Command
             'Veritabanı şeması' => fn () => $this->migrate(),
             'Roller, yetkiler ve SA' => fn () => $this->seedAccess(),
             'Resmi tatiller' => fn () => $this->checkHolidays(),
+            'Sistem uyarı alıcıları' => fn () => $this->checkAlertRecipients(),
             'Personel verisi (İK)' => fn () => $this->syncPersonnel(),
             'Sistem ayarları' => fn () => $this->checkSettings(),
             'Kuyruk' => fn () => $this->checkQueue(),
@@ -664,6 +667,25 @@ class SystemDeployCommand extends Command
         }
 
         return Str::limit(trim(Artisan::output()), 150);
+    }
+
+    /**
+     * Failed backups and HR feed problems go to the holders of the system
+     * alerts permission; nobody, or nobody with an e-mail, only warns.
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkAlertRecipients(): array|string
+    {
+        $recipients = SystemAlerts::recipients();
+        $withMail = $recipients->filter(fn (User $user): bool => CompanyEmail::isCorporate($user->email))->count();
+        $summary = $recipients->count().' kişi · '.$withMail.' kurumsal e-posta';
+
+        if ($withMail === 0) {
+            return [self::WARN, $summary.' · uyarılar e-postayla kimseye gitmez (Roller → "'.SystemAlerts::PERMISSION.'" yetkisi)'];
+        }
+
+        return $summary;
     }
 
     /**

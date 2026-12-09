@@ -60,6 +60,8 @@ class PermissionSeeder extends Seeder
 
         // Misc
         'view_tc_no',
+        // Receives alerts about the system itself (failed backup, HR feed).
+        'system.alerts.receive',
 
         // Dashboard widgets (Shield layer 3; listed for test DB compatibility)
         'widget_RequestOverviewStats',

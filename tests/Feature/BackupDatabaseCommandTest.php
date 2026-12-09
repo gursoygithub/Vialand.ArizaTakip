@@ -9,12 +9,13 @@ use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
-use Spatie\Permission\Models\Role;
+use App\Support\SystemAlerts;
+use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
 
 /**
  * db:backup: an encrypted dump goes to the backup disk, old ones are
- * removed, and a failure reaches the administrators. mysqldump itself is
+ * removed, and a failure reaches the alert recipients. mysqldump itself is
  * faked; the fake writes the file the pipeline would produce.
  */
 class BackupDatabaseCommandTest extends TestCase
@@ -51,7 +52,7 @@ class BackupDatabaseCommandTest extends TestCase
     private function admin(): User
     {
         $user = User::factory()->create(['status' => UserStatusEnum::ACTIVE]);
-        $user->assignRole(Role::findOrCreate('super_admin', 'web'));
+        $user->givePermissionTo(Permission::findOrCreate(SystemAlerts::PERMISSION, 'web'));
 
         return $user;
     }
@@ -97,7 +98,7 @@ class BackupDatabaseCommandTest extends TestCase
         $this->assertTrue($disk->exists('backups/database/not-a-backup.txt'));
     }
 
-    public function test_a_failed_dump_stores_nothing_and_tells_the_administrators(): void
+    public function test_a_failed_dump_stores_nothing_and_tells_the_alert_recipients(): void
     {
         $admin = $this->admin();
         $this->fakeDump(exitCode: 2, error: 'mysqldump: Got error: 1045: Access denied');

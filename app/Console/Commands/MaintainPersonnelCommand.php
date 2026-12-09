@@ -5,7 +5,7 @@ namespace App\Console\Commands;
 use App\Enums\ActiveStatusEnum;
 use App\Models\Employee;
 use App\Services\LeaverService;
-use App\Support\Administrators;
+use App\Support\SystemAlerts;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -15,8 +15,8 @@ use Illuminate\Support\Str;
  * Every five minutes while personnel comes from Kafka: HR sends no message
  * on the day after someone's exit date, so their record is closed here;
  * then leavers are handled (account off, open work back to the pool), old
- * inbox rows are pruned and the administrators are told about messages that
- * could not be processed.
+ * inbox rows are pruned and the system alert recipients are told about
+ * messages that could not be processed.
  */
 class MaintainPersonnelCommand extends Command
 {
@@ -48,8 +48,7 @@ class MaintainPersonnelCommand extends Command
     /**
      * Failed messages are skipped so the feed keeps flowing; without this
      * nobody would notice the person whose record stopped updating. Each
-     * message is reported once, to the active system administrators: panel
-     * bell and e-mail.
+     * message is reported once, to the system alert recipients (SystemAlerts).
      */
     private function alertFailedMessages(): int
     {
@@ -61,7 +60,7 @@ class MaintainPersonnelCommand extends Command
 
         Log::error('İK personel akışında işlenemeyen mesaj var.', ['count' => $failed->count(), 'last_error' => $failed->last()->error]);
 
-        Administrators::alert(
+        SystemAlerts::send(
             __('ui.hr_failed_messages_title', ['count' => $failed->count()]),
             __('ui.hr_failed_messages_body', ['error' => Str::limit((string) $failed->last()->error, 200)]),
             __('ui.hr_failed_messages_hint'),

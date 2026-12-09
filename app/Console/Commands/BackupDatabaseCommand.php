@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Support\Administrators;
+use App\Support\SystemAlerts;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -15,7 +15,8 @@ use Throwable;
 /**
  * Encrypted database backup to the backup disk (config/backup.php), then
  * backups older than keep_days are removed. Daily from the scheduler and
- * before every system:deploy migration. A failure tells the administrators.
+ * before every system:deploy migration. A failure goes to the system alert
+ * recipients (SystemAlerts).
  */
 class BackupDatabaseCommand extends Command
 {
@@ -30,7 +31,7 @@ class BackupDatabaseCommand extends Command
             $removed = $this->prune();
         } catch (Throwable $exception) {
             Log::error('Veritabanı yedeği alınamadı.', ['error' => $exception->getMessage()]);
-            Administrators::alert(__('ui.backup_failed_title'), Str::limit($exception->getMessage(), 300));
+            SystemAlerts::send(__('ui.backup_failed_title'), Str::limit($exception->getMessage(), 300));
             $this->components->error('Yedek alınamadı: '.$exception->getMessage());
 
             return self::FAILURE;

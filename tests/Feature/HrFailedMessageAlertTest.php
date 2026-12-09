@@ -7,12 +7,15 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use App\Support\SystemAlerts;
+use Database\Seeders\PermissionSeeder;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 /**
  * A personnel message that could not be processed is set aside so the feed
- * keeps flowing; the system administrators are told about it once.
+ * keeps flowing; the users holding the system alerts permission are told about it once.
  */
 class HrFailedMessageAlertTest extends TestCase
 {
@@ -31,16 +34,19 @@ class HrFailedMessageAlertTest extends TestCase
     private function admin(array $attributes = []): User
     {
         $user = User::factory()->create(['status' => UserStatusEnum::ACTIVE, ...$attributes]);
-        $user->assignRole(Role::findOrCreate('super_admin', 'web'));
+        $role = Role::findOrCreate('BT Operasyon', 'web');
+        $role->givePermissionTo(Permission::findOrCreate(SystemAlerts::PERMISSION, 'web'));
+        $user->assignRole($role);
 
         return $user;
     }
 
-    public function test_new_failed_messages_are_reported_to_the_administrators_once(): void
+    public function test_new_failed_messages_are_reported_to_alert_recipients_once(): void
     {
         Mail::fake();
         $admin = $this->admin(['email' => 'sa@gursoygrup.com.tr']);
         $bystander = User::factory()->create(['status' => UserStatusEnum::ACTIVE]);
+        $bystander->assignRole(Role::findOrCreate('manager', 'web'));
         $this->failedMessage();
         $this->failedMessage('eventId, occurredAt veya data.personnelId eksik/geçersiz.');
 
@@ -60,7 +66,23 @@ class HrFailedMessageAlertTest extends TestCase
         $this->assertSame(1, $admin->notifications()->count(), 'no repeat for the same messages');
     }
 
-    public function test_inactive_administrators_are_not_told(): void
+    public function test_super_admin_receives_alerts_after_the_install_seeder(): void
+    {
+        Mail::fake();
+        $this->seed(PermissionSeeder::class);
+        $superAdmin = User::factory()->create(['status' => UserStatusEnum::ACTIVE]);
+        $superAdmin->assignRole('super_admin');
+        $manager = User::factory()->create(['status' => UserStatusEnum::ACTIVE]);
+        $manager->assignRole('manager');
+        $this->failedMessage();
+
+        $this->artisan('hr:maintain-personnel')->assertExitCode(0);
+
+        $this->assertSame(1, $superAdmin->notifications()->count());
+        $this->assertSame(0, $manager->notifications()->count(), 'only the roles given the permission');
+    }
+
+    public function test_inactive_recipients_are_not_told(): void
     {
         Mail::fake();
         $inactive = $this->admin(['status' => UserStatusEnum::INACTIVE]);
