@@ -1,0 +1,285 @@
+<title>Talep Yönetimi Kılavuzu</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a reference document for colleagues
+   IDEA an engineering datasheet: exact panels, one cobalt title strip
+   PICTURE the request's route through its statuses, stations on one line
+   COLOUR white, black, cobalt #1240e0, pale #eef2ff zones; night #0a0d18
+   TYPE Space Grotesk + Inter
+   LAYOUT title strip; route full width under it; role cards; sections in one column with tables */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--mute:light-dark(#4a5066,#a3aac2);--cobalt:light-dark(#1240e0,#5b7cff);--zone:light-dark(#eef2ff,#141a33);--line:light-dark(#d5dbef,#262d4a);--ok:light-dark(#0f7a4a,#4cc98d);--warn:light-dark(#a15c00,#f0a64a);--bad:light-dark(#b3261e,#ff7a70)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0}
+h1{font-size:clamp(32px,5vw,48px)}
+h2{font-size:clamp(24px,3vw,30px);margin-bottom:14px}
+h3{font-size:19px;margin:22px 0 8px}
+p{margin:0 0 12px;max-width:70ch}
+ul,ol{margin:0 0 12px;padding-left:22px;max-width:72ch}
+li{margin:4px 0}
+a{color:var(--cobalt)}
+.band{padding-block:clamp(24px,4vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1100px;margin:0 auto}
+.strip{background:var(--cobalt);color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 36px)}
+.strip p{color:#dfe6ff;font-size:17px;margin-top:12px}
+.draft{display:inline-block;background:#fff;color:#1240e0;font-weight:600;font-size:13px;padding:4px 10px;border-radius:4px;margin-bottom:14px}
+.zone{background:var(--zone)}
+.route{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin-top:16px}
+.st{flex:1 1 120px;background:var(--bg);border:1px solid var(--line);border-top:4px solid var(--cobalt);border-radius:6px;padding:10px 12px}
+.st b{font-family:"Space Grotesk",sans-serif;font-size:17px;display:block}
+.st span{font-size:13px;color:var(--mute)}
+.st.end{border-top-color:var(--ok)}
+.arrow{align-self:center;color:var(--cobalt);font-weight:700}
+.side{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:8px;margin-top:10px}
+.side div{border:1px dashed var(--line);border-radius:6px;padding:8px 12px;font-size:14px;background:var(--bg)}
+.side b{font-family:"Space Grotesk",sans-serif}
+.clock{margin-top:14px;font-size:14px;color:var(--mute)}
+.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(14em,1fr));gap:12px}
+.role{border:1px solid var(--line);border-radius:8px;padding:16px;text-decoration:none;color:var(--ink);display:block}
+.role:hover{border-color:var(--cobalt)}
+.role b{font-family:"Space Grotesk",sans-serif;font-size:18px;display:block;margin-bottom:4px;color:var(--cobalt)}
+.role span{font-size:14px;color:var(--mute)}
+section{border-top:1px solid var(--line)}
+.scroll{overflow-x:auto;margin:8px 0 16px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"Space Grotesk",sans-serif;font-weight:600;background:var(--zone)}
+td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
+.btn{display:inline-block;font-weight:600;font-size:14px;background:var(--zone);border:1px solid var(--line);border-radius:4px;padding:0 6px;white-space:nowrap}
+.note{border-left:4px solid var(--cobalt);background:var(--zone);padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;max-width:72ch}
+.note.w{border-left-color:var(--warn)}
+.steps{counter-reset:s;list-style:none;padding:0}
+.steps li{counter-increment:s;position:relative;padding-left:40px;margin:10px 0}
+.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;background:var(--cobalt);color:#fff;font:600 14px/28px "Space Grotesk",sans-serif;text-align:center}
+details{border:1px solid var(--line);border-radius:6px;padding:10px 14px;margin:8px 0;max-width:76ch}
+summary{font-weight:600;cursor:pointer}
+footer{font-size:14px;color:var(--mute)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0}.stack td::before{content:attr(data-l);font-weight:600;color:var(--mute)}.arrow{display:none}}
+</style>
+
+<header class="band strip">
+  <div class="wrap">
+    <span class="draft">Taslak · TM-06 · ekran görüntüleri eklenecek</span>
+    <h1>Talep Yönetim Sistemi<br>Kullanım Kılavuzu</h1>
+    <p>Talep açan çalışanlar, ekip üyeleri, ekip amirleri ve sistem yöneticileri için. Kendi rolünüzün bölümünü okumanız yeterli; ortak kavramlar herkes içindir.</p>
+  </div>
+</header>
+
+<div class="band zone">
+  <div class="wrap">
+    <h2>Bir talebin yolu</h2>
+    <div class="route">
+      <div class="st"><b>Açık</b><span>Talep ekibe ulaştı, süre başladı</span></div><div class="arrow">→</div>
+      <div class="st"><b>Atandı</b><span>Amir atadı ya da üye üzerine aldı</span></div><div class="arrow">→</div>
+      <div class="st"><b>Devam Ediyor</b><span>İşleme alındı, yanıt süresi durdu</span></div><div class="arrow">→</div>
+      <div class="st"><b>Çözüldü</b><span>Talep sahibinin onayı bekleniyor</span></div><div class="arrow">→</div>
+      <div class="st end"><b>Kapatıldı</b><span>Onaylandı ya da 3 gün sonra kendiliğinden</span></div>
+    </div>
+    <div class="side">
+      <div><b>Beklemede</b> · Devam Ediyor iken bekletilir; bu sırada süre işlemez.</div>
+      <div><b>Çözülmedi</b> · Talep sahibi çözümü kabul etmezse talep Devam Ediyor'a döner.</div>
+      <div><b>Yeniden Aç</b> · Kapandıktan sonra 7 gün içinde talep sahibi açabilir.</div>
+      <div><b>İptal Edildi / Reddedildi</b> · Talep yapılmadan sonlanır.</div>
+    </div>
+    <p class="clock">Süreler ekibin çalışma takvimine göre işler: mesai dışı saatler ve resmi tatiller sayılmaz (7/24 ekipler hariç).</p>
+  </div>
+</div>
+
+<div class="band">
+  <div class="wrap">
+    <h2>Rolünüzü seçin</h2>
+    <div class="roles">
+      <a class="role" href="#talep-sahibi"><b>Talep açan çalışan</b><span>Talep açma, takip, onaylama, yeniden açma</span></a>
+      <a class="role" href="#ekip-uyesi"><b>Ekip üyesi</b><span>Üzerine alma, işleme alma, bekletme, çözme</span></a>
+      <a class="role" href="#ekip-amiri"><b>Ekip amiri</b><span>Atama, devretme, aktarma, reddetme, muafiyet</span></a>
+      <a class="role" href="#yonetici"><b>Sistem yöneticisi</b><span>Tipler, ekipler, SLA, takvim, roller, ayarlar</span></a>
+    </div>
+  </div>
+</div>
+
+<section class="band" id="giris">
+  <div class="wrap">
+    <h2>Giriş</h2>
+    <ol class="steps">
+      <li>Tarayıcıdan sistemin adresini açın. <i>(Adres canlıya geçişte duyurulacak.)</i></li>
+      <li><span class="btn">Kurumsal Giriş</span> düğmesine basın ve şirket hesabınızla (bilgisayarınıza girdiğiniz kullanıcı adı ve parola) oturum açın.</li>
+      <li>İlk girişte hesabınız kendiliğinden oluşur. Her çalışan talep açabilir ve kendi taleplerini görebilir; diğer yetkileri sistem yöneticisi verir.</li>
+    </ol>
+    <p>Aynı işlemleri <b>Gürsoy Ailem</b> mobil uygulamasındaki Talepler bölümünden de yapabilirsiniz; yetkileriniz iki yerde de aynıdır.</p>
+    <div class="note">Çıkış yaptıktan sonra bir sonraki girişte parolanız yeniden sorulur. Ortak bilgisayarlarda mutlaka çıkış yapın.</div>
+  </div>
+</section>
+
+<section class="band" id="kavramlar">
+  <div class="wrap">
+    <h2>Ortak kavramlar</h2>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Kavram</th><th>Anlamı</th></tr></thead>
+      <tbody>
+        <tr><td data-l="Kavram"><b>Talep tipi</b></td><td data-l="Anlamı">Talebin konusu: BT Destek, Teknik Arıza gibi. Her tip kendi ek alanlarını ve lokasyon kuralını getirir.</td></tr>
+        <tr><td data-l="Kavram"><b>Ekip</b></td><td data-l="Anlamı">Talebi yapan grup. Bir amiri ve üyeleri vardır; üyeler farklı şirketlerden olabilir.</td></tr>
+        <tr><td data-l="Kavram"><b>Öncelik</b></td><td data-l="Anlamı">Düşük, Orta, Yüksek, Acil. Talep açılırken seçilir ve sonradan değişmez; süre sözü buna göre verilir.</td></tr>
+        <tr><td data-l="Kavram"><b>Yanıt süresi</b></td><td data-l="Anlamı">Talebin ekibe ulaşmasından ilk kez <span class="btn">İşleme Al</span> denmesine kadar geçen süre.</td></tr>
+        <tr><td data-l="Kavram"><b>Çözüm süresi</b></td><td data-l="Anlamı">Talebin ekibe ulaşmasından <span class="btn">Çözüldü Yap</span> denmesine kadar geçen süre. Bekletilen süre sayılmaz.</td></tr>
+        <tr><td data-l="Kavram"><b>SLA ihlali</b></td><td data-l="Anlamı">Sürenin aşılması. Süre dolduğunda talebi kim tutuyorsa ona yazılır; süresinin %25'inden azı kalmışken devralan kişiye değil ekibe yazılır.</td></tr>
+        <tr><td data-l="Kavram"><b>Bilgi verilecek kişiler</b></td><td data-l="Anlamı">Talebi açan kişinin eklediği kişiler (ör. yöneticisi). Talebin tamamını görür, not yazabilir, önemli adımlarda bilgilendirilir.</td></tr>
+      </tbody>
+    </table></div>
+    <h3>Varsayılan süreler</h3>
+    <p>Her ekip kendi sürelerini belirleyebilir. Yeni ekip açıldığında başlangıç değerleri şunlardır (çalışma saati olarak):</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Öncelik</th><th>Yanıt</th><th>Çözüm</th></tr></thead>
+      <tbody>
+        <tr><td>Acil</td><td class="n">15 dk</td><td class="n">2 saat</td></tr>
+        <tr><td>Yüksek</td><td class="n">1 saat</td><td class="n">8 saat</td></tr>
+        <tr><td>Orta</td><td class="n">2 saat</td><td class="n">24 saat</td></tr>
+        <tr><td>Düşük</td><td class="n">4 saat</td><td class="n">48 saat</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="band" id="talep-sahibi">
+  <div class="wrap">
+    <h2>Talep açan çalışan</h2>
+    <h3>Talep açmak</h3>
+    <ol class="steps">
+      <li>Menüden <b>Talepler</b>'e girin, <span class="btn">Yeni Talep</span> düğmesine basın.</li>
+      <li><b>Talep tipini</b> seçin. Yalnızca o tipe bakan ekipler listelenir; ekibi seçin. Ekip amirinin adı ve süre hedefleri altta görünür.</li>
+      <li><b>Önceliği</b> gerçek aciliyete göre seçin. Öncelik sonradan değiştirilemez.</li>
+      <li>Tip lokasyon istiyorsa <b>bölge ve lokasyonu</b> seçin. Liste şirketlere göre gruplanır; kendi şirketiniz en üsttedir.</li>
+      <li>Tipin ek alanlarını doldurun, sorunu açıklayın, gerekirse dosya ekleyin (dosya başına en çok 10 MB).</li>
+      <li>Gerekirse <b>Bilgi Verilecek Kişiler</b>'e yöneticinizi ekleyin. Bazı tiplerde en az bir kişi zorunludur.</li>
+    </ol>
+    <h3>Takip etmek</h3>
+    <p><b>Talepler</b> ekranındaki <b>Açtıklarım</b> sekmesi açtığınız talepleri, <b>Bilgilendirildiğim</b> sekmesi size bilgi verilen talepleri gösterir. Talebi açınca durumu, kimde olduğu, süreleri ve tüm geçmişi görürsünüz. <span class="btn">Not Ekle</span> ile ekibe yazabilirsiniz.</p>
+    <h3>Çözüldüğünde</h3>
+    <ul>
+      <li><span class="btn">Onayla ve Kapat</span>: sorun çözüldüyse. İsterseniz 1–5 arası puan verin; 1 veya 2 verirseniz kısa bir açıklama istenir.</li>
+      <li><span class="btn">Çözülmedi</span>: sorun sürüyorsa nedenini yazın; talep ekibe geri döner. Sizin beklediğiniz süre ekibe yazılmaz.</li>
+      <li>Hiçbirini seçmezseniz talep <b>3 gün</b> sonra kendiliğinden kapanır.</li>
+    </ul>
+    <h3>Yeniden açmak ve iptal</h3>
+    <ul>
+      <li>Kapanan talebi <b>7 gün</b> içinde <span class="btn">Yeniden Aç</span> ile açabilirsiniz; talep önce çözen kişiye döner.</li>
+      <li>Ekip işe başlamadan önce talebinizi <span class="btn">İptal Et</span> ile geri çekebilirsiniz. İşe başlandıktan sonra iptal için ekip amirine yazın.</li>
+    </ul>
+    <div class="note w">Ekip sizden bilgi beklediği için talebi bekletirse size bildirim gelir. Talebe not olarak cevap verin; ekip talebi devam ettirir.</div>
+  </div>
+</section>
+
+<section class="band" id="ekip-uyesi">
+  <div class="wrap">
+    <h2>Ekip üyesi</h2>
+    <p><b>Talepler</b> ekranında <b>Bana Atananlar</b> size verilen işleri, <b>Ekibimin Talepleri</b> ekibinizin havuzunu gösterir. Ana sayfadaki iş kuyruğu da aynı bilgiyi özetler.</p>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Düğme</th><th>Ne zaman</th><th>Ne olur</th></tr></thead>
+      <tbody>
+        <tr><td data-l="Düğme"><span class="btn">Üzerime Al</span></td><td data-l="Ne zaman">Talep Açık ve ekip buna izin veriyorsa</td><td data-l="Ne olur">Talep size atanır. Süre sıfırlanmaz.</td></tr>
+        <tr><td data-l="Düğme"><span class="btn">İşleme Al</span></td><td data-l="Ne zaman">Talep size Atandı iken</td><td data-l="Ne olur">Devam Ediyor olur. İlk seferde yanıt süresi durur.</td></tr>
+        <tr><td data-l="Düğme"><span class="btn">Beklet</span></td><td data-l="Ne zaman">Devam Ediyor iken, elinizde olmayan bir nedenle</td><td data-l="Ne olur">Süre durur. Neden seçmek zorunludur.</td></tr>
+        <tr><td data-l="Düğme"><span class="btn">Devam Et</span></td><td data-l="Ne zaman">Bekleme bittiğinde</td><td data-l="Ne olur">Süre kaldığı yerden devam eder.</td></tr>
+        <tr><td data-l="Düğme"><span class="btn">Çözüldü Yap</span></td><td data-l="Ne zaman">İş bittiğinde</td><td data-l="Ne olur">Çözüm konusunu (ve tip istiyorsa lokasyonu) seçersiniz; talep sahibinin onayına gider. Çözüm süresi burada ölçülür.</td></tr>
+      </tbody>
+    </table></div>
+    <h3>Bekletme nedenleri</h3>
+    <ul>
+      <li>Talep sahibinden bilgi bekleniyor</li>
+      <li>Parça / tedarik bekleniyor</li>
+      <li>Dış firma bekleniyor</li>
+      <li>Onay bekleniyor</li>
+    </ul>
+    <div class="note">Talebi gerçekten beklemediğiniz bir anda bekletmeyin: bekletmeler geçmişte görünür ve raporlarda incelenir.</div>
+  </div>
+</section>
+
+<section class="band" id="ekip-amiri">
+  <div class="wrap">
+    <h2>Ekip amiri</h2>
+    <p>Yeni talep geldiğinde size bildirim gelir. <b>Yönettiğim Ekipler</b> sekmesi ekiplerinizin açık işlerini gösterir. Üye düğmelerine ek olarak şunları kullanırsınız:</p>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Düğme</th><th>Ne zaman</th><th>Ne olur</th></tr></thead>
+      <tbody>
+        <tr><td data-l="Düğme"><span class="btn">Ata</span> / <span class="btn">Devret</span></td><td data-l="Ne zaman">Açık, Atandı veya Devam Ediyor</td><td data-l="Ne olur">Talebi ekipten birine (kendiniz dahil) verir. Süre sıfırlanmaz.</td></tr>
+        <tr><td data-l="Düğme"><span class="btn">Başka Ekibe Aktar</span></td><td data-l="Ne zaman">Talep yanlış ekibe geldiyse; neden zorunlu</td><td data-l="Ne olur">Yeni ekipte süre baştan başlar. Süre zaten dolmuşsa ihlal sizin ekipte kalır.</td></tr>
+        <tr><td data-l="Düğme"><span class="btn">Reddet</span></td><td data-l="Ne zaman">Açık veya Atandı; mükerrer, kapsam dışı ya da hatalı talep</td><td data-l="Ne olur">Talep Reddedildi olarak kapanır, raporlara girmez.</td></tr>
+        <tr><td data-l="Düğme"><span class="btn">İptal Et</span></td><td data-l="Ne zaman">Talep sonuçlanmadan</td><td data-l="Ne olur">Talep İptal Edildi olur. Geçmiş bir ihlal varsa işaretli kalır.</td></tr>
+        <tr><td data-l="Düğme"><span class="btn">SLA Muafiyeti İste</span></td><td data-l="Ne zaman">İhlal elinizde olmayan bir nedenle oluştuysa</td><td data-l="Ne olur">Ekip dışından yetkili biri onaylarsa ihlal raporlardan çıkar.</td></tr>
+      </tbody>
+    </table></div>
+    <h3>Raporlar</h3>
+    <p><b>Raporlar › Ekip Performans Raporu</b> ekiplerinizin, kişilerin ve talep tiplerinin süreye uyumunu, çözüm sürelerini ve memnuniyet puanlarını gösterir. Yalnızca sonuçlanan talepler sayılır; iptal, ret, aktarım ve onaylanmış muafiyetler oranları etkilemez.</p>
+    <div class="note w">Ekipten ayrılan biri olursa açık işleri kendiliğinden havuza döner ve size bildirilir. Amir ayrılırsa sistem yöneticisine bildirilir; yeni amiri yönetici seçer.</div>
+  </div>
+</section>
+
+<section class="band" id="muafiyet">
+  <div class="wrap">
+    <h2>Muafiyet onaylayanlar</h2>
+    <p>Muafiyet onay yetkisi olan kişiler <b>Raporlar › SLA Muafiyetleri</b> ekranında bekleyen istekleri görür ve <span class="btn">Onayla</span> ya da <span class="btn">Reddet</span> der (ret için not zorunludur). Kendi ekibinizin ya da kendinizle ilgili bir isteğe karar veremezsiniz.</p>
+    <p>Geçerli nedenler: dış etken, elektrik kesintisi, tedarikçi gecikmesi, hatalı öncelik. Yanlış seçilmiş öncelik talepte değiştirilmez; bu yolla düzeltilir.</p>
+  </div>
+</section>
+
+<section class="band" id="yonetici">
+  <div class="wrap">
+    <h2>Sistem yöneticisi</h2>
+    <p>Kurulum sırası önemlidir: önce takvimler ve tipler, sonra ekipler.</p>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Ekran</th><th>Ne yapılır</th></tr></thead>
+      <tbody>
+        <tr><td data-l="Ekran"><b>Talep Ayarları › Çalışma Takvimleri</b></td><td data-l="Ne yapılır">Haftanın her günü için mesai saatleri ya da 7/24. Resmi tatillerde sürenin durup durmayacağı seçilir.</td></tr>
+        <tr><td data-l="Ekran"><b>Talep Ayarları › Resmi Tatiller</b></td><td data-l="Ne yapılır">2027 tatilleri kurulumda yüklüdür. Şirketin ek tatil ya da köprü günlerini buradan ekleyin; yeni yılın tatillerini Ekim'de girin.</td></tr>
+        <tr><td data-l="Ekran"><b>Talep Ayarları › Talep Tipleri</b></td><td data-l="Ne yapılır">Ad, ek form alanları, lokasyon kuralı, bilgi verilecek kişi zorunluluğu ve çözümde seçilecek çözüm konuları.</td></tr>
+        <tr><td data-l="Ekran"><b>Talep Ayarları › Ekipler</b></td><td data-l="Ne yapılır">Tip, amir, üyeler, çalışma takvimi (boşsa 7/24), üyelerin üzerine alma izni ve dört önceliğin yanıt ve çözüm süreleri.</td></tr>
+        <tr><td data-l="Ekran"><b>Talep Ayarları › Bölgeler ve Lokasyonlar</b></td><td data-l="Ne yapılır">Her şirketin kendi yerleri ya da ortak yerler. İK sisteminden gelmez, burada girilir.</td></tr>
+        <tr><td data-l="Ekran"><b>Kullanıcı Yönetimi › Personeller</b></td><td data-l="Ne yapılır">İK sisteminden kendiliğinden gelir; burada değiştirilmez. İşten ayrılanların hesabı kendiliğinden kapanır.</td></tr>
+        <tr><td data-l="Ekran"><b>Kullanıcı Yönetimi › Roller</b></td><td data-l="Ne yapılır">Ekran ve işlem yetkileri. Herkes varsayılan rolle talep açabilir; diğerlerini rol vererek açın.</td></tr>
+        <tr><td data-l="Ekran"><b>Sistem › Sistem Ayarları</b></td><td data-l="Ne yapılır">Otomatik kapanma (3 gün), yeniden açma süresi (7 gün), ihlal sonrası üst bildirim (4 saat) ve e-posta gönderilecek kurumsal alan adları.</td></tr>
+      </tbody>
+    </table></div>
+    <h3>Önemli yetkiler</h3>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Yetki</th><th>Verdiği hak</th></tr></thead>
+      <tbody>
+        <tr><td data-l="Yetki"><code>ticket.view.all</code></td><td data-l="Verdiği hak">Tüm talepleri görmek</td></tr>
+        <tr><td data-l="Yetki"><code>ticket.view.company</code></td><td data-l="Verdiği hak">Kendi şirketinin çalışanlarının taleplerini görmek</td></tr>
+        <tr><td data-l="Yetki"><code>ticket.sla.escalation</code></td><td data-l="Verdiği hak">İhlali 4 saati geçen açık taleplerde bildirim almak</td></tr>
+        <tr><td data-l="Yetki"><code>sla.exemption.approve</code></td><td data-l="Verdiği hak">Muafiyet isteklerine karar vermek</td></tr>
+        <tr><td data-l="Yetki"><code>ticket.export</code></td><td data-l="Verdiği hak">Performans raporunu dışa aktarmak</td></tr>
+        <tr><td data-l="Yetki"><code>system.alerts.receive</code></td><td data-l="Verdiği hak">Yedek ve İK veri akışı hatalarında uyarı almak</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="band" id="bildirimler">
+  <div class="wrap">
+    <h2>Bildirimler</h2>
+    <p>Bildirimler sağ üstteki zil simgesine düşer; önemli olanlar e-posta ile de gelir. E-posta yalnızca kurumsal adresi olan kişilere gönderilir. <b>Sistem › Bildirim Tercihlerim</b> ekranından bilgi amaçlı bildirimleri kapatabilirsiniz; size iş düşüren bildirimler (atama, sizden bilgi bekleme gibi) kapatılamaz.</p>
+    <ul>
+      <li><b>Amire</b>: yeni talep, başka ekipten aktarılan talep, ayrılan çalışandan havuza dönen talep, ihlal; atanmamış talepte süre uyarısı (%80).</li>
+      <li><b>Atanan kişiye</b>: atama, yeniden açılma, çözülmedi bildirimi, süre uyarısı (%80) ve ihlal.</li>
+      <li><b>Talep sahibine</b>: talep alındı, atandı, işleme alındı, sizden bilgi bekleniyor, çözüldü, reddedildi ya da iptal edildi.</li>
+      <li><b>Üst bildirim yetkisi olanlara</b>: ihlali 4 saati geçen ve hâlâ açık talepler.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="band" id="sss">
+  <div class="wrap">
+    <h2>Sık sorulanlar</h2>
+    <details><summary>Önceliği yanlış seçtim, değiştirebilir miyim?</summary><p>Hayır. Ekip talebi olduğu gibi yürütür; gerekirse amir "Hatalı öncelik" nedeniyle muafiyet ister.</p></details>
+    <details><summary>Talebim yanlış ekibe gitti.</summary><p>Ekip amiri talebi doğru ekibe aktarır. Siz iptal edip yeniden açmak zorunda değilsiniz.</p></details>
+    <details><summary>Mesai sonrası açtığım talepte süre işliyor mu?</summary><p>Hayır, ekibin çalışma takvimi dışında süre işlemez. 7/24 çalışan ekiplerde işler.</p></details>
+    <details><summary>Neden e-posta almıyorum?</summary><p>İK kaydınızda kurumsal e-posta yoksa yalnızca zil bildirimi alırsınız. E-postanızın güncellenmesi için İK'ya başvurun.</p></details>
+    <details><summary>Bir talebi göremiyorum.</summary><p>Yalnızca açtığınız, size atanan, ekibinize gelen ya da size bilgi verilen talepleri görürsünüz. Daha geniş görme yetkisini sistem yöneticisi verir.</p></details>
+  </div>
+</section>
+
+<footer class="band zone">
+  <div class="wrap">Taslak sürüm, 9 Aralık 2026. Ekran görüntüleri ve canlı sistem adresi eklenecek. Süreler ve ayarlar kurulumdaki varsayılanlardır; ekipler kendi değerlerini kullanabilir.</div>
+</footer>
