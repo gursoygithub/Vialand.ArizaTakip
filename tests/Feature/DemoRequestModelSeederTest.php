@@ -59,7 +59,7 @@ class DemoRequestModelSeederTest extends TestCase
 
         $this->assertSame(3, TicketType::count());
         $this->assertSame(3, Team::count());
-        $this->assertSame(7, Holiday::count());
+        $this->assertSame(0, Holiday::count(), 'holidays come from the install, not the demo');
         $this->assertSame(11, Ticket::count(), 'requests are created once');
 
         foreach (Team::with('slaPolicies', 'supervisor')->get() as $team) {

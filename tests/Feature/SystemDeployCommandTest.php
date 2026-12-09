@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Employee;
+use App\Models\Holiday;
 use App\Models\User;
 use App\Services\EmployeeService;
 use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\HolidaySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Http;
@@ -90,6 +92,7 @@ class SystemDeployCommandTest extends TestCase
 
         $admin = User::withoutGlobalScopes()->where('username', 'sa')->firstOrFail();
         $this->assertTrue($admin->hasRole('super_admin'));
+        $this->assertSame(count(HolidaySeeder::HOLIDAYS[2027]), Holiday::query()->whereYear('date', 2027)->count(), 'official holidays are loaded');
         $this->assertFalse(app()->maintenanceMode()->active());
         Process::assertRan(fn (PendingProcess $process): bool => in_array('--verify-only', (array) $process->command, true));
         $this->assertSame([], array_diff(array_map('basename', glob(app_path('Policies/*.php'))), ['AreaPolicy.php', 'CompanyPolicy.php', 'EmployeePolicy.php', 'HolidayPolicy.php', 'RolePolicy.php', 'SubAreaPolicy.php', 'TeamPolicy.php', 'TicketTypePolicy.php', 'UserPolicy.php', 'WorkCalendarPolicy.php']), 'no policy files are generated');
@@ -135,6 +138,70 @@ class SystemDeployCommandTest extends TestCase
             ->expectsOutputToContain('personel senkronu çalışmaz')
             ->expectsOutputToContain('Senkron başarısız')
             ->assertExitCode(0);
+    }
+
+    /**
+     * Verification passes; mysqldump writes the file the pipeline would, or
+     * fails when $dumpFails.
+     */
+    private function fakeProcessesWithBackup(bool $dumpFails = false): void
+    {
+        $verification = '@@RESULTS@@'.json_encode($this->passedVerification());
+
+        Process::fake(function (PendingProcess $process) use ($verification, $dumpFails) {
+            $command = implode(' ', (array) $process->command);
+
+            if (str_contains($command, '--verify-only')) {
+                return Process::result($verification);
+            }
+
+            if (str_contains($command, 'mysqldump') && isset($process->environment['OUT'])) {
+                if ($dumpFails) {
+                    return Process::result('', 'Access denied', 2);
+                }
+
+                file_put_contents($process->environment['OUT'], random_bytes(2048));
+            }
+
+            return Process::result('');
+        });
+    }
+
+    public function test_an_update_is_backed_up_before_the_schema_changes(): void
+    {
+        $this->fakeVerification($this->passedVerification());
+        $this->artisan('system:deploy --fresh')->assertExitCode(0);
+        Employee::factory()->create();
+
+        config(['backup.enabled' => true, 'backup.disk' => 'backups', 'backup.password' => 'cok-gizli-yedek-parolasi']);
+        Storage::fake('backups');
+        $this->fakeProcessesWithBackup();
+
+        $this->artisan('system:deploy')
+            ->expectsOutputToContain('Kurulum öncesi yedek')
+            ->assertExitCode(0);
+
+        $files = Storage::disk('backups')->allFiles();
+        $this->assertCount(1, $files);
+        $this->assertStringEndsWith('_deploy.sql.gz.enc', $files[0]);
+    }
+
+    public function test_a_failed_backup_stops_the_update_before_the_schema_changes(): void
+    {
+        $this->fakeVerification($this->passedVerification());
+        $this->artisan('system:deploy --fresh')->assertExitCode(0);
+        Employee::factory()->create();
+
+        config(['backup.enabled' => true, 'backup.disk' => 'backups', 'backup.password' => 'cok-gizli-yedek-parolasi']);
+        Storage::fake('backups');
+        $this->fakeProcessesWithBackup(dumpFails: true);
+
+        $this->artisan('system:deploy')
+            ->expectsOutputToContain('Access denied')
+            ->assertExitCode(1);
+
+        $this->assertTrue(app()->maintenanceMode()->active(), 'nothing is migrated without a backup');
+        $this->assertSame([], Storage::disk('backups')->allFiles());
     }
 
     public function test_weak_administrator_password_stops_before_anything_is_touched(): void

@@ -5,14 +5,18 @@ namespace App\Console\Commands;
 use App\Enums\ActiveStatusEnum;
 use App\Models\Employee;
 use App\Services\LeaverService;
+use App\Support\Administrators;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Every five minutes while personnel comes from Kafka: HR sends no message
  * on the day after someone's exit date, so their record is closed here;
- * then leavers are handled (account off, open work back to the pool) and
- * old inbox rows are pruned.
+ * then leavers are handled (account off, open work back to the pool), old
+ * inbox rows are pruned and the administrators are told about messages that
+ * could not be processed.
  */
 class MaintainPersonnelCommand extends Command
 {
@@ -34,8 +38,37 @@ class MaintainPersonnelCommand extends Command
             ->where('processed_at', '<', now()->subDays(max(1, (int) config('hr.kafka.inbox_days'))))
             ->delete();
 
-        $this->components->info("Çıkışı geçen: {$expired} · hesabı kapanan: {$result['accounts']} · havuza dönen talep: {$result['tickets']} · silinen eski kayıt: {$pruned}");
+        $alerted = $this->alertFailedMessages();
+
+        $this->components->info("Çıkışı geçen: {$expired} · hesabı kapanan: {$result['accounts']} · havuza dönen talep: {$result['tickets']} · silinen eski kayıt: {$pruned} · bildirilen hatalı mesaj: {$alerted}");
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Failed messages are skipped so the feed keeps flowing; without this
+     * nobody would notice the person whose record stopped updating. Each
+     * message is reported once, to the active system administrators: panel
+     * bell and e-mail.
+     */
+    private function alertFailedMessages(): int
+    {
+        $failed = DB::table('hr_failed_messages')->whereNull('alerted_at')->orderBy('id')->get(['id', 'message_key', 'error']);
+
+        if ($failed->isEmpty()) {
+            return 0;
+        }
+
+        Log::error('İK personel akışında işlenemeyen mesaj var.', ['count' => $failed->count(), 'last_error' => $failed->last()->error]);
+
+        Administrators::alert(
+            __('ui.hr_failed_messages_title', ['count' => $failed->count()]),
+            __('ui.hr_failed_messages_body', ['error' => Str::limit((string) $failed->last()->error, 200)]),
+            __('ui.hr_failed_messages_hint'),
+        );
+
+        DB::table('hr_failed_messages')->whereIn('id', $failed->pluck('id'))->update(['alerted_at' => now()]);
+
+        return $failed->count();
     }
 }

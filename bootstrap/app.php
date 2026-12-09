@@ -42,6 +42,13 @@ return Application::configure(basePath: dirname(__DIR__))
             ->name('process-team-ticket-sla')
             ->withoutOverlapping();
 
+        // Encrypted database backup (config/backup.php).
+        $schedule->command('db:backup')
+            ->dailyAt(config('backup.time', '03:00'))
+            ->timezone(config('app.timezone', 'UTC'))
+            ->when(fn (): bool => (bool) config('backup.enabled'))
+            ->withoutOverlapping();
+
         // Yarının log dosyasını önceden oluştur
         $schedule->call(function () {
             $tomorrow = now()->addDay()->format('Y-m-d');

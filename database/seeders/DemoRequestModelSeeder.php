@@ -9,7 +9,6 @@ use App\Enums\LocationRequirementEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Jobs\ProcessTeamTicketSla;
 use App\Models\Employee;
-use App\Models\Holiday;
 use App\Models\Team;
 use App\Models\Ticket;
 use App\Models\TicketType;
@@ -58,31 +57,11 @@ class DemoRequestModelSeeder extends Seeder
         'Diğer Talep' => [],
     ];
 
-    /**
-     * Fixed-date national holidays. Religious holidays move every year and
-     * must be entered from the official calendar.
-     *
-     * @var array<string, string>
-     */
-    private const HOLIDAYS = [
-        '2027-01-01' => 'Yılbaşı',
-        '2027-04-23' => 'Ulusal Egemenlik ve Çocuk Bayramı',
-        '2027-05-01' => 'Emek ve Dayanışma Günü',
-        '2027-05-19' => 'Atatürk\'ü Anma, Gençlik ve Spor Bayramı',
-        '2027-07-15' => 'Demokrasi ve Millî Birlik Günü',
-        '2027-08-30' => 'Zafer Bayramı',
-        '2027-10-29' => 'Cumhuriyet Bayramı',
-    ];
-
     public function run(): void
     {
         $people = $this->people();
         $calendars = $this->seedCalendars();
         $types = $this->seedTypes();
-
-        foreach (self::HOLIDAYS as $date => $name) {
-            Holiday::updateOrCreate(['date' => $date], ['name' => $name]);
-        }
 
         $teams = [];
 

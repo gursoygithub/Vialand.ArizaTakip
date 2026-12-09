@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Enums\ActiveStatusEnum;
 use App\Enums\UserStatusEnum;
 use App\Models\Employee;
+use App\Models\Holiday;
 use App\Models\User;
 use App\Services\EmployeeService;
 use App\Settings\GeneralSettings;
@@ -108,6 +109,7 @@ class SystemDeployCommand extends Command
             'Giriş: Keycloak' => fn () => $this->checkKeycloak(),
             'E-posta' => fn () => $this->checkMail(),
             'İK veri kaynağı' => fn () => $this->checkHrSource(),
+            'Veritabanı yedeği' => fn () => $this->checkBackup(),
         ];
 
         if (! $this->runSteps($checks)) {
@@ -119,8 +121,10 @@ class SystemDeployCommand extends Command
 
         $install = [
             'Bakım moduna alma' => fn () => $this->maintenance(true),
+            'Kurulum öncesi yedek' => fn () => $this->backupBeforeInstall(),
             'Veritabanı şeması' => fn () => $this->migrate(),
             'Roller, yetkiler ve SA' => fn () => $this->seedAccess(),
+            'Resmi tatiller' => fn () => $this->checkHolidays(),
             'Personel verisi (İK)' => fn () => $this->syncPersonnel(),
             'Sistem ayarları' => fn () => $this->checkSettings(),
             'Kuyruk' => fn () => $this->checkQueue(),
@@ -613,6 +617,75 @@ class SystemDeployCommand extends Command
         }
 
         return Role::query()->count().' rol · '.$permissions.' yetki · SA hazır';
+    }
+
+    /**
+     * Daily encrypted backups; off only warns (a test site may skip them).
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkBackup(): array|string
+    {
+        if (! config('backup.enabled')) {
+            return [self::WARN, 'Kapalı (BACKUP_ENABLED=false) · production için açılmalı'];
+        }
+
+        if (Str::length((string) config('backup.password')) < (int) config('backup.min_password_length')) {
+            throw new RuntimeException('BACKUP_PASSWORD en az '.config('backup.min_password_length').' karakter olmalı.');
+        }
+
+        foreach (['mysqldump', 'gzip', 'openssl'] as $binary) {
+            if (! Process::run(['sh', '-c', 'command -v '.$binary])->successful()) {
+                throw new RuntimeException($binary.' bulunamadı (imajı yeniden oluşturun).');
+            }
+        }
+
+        return 'Her gün '.config('backup.time').' · '.config('backup.keep_days').' gün saklanır · '.config('backup.disk').':'.config('backup.path');
+    }
+
+    /**
+     * An update is backed up before the schema changes, so it can be rolled
+     * back. A first install has nothing to keep.
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function backupBeforeInstall(): array|string
+    {
+        if (! config('backup.enabled')) {
+            return [self::SKIP, 'Yedekleme kapalı'];
+        }
+
+        if ($this->fresh) {
+            return [self::SKIP, 'İlk kurulum; yedeklenecek veri yok'];
+        }
+
+        if (Artisan::call('db:backup', ['--label' => 'deploy']) !== 0) {
+            throw new RuntimeException(Str::limit(trim(Artisan::output()), 300));
+        }
+
+        return Str::limit(trim(Artisan::output()), 150);
+    }
+
+    /**
+     * Holidays are loaded by the seeder; SLA times skip them. A year without
+     * any holiday only warns: the current one always, the next one from
+     * October on, so the new calendar is entered in time.
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkHolidays(): array|string
+    {
+        $year = now()->year;
+        $counts = collect([$year, $year + 1])->mapWithKeys(fn (int $y): array => [$y => Holiday::query()->whereYear('date', $y)->count()]);
+        $summary = $counts->map(fn (int $count, int $y): string => "{$y}: {$count} gün")->implode(' · ');
+
+        $missing = $counts->filter(fn (int $count, int $y): bool => $count === 0 && ($y === $year || now()->month >= 10))->keys();
+
+        if ($missing->isNotEmpty()) {
+            return [self::WARN, $summary.' · '.$missing->implode(', ').' tatilleri eksik (Talep Ayarları → Resmi Tatiller)'];
+        }
+
+        return $summary;
     }
 
     /**
