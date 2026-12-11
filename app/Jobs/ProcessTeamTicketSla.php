@@ -19,7 +19,8 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Periodic sweep for team tickets:
- *  1. response SLA breaches of tickets nobody has started,
+ *  1. response SLA breaches of tickets nobody has started, and their 80%
+ *     warning (once per cycle),
  *  2. resolution SLA breaches (flag + attribution + event, once),
  *  3. the 80% warning (event, once per cycle),
  *  4. escalation to managers when a breached ticket is still open after
@@ -40,9 +41,27 @@ class ProcessTeamTicketSla implements ShouldQueue
             ->whereNull('responded_at')
             ->where('response_breached', false)
             ->where('response_due_at', '<', $now)
-            ->chunkById(100, function ($cycles) use ($workflow, $now): void {
+            ->chunkById(100, function ($cycles) use ($workflow, $notifier, $now): void {
                 foreach ($cycles as $cycle) {
-                    $workflow->flagResponseBreach($cycle, $now);
+                    if ($workflow->flagResponseBreach($cycle, $now)) {
+                        $notifier->responseBreached($cycle);
+                    }
+                }
+            });
+
+        $this->runningCycles()
+            ->whereNull('responded_at')
+            ->whereNull('response_warning_sent_at')
+            ->where('response_breached', false)
+            ->where('response_due_at', '>', $now)
+            ->chunkById(100, function ($cycles) use ($workflow, $notifier, $now): void {
+                foreach ($cycles as $cycle) {
+                    $limit = $cycle->response_minutes * (1 - TicketWorkflowService::WARNING_RATIO);
+
+                    if ($workflow->remainingResponseMinutes($cycle, $now) <= $limit) {
+                        $cycle->forceFill(['response_warning_sent_at' => $now])->save();
+                        $notifier->responseWarning($cycle);
+                    }
                 }
             });
 
@@ -125,6 +144,8 @@ class ProcessTeamTicketSla implements ShouldQueue
     {
         return TicketSlaCycle::query()
             ->running()
+            // Excused: nobody is chased any more.
+            ->where('exempted', false)
             ->whereHas('ticket', fn ($query) => $query->whereIn('status', [
                 TaskStatusEnum::OPEN,
                 TaskStatusEnum::ASSIGNED,

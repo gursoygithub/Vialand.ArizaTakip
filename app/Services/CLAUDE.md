@@ -6,6 +6,7 @@ Widgets, or Observers (observers trigger services, they don't contain logic).
 
 ## FcmService (`App\Services\FcmService`)
 - `sendToUser(User, string $title, string $body, ?string $url): void` / `sendToUsers(Collection, …)` — fans out to each user's `fcm_tokens` rows
+- Phones (mobile app, `fcm_tokens.channel = mobile`) use their own Firebase project (`FIREBASE_MOBILE_CREDENTIALS`) and a `notification` block built from `App\Support\MobilePush`; each push is one queued `SendPush` job. `PUSH_ONLY_TO` (test sites) sends every phone push to that one person. The next line is about browsers
 - **Data-only messages** — no `notification` key is sent to FCM; all payload is in the `data` field (`title`, `body`, `url`). This ensures the browser's `onMessage` handler fires in the foreground so Filament can render its own toast instead of the OS notification system intercepting the message.
 - Tokens stored in `fcm_tokens` (`user_id`, `token`, `token_hash`, `is_active`)
 

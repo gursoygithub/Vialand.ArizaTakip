@@ -49,6 +49,12 @@ return Application::configure(basePath: dirname(__DIR__))
             ->when(fn (): bool => (bool) config('backup.enabled'))
             ->withoutOverlapping();
 
+        // Phones that stopped registering get no more pushes.
+        $schedule->call(fn () => \App\Models\FcmToken::retireUnused())
+            ->dailyAt('04:00')
+            ->timezone(config('app.timezone', 'UTC'))
+            ->name('retire-unused-devices');
+
         // Yarının log dosyasını önceden oluştur
         $schedule->call(function () {
             $tomorrow = now()->addDay()->format('Y-m-d');

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\ActiveStatusEnum;
 use App\Enums\HoldReasonEnum;
 use App\Enums\TeamTicketEventEnum;
 use App\Models\Employee;
@@ -12,6 +13,7 @@ use App\Models\TicketHold;
 use App\Models\TicketSlaCycle;
 use App\Models\User;
 use App\Notifications\TeamTicketNotification;
+use App\Support\MobilePush;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
@@ -100,18 +102,27 @@ class TeamTicketNotifier
                 [$supervisor, 'action', true],
             ],
             TeamTicketEventEnum::Rejected, TeamTicketEventEnum::Cancelled => [
-                [$requester, 'important', false],
+                [$requester, 'important', true],
                 [$assignee, 'info', false],
             ],
-            TeamTicketEventEnum::SlaWarning => [
-                [$assignee ?? $supervisor, 'important', false],
+            TeamTicketEventEnum::ResponseWarning => $assignee
+                ? [[$assignee, 'bell', true]]
+                : [[$supervisor, 'bell', true], ...$this->poolRows($ticket)],
+            TeamTicketEventEnum::ResponseBreached => [
+                [$assignee, 'bell', true],
+                [$supervisor, 'bell', true],
+                ...($assignee ? [] : $this->poolRows($ticket)),
             ],
+            TeamTicketEventEnum::SlaWarning => $assignee
+                ? [[$assignee, 'important', true]]
+                : [[$supervisor, 'important', true], ...$this->poolRows($ticket)],
             TeamTicketEventEnum::SlaBreached => [
-                [$assignee, 'important', false],
-                [$supervisor, 'important', false],
+                [$assignee, 'important', true],
+                [$supervisor, 'important', true],
+                ...($assignee ? [] : $this->poolRows($ticket)),
             ],
             TeamTicketEventEnum::SlaEscalated => $this->escalationRecipients()
-                ->map(fn (User $user): array => [$user, 'important', false])
+                ->map(fn (User $user): array => [$user, 'important', true])
                 ->all(),
             TeamTicketEventEnum::ExemptionRequested => collect($context['recipients'] ?? [])
                 ->map(fn (User $user): array => [$user, 'important', false])
@@ -206,6 +217,16 @@ class TeamTicketNotifier
         ]);
     }
 
+    public function responseWarning(TicketSlaCycle $cycle): void
+    {
+        $this->dispatch(TeamTicketEventEnum::ResponseWarning, $cycle->ticket, null);
+    }
+
+    public function responseBreached(TicketSlaCycle $cycle): void
+    {
+        $this->dispatch(TeamTicketEventEnum::ResponseBreached, $cycle->ticket, null);
+    }
+
     public function slaWarning(TicketSlaCycle $cycle): void
     {
         $this->dispatch(TeamTicketEventEnum::SlaWarning, $cycle->ticket, null);
@@ -226,7 +247,8 @@ class TeamTicketNotifier
      */
     private function deliver(TeamTicketEventEnum $event, Ticket $ticket, ?User $actor, array $plan, ?string $note, bool $excludeActor = true): void
     {
-        $rank = ['info' => 1, 'important' => 2, 'action' => 3];
+        // bell: like info, but not silenced by muting the request.
+        $rank = ['info' => 1, 'bell' => 2, 'important' => 3, 'action' => 4];
 
         /** @var Collection<int, array{user: User, level: string, push: bool}> $recipients */
         $recipients = collect($plan)
@@ -243,7 +265,7 @@ class TeamTicketNotifier
                 continue;
             }
 
-            $channels = $level === 'info' ? ['database'] : ['database', 'mail'];
+            $channels = in_array($level, ['info', 'bell'], true) ? ['database'] : ['database', 'mail'];
 
             if ($preference !== null) {
                 $channels = array_values(array_filter($channels, fn (string $channel): bool => $user->wantsNotification($preference, $channel)));
@@ -273,6 +295,7 @@ class TeamTicketNotifier
                     $ticket->ticket_no.' • '.$event->title(),
                     $actorName ? __('ui.event_by', ['name' => $actorName]) : $event->description(),
                     TeamTicketNotification::urlFor($ticket),
+                    MobilePush::forEvent($event, $ticket),
                 );
             }
         }
@@ -281,6 +304,24 @@ class TeamTicketNotifier
     private function wantsInfo(Ticket $ticket, User $user): bool
     {
         return ! $ticket->isMutedBy($user) && $user->wantsNotification(self::INFO_PREFERENCE, 'database');
+    }
+
+    /**
+     * Members who could take an unassigned request themselves.
+     *
+     * @return array<int, array{0: ?User, 1: string, 2: bool}>
+     */
+    private function poolRows(Ticket $ticket): array
+    {
+        if (! $ticket->team?->allow_self_assign) {
+            return [];
+        }
+
+        return $ticket->team->members()
+            ->where('employees.status', ActiveStatusEnum::ACTIVE)
+            ->get()
+            ->map(fn (Employee $member): array => [$this->userOf($member), 'bell', true])
+            ->all();
     }
 
     private function userOf(?Employee $employee): ?User

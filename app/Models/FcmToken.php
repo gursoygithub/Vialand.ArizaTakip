@@ -20,11 +20,29 @@ class FcmToken extends Model
 {
     use HasFactory;
 
+    /**
+     * The panel in a browser.
+     */
+    public const WEB = 'web';
+
+    /**
+     * The mobile app; another Firebase project.
+     */
+    public const MOBILE = 'mobile';
+
+    /**
+     * A phone registers on every launch: silence this long means the
+     * device is no longer used.
+     */
+    public const UNUSED_DAYS = 60;
+
     protected $fillable = [
         'user_id',
         'token',
         'token_hash',
         'is_active',
+        'channel',
+        'platform',
     ];
 
     protected $casts = [
@@ -52,7 +70,7 @@ class FcmToken extends Model
      * for the caller. Old rows stick around — useful for audit — but
      * is_active=false stops sendToUser from picking them up.
      */
-    public static function upsertForUser(int $userId, string $token): self
+    public static function upsertForUser(int $userId, string $token, string $channel = self::WEB, ?string $platform = null): self
     {
         $hash = hash('sha256', $token);
 
@@ -62,9 +80,34 @@ class FcmToken extends Model
             ->where('user_id', '!=', $userId)
             ->update(['is_active' => false]);
 
-        return self::updateOrCreate(
+        $row = self::updateOrCreate(
             ['user_id' => $userId, 'token_hash' => $hash],
-            ['token' => $token, 'is_active' => true],
+            ['token' => $token, 'is_active' => true, 'channel' => $channel, ...($platform !== null ? ['platform' => $platform] : [])],
         );
+
+        // Seen again: an unchanged row must still count as used.
+        $row->touch();
+
+        return $row;
+    }
+
+    /**
+     * Not a Firebase token at all (Expo's own push token).
+     */
+    public static function isForeign(string $token): bool
+    {
+        return str_starts_with($token, 'ExponentPushToken') || str_starts_with($token, 'ExpoPushToken');
+    }
+
+    /**
+     * Switches off phones that have not registered for a long time.
+     */
+    public static function retireUnused(): int
+    {
+        return self::query()
+            ->where('channel', self::MOBILE)
+            ->where('is_active', true)
+            ->where('updated_at', '<', now()->subDays(self::UNUSED_DAYS))
+            ->update(['is_active' => false]);
     }
 }

@@ -361,10 +361,30 @@ Yanıt:
 ### `POST /devices` / `DELETE /devices`
 
 ```json
-{ "token": "<Firebase push token>" }
+{ "token": "<FCM registration token>", "platform": "ios" }
 ```
 
-Girişte kaydedin, çıkışta silin. Talep bildirimleri bu token'a push olarak gelir.
+- `token`: `notification-f1ad2` Firebase projesinin **FCM** token'ı olmalı. Expo token'ı (`ExponentPushToken[…]`) kaydedilmez.
+- `platform` (isteğe bağlı): `ios` ya da `android`.
+- Girişte ve her açılışta `POST`, çıkışta `DELETE` gönderin. 60 gün yenilenmeyen cihaz pasife alınır.
+
+Gelen bildirimin `data` alanı (tüm değerler metindir):
+
+```json
+{ "source": "ticket", "type": "assigned", "ticket_id": "42", "ticket_no": "TKT-2026-00042" }
+```
+
+| `type` | Kime | Ne zaman |
+|---|---|---|
+| `sla_response_risk` / `sla_response_breached` | Sorumlu (aşımda amir de); sorumlu yoksa amir ve talebi alabilen üyeler | İlk yanıt süresinin %80'i / tamamı |
+| `sla_resolution_risk` / `sla_resolution_breached` | Aynı | Çözüm süresinin %80'i / tamamı |
+| `sla_escalated` | Yetkili yöneticiler | Aşımın üzerinden 4 saat geçti, hâlâ açık |
+| `opened`, `transferred`, `returned_to_pool` | Amir | Yeni / aktarılan / havuza dönen talep |
+| `assigned`, `resolution_rejected`, `reopened` | Sorumlu (yeniden açılanda sorumlu yoksa amir) | Atandı / çözüm kabul edilmedi / yeniden açıldı |
+| `held`, `resolved`, `rejected`, `cancelled` | Talep sahibi | Bilgi bekleniyor / çözüldü / reddedildi / iptal |
+| `comment` | Talebin ilgilileri | Yeni not |
+
+Listede olmayan bir `type` gelirse de bildirimi gösterin ve `ticket_id` ile talebi açın.
 
 ## 4. Hatalar
 

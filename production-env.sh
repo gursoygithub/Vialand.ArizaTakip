@@ -57,6 +57,7 @@ put QUEUE_CONNECTION database
 put CACHE_STORE database
 put MAIL_MAILER smtp
 drop MAIL_ALWAYS_TO
+drop PUSH_ONLY_TO
 
 put APP_ADMIN_USERNAME sa
 put APP_ADMIN_PASSWORD "$(random 24)Aa1"
@@ -100,9 +101,9 @@ if [[ -n "$CA" && ! -f "${CA/#\/var\/www\//}" ]]; then
     printf '\e[33m! Kafka sertifikası bu klasörde yok, test sunucusundan kopyalanacak: %s\e[0m\n' "${CA/#\/var\/www\//}"
 fi
 
-FCM="$(value FIREBASE_CREDENTIALS)"
+FCM="$(value FIREBASE_MOBILE_CREDENTIALS)"
 if [[ -n "$FCM" && ! -f "$FCM" ]]; then
-    printf '\e[33m! Firebase dosyası yok (push bildirimi gitmez, kurulumu engellemez): %s\e[0m\n' "$FCM"
+    printf '\e[33m! Mobil Firebase dosyası yok (telefona bildirim gitmez, kurulumu engellemez): %s\e[0m\n' "$FCM"
 fi
 
 echo "  Güvenli bir yere kaydedin: APP_KEY, APP_ADMIN_PASSWORD, BACKUP_PASSWORD, DB_PASSWORD"

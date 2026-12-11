@@ -5,9 +5,11 @@ namespace App\Console\Commands;
 use App\Enums\ActiveStatusEnum;
 use App\Enums\UserStatusEnum;
 use App\Models\Employee;
+use App\Models\FcmToken;
 use App\Models\Holiday;
 use App\Models\User;
 use App\Services\EmployeeService;
+use App\Services\FcmService;
 use App\Settings\GeneralSettings;
 use App\Support\CompanyEmail;
 use App\Support\HrKafka;
@@ -131,6 +133,7 @@ class SystemDeployCommand extends Command
             'Sistem uyarı alıcıları' => fn () => $this->checkAlertRecipients(),
             'Personel verisi (İK)' => fn () => $this->syncPersonnel(),
             'Sistem ayarları' => fn () => $this->checkSettings(),
+            'Mobil bildirim (push)' => fn () => $this->checkMobilePush(),
             'Kuyruk' => fn () => $this->checkQueue(),
             'Önbellekler' => fn () => $this->cache(),
             'İşleyicilere yeni kod' => fn () => $this->restartWorkers(),
@@ -763,6 +766,35 @@ class SystemDeployCommand extends Command
         $processedText = is_int($processed) ? number_format($processed, 0, ',', '.').' kayıt işlendi' : $processed;
 
         return $processedText.' · '.number_format($active, 0, ',', '.').' aktif personel';
+    }
+
+    /**
+     * Phone pushes: the key file, and who they may reach on a test site.
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkMobilePush(): array|string
+    {
+        $who = 'herkese gider';
+
+        if (FcmService::isRestricted()) {
+            $name = (string) config('services.firebase.push_only_to');
+            $who = FcmService::onlyRecipient() !== null ? "yalnızca {$name}" : null;
+
+            if ($who === null) {
+                return [self::WARN, "PUSH_ONLY_TO={$name}: bu adla tek bir aktif personel ve hesabı yok; kimseye gitmez"];
+            }
+        }
+
+        $file = FcmService::credentials(FcmToken::MOBILE);
+
+        if ($file === null) {
+            return [self::SKIP, "Firebase anahtarı yok (FIREBASE_MOBILE_CREDENTIALS); gönderilmez · gelince: {$who}"];
+        }
+
+        $project = json_decode((string) file_get_contents($file), true)['project_id'] ?? null;
+
+        return blank($project) ? [self::WARN, 'Firebase anahtar dosyası okunamadı'] : "{$project} · {$who}";
     }
 
     private function feedPaused(): bool

@@ -422,6 +422,16 @@ class MobileApiTest extends TestCase
         $this->assertFalse(FcmToken::query()->where('user_id', $this->requester->id)->where('is_active', true)->exists());
     }
 
+    public function test_a_phone_is_registered_as_mobile_and_an_expo_token_is_not_kept(): void
+    {
+        $this->api('POST', 'devices', '11111111110', ['token' => 'fcm-telefon-1', 'platform' => 'ios'])->assertOk();
+        $this->assertTrue(FcmToken::query()->where('channel', 'mobile')->where('platform', 'ios')->exists());
+
+        $this->api('POST', 'devices', '11111111110', ['token' => 'ExponentPushToken[abc]'])->assertOk();
+        $this->api('POST', 'devices', '11111111110', ['token' => 'x', 'platform' => 'windows'])->assertStatus(422);
+        $this->assertSame(1, FcmToken::query()->count());
+    }
+
     public function test_the_token_check_command_never_prints_the_tc(): void
     {
         $this->artisan('mobile:token-check', ['token' => $this->token('11111111110')])

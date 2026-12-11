@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\FcmToken;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The phone's push token (Firebase), so request notifications reach the
@@ -15,9 +16,19 @@ class DeviceController extends Controller
 {
     public function store(Request $request): JsonResponse
     {
-        $data = $request->validate(['token' => ['required', 'string', 'max:4096']]);
+        $data = $request->validate([
+            'token' => ['required', 'string', 'max:4096'],
+            'platform' => ['nullable', 'string', 'in:ios,android'],
+        ]);
 
-        FcmToken::upsertForUser($request->user()->id, $data['token']);
+        // Accepted so sign-in does not fail, but it could never be reached.
+        if (FcmToken::isForeign($data['token'])) {
+            Log::warning('Mobil uygulama FCM yerine Expo push token gönderdi.', ['user_id' => $request->user()->id]);
+
+            return response()->json(['message' => __('ui.push_not_fcm_token')]);
+        }
+
+        FcmToken::upsertForUser($request->user()->id, $data['token'], FcmToken::MOBILE, $data['platform'] ?? null);
 
         return response()->json(['message' => __('ui.action_done')]);
     }

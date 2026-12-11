@@ -8,6 +8,7 @@ use App\Models\TicketMute;
 use App\Models\TicketStatusHistory;
 use App\Models\User;
 use App\Notifications\TicketCommentNotification;
+use App\Support\MobilePush;
 use Illuminate\Support\Collection;
 
 /**
@@ -41,6 +42,7 @@ class TicketCommentService
             ($by->employee?->name ?? $by->name).': '.mb_substr($note, 0, 80),
             $ticket->panelUrl(),
             $by->id,
+            MobilePush::comment($ticket),
         );
 
         return $history;

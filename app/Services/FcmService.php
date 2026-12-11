@@ -2,111 +2,74 @@
 
 namespace App\Services;
 
+use App\Enums\ActiveStatusEnum;
+use App\Jobs\SendPush;
+use App\Models\Employee;
 use App\Models\FcmToken;
 use App\Models\User;
+use App\Support\MobilePush;
+use App\Support\SystemAlerts;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Kreait\Firebase\Contract\Messaging;
+use Kreait\Firebase\Exception\Messaging\ApiConnectionFailed;
+use Kreait\Firebase\Exception\Messaging\AuthenticationError;
+use Kreait\Firebase\Exception\Messaging\InvalidArgument;
+use Kreait\Firebase\Exception\Messaging\InvalidMessage;
+use Kreait\Firebase\Exception\Messaging\NotFound;
+use Kreait\Firebase\Exception\Messaging\QuotaExceeded;
+use Kreait\Firebase\Exception\Messaging\ServerError;
+use Kreait\Firebase\Exception\Messaging\ServerUnavailable;
 use Kreait\Firebase\Factory;
-use Kreait\Firebase\Messaging;
 use Kreait\Firebase\Messaging\CloudMessage;
+use Throwable;
+
 /**
- * Wraps Firebase Cloud Messaging dispatch. Each user can have multiple
- * tokens (laptop, phone, multiple browsers); we send to all active ones
- * and deactivate any that fail with a permanent token error.
+ * Push notifications through Firebase. Browsers (panel) and phones (the
+ * mobile app) are separate Firebase projects with their own service
+ * account file (services.firebase); without the file nothing is sent.
  *
- * Configuration:
- *   - services.firebase.credentials → relative path to the JSON key file
- *     under storage/. The file is gitignored; place it manually in the
- *     environment that should send pushes. If the file is missing the
- *     service silently no-ops every send (we don't want to crash ticket
- *     creation just because FCM isn't configured locally).
+ * With services.firebase.push_only_to set (test sites), phone pushes meant
+ * for anybody go to that one person instead, like mail.always_to for mail.
  */
 class FcmService
 {
-    private ?Messaging $messaging = null;
+    /**
+     * @var array<string, Messaging|null>
+     */
+    private array $clients = [];
 
-    private function messaging(): ?Messaging
+    public function sendToUser(User $user, string $title, string $body, string $url = '/', ?MobilePush $mobile = null): void
     {
-        if ($this->messaging) {
-            return $this->messaging;
-        }
+        $this->queue(FcmToken::WEB, [$user->id], [
+            'title' => $title,
+            'body' => $body,
+            'data' => ['title' => $title, 'body' => $body, 'url' => $url],
+        ]);
 
-        $relative = config('services.firebase.credentials');
-        if (!$relative) {
-            return null;
-        }
-
-        // Path is relative to project root, but kreait expects an absolute
-        // path. storage_path('app/private/...') if user gave 'storage/...'.
-        $absolute = base_path($relative);
-        if (!is_file($absolute)) {
-            return null;
-        }
-
-        try {
-            $factory = (new Factory)->withServiceAccount($absolute);
-            $this->messaging = $factory->createMessaging();
-        } catch (\Throwable $e) {
-            Log::warning('FCM factory init failed', ['error' => $e->getMessage()]);
-            return null;
-        }
-
-        return $this->messaging;
-    }
-
-    public function sendToUser(User $user, string $title, string $body, string $url = '/'): void
-    {
-        $messaging = $this->messaging();
-        if (!$messaging) {
-            return; // not configured — no-op
-        }
-
-        $tokens = FcmToken::where('user_id', $user->id)
-            ->where('is_active', true)
-            ->pluck('token');
-
-        if ($tokens->isEmpty()) {
+        if ($mobile === null) {
             return;
         }
 
-        foreach ($tokens as $token) {
-            try {
-                // kreait/firebase-php 8.x dropped the static
-                // CloudMessage::withTarget('token', $token) constructor;
-                // build via ::new() and ->withToken() instead.
-                // Data-only message — no notification key so the browser's
-                // onMessage handler fires in the foreground and Filament
-                // can render its own toast. All payload is in data.
-                $message = CloudMessage::new()
-                    ->withToken($token)
-                    ->withData([
-                        'title' => $title,
-                        'body'  => $body,
-                        'url'   => $url,
-                    ]);
+        $recipient = $user;
+        $text = $mobile->body;
 
-                $messaging->send($message);
-            } catch (\Throwable $e) {
-                // Permanent token error → deactivate so we don't keep
-                // hammering it on every notification.
-                FcmToken::where('user_id', $user->id)
-                    ->where('token', $token)
-                    ->update(['is_active' => false]);
+        if (self::isRestricted()) {
+            $recipient = self::onlyRecipient();
+            $text = '[→ '.($user->employee?->name ?? $user->name).'] '.$text;
+        }
 
-                Log::warning('FCM send failed', [
-                    'user_id' => $user->id,
-                    'token'   => substr($token, 0, 20) . '...',
-                    'error'   => $e->getMessage(),
-                ]);
-            }
+        if ($recipient !== null) {
+            $this->queue(FcmToken::MOBILE, [$recipient->id], ['title' => $mobile->title, 'body' => $text, 'data' => $mobile->data()]);
         }
     }
 
     /**
-     * @param Collection<int, User> $users
-     * @param ?int $excludeUserId Defense-in-depth — caller should already
-     *   have excluded the actor, but if they forgot we drop it here too.
-     *   FCM pushes are user-visible side effects; cheap to double-check.
+     * @param  Collection<int, User>  $users
+     * @param  ?int  $excludeUserId  the person who caused it
      */
     public function sendToUsers(
         Collection $users,
@@ -114,12 +77,162 @@ class FcmService
         string $body,
         string $url = '/',
         ?int $excludeUserId = null,
+        ?MobilePush $mobile = null,
     ): void {
         foreach ($users as $user) {
-            if ($excludeUserId !== null && (int) $user->id === (int) $excludeUserId) {
-                continue;
+            if ($excludeUserId === null || (int) $user->id !== $excludeUserId) {
+                $this->sendToUser($user, $title, $body, $url, $mobile);
             }
-            $this->sendToUser($user, $title, $body, $url);
+        }
+    }
+
+    /**
+     * Sends now (called by SendPush). Throws only what is worth retrying.
+     *
+     * @param  array{title: string, body: string, data: array<string, string>}  $payload
+     */
+    public function deliver(FcmToken $token, array $payload): void
+    {
+        $mobile = $token->channel === FcmToken::MOBILE;
+
+        // Last gate: whatever was queued, a restricted site never reaches
+        // anybody else's phone.
+        if ($mobile && self::isRestricted() && (int) $token->user_id !== (int) self::onlyRecipient()?->id) {
+            return;
+        }
+
+        if (FcmToken::isForeign($token->token)) {
+            $token->update(['is_active' => false]);
+
+            return;
+        }
+
+        $client = $this->messaging($token->channel);
+
+        if ($client === null) {
+            return;
+        }
+
+        try {
+            $client->send($this->message($token, $payload, $mobile));
+        } catch (NotFound) {
+            $token->update(['is_active' => false]);
+        } catch (InvalidMessage|InvalidArgument $exception) {
+            // The token itself, or a message we built wrong?
+            if (Str::contains($exception->getMessage(), 'registration token', true)) {
+                $token->update(['is_active' => false]);
+            } else {
+                Log::error('Push mesajı Firebase tarafından reddedildi.', ['channel' => $token->channel, 'error' => $exception->getMessage()]);
+            }
+        } catch (AuthenticationError $exception) {
+            $this->alertConfiguration($token->channel, $exception->getMessage());
+        } catch (ServerUnavailable|ServerError|QuotaExceeded|ApiConnectionFailed $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            Log::error('Push gönderilemedi.', ['channel' => $token->channel, 'error' => $exception->getMessage()]);
+        }
+    }
+
+    public static function isRestricted(): bool
+    {
+        return filled(config('services.firebase.push_only_to'));
+    }
+
+    /**
+     * The one person phone pushes may reach, by exact name among active
+     * personnel. Nobody when the name is unknown or shared.
+     */
+    public static function onlyRecipient(): ?User
+    {
+        $people = Employee::query()
+            ->where('status', ActiveStatusEnum::ACTIVE)
+            ->where('name', trim((string) config('services.firebase.push_only_to')))
+            ->limit(2)
+            ->get();
+
+        return $people->count() === 1 ? $people->first()->panelUser() : null;
+    }
+
+    /**
+     * Absolute path of the channel's service account file, null when there
+     * is none.
+     */
+    public static function credentials(string $channel): ?string
+    {
+        $path = config($channel === FcmToken::MOBILE ? 'services.firebase.mobile_credentials' : 'services.firebase.credentials');
+
+        return filled($path) && is_file(base_path($path)) ? base_path($path) : null;
+    }
+
+    protected function messaging(string $channel): ?Messaging
+    {
+        if (array_key_exists($channel, $this->clients)) {
+            return $this->clients[$channel];
+        }
+
+        $file = self::credentials($channel);
+
+        try {
+            return $this->clients[$channel] = $file === null ? null : (new Factory)->withServiceAccount($file)->createMessaging();
+        } catch (Throwable $exception) {
+            Log::warning('Firebase anahtarı kullanılamadı.', ['channel' => $channel, 'error' => $exception->getMessage()]);
+
+            return $this->clients[$channel] = null;
+        }
+    }
+
+    /**
+     * @param  array<int, int>  $userIds
+     * @param  array{title: string, body: string, data: array<string, string>}  $payload
+     */
+    private function queue(string $channel, array $userIds, array $payload): void
+    {
+        if (self::credentials($channel) === null) {
+            return;
+        }
+
+        FcmToken::query()
+            ->whereIn('user_id', $userIds)
+            ->where('channel', $channel)
+            ->where('is_active', true)
+            ->pluck('id')
+            // A push must never break the step that caused it.
+            ->each(fn (int $id) => rescue(fn () => Bus::dispatch(new SendPush($id, $payload))));
+    }
+
+    /**
+     * Browsers get data only (the panel draws its own toast); phones need
+     * the notification block to show anything.
+     *
+     * @param  array{title: string, body: string, data: array<string, string>}  $payload
+     */
+    private function message(FcmToken $token, array $payload, bool $mobile): CloudMessage
+    {
+        $message = CloudMessage::new()->withToken($token->token)->withData($payload['data']);
+
+        if (! $mobile) {
+            return $message;
+        }
+
+        return $message
+            ->withNotification(['title' => $payload['title'], 'body' => $payload['body']])
+            ->withAndroidConfig(['priority' => 'high', 'notification' => ['channel_id' => 'default', 'sound' => 'default']])
+            ->withApnsConfig(['headers' => ['apns-priority' => '10'], 'payload' => ['aps' => ['sound' => 'default']]]);
+    }
+
+    /**
+     * Wrong project or key: every push fails, so the administrators hear
+     * about it, once a day. The device is not to blame.
+     */
+    private function alertConfiguration(string $channel, string $error): void
+    {
+        Log::error('Firebase yetki hatası: push gönderilemiyor.', ['channel' => $channel, 'error' => $error]);
+
+        if (Cache::add("push-config-alert:{$channel}", true, now()->addDay())) {
+            SystemAlerts::send(__('ui.push_config_alert_title'), __('ui.push_config_alert_body', [
+                'channel' => $channel === FcmToken::MOBILE ? 'mobil' : 'web',
+                'error' => Str::limit($error, 200),
+            ]));
         }
     }
 }

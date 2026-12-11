@@ -1,0 +1,41 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\FcmToken;
+use App\Services\FcmService;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+
+/**
+ * One push to one device. Temporary Firebase errors are retried with
+ * growing pauses; everything else is settled in FcmService::deliver().
+ */
+class SendPush implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 5;
+
+    /**
+     * @param  array{title: string, body: string, data: array<string, string>}  $payload
+     */
+    public function __construct(public int $tokenId, public array $payload) {}
+
+    /**
+     * @return array<int, int>
+     */
+    public function backoff(): array
+    {
+        return [15, 60, 180, 600];
+    }
+
+    public function handle(FcmService $fcm): void
+    {
+        $token = FcmToken::query()->where('is_active', true)->find($this->tokenId);
+
+        if ($token !== null) {
+            $fcm->deliver($token, $this->payload);
+        }
+    }
+}

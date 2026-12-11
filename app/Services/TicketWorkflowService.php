@@ -667,6 +667,16 @@ class TicketWorkflowService
         return $cycle->resolution_minutes - $this->usedWorkingMinutes($cycle, $now);
     }
 
+    /**
+     * Working minutes of the first-response target still left (negative
+     * once overdue).
+     */
+    public function remainingResponseMinutes(TicketSlaCycle $cycle, ?CarbonImmutable $now = null): int
+    {
+        return $cycle->response_minutes
+            - $this->calculator->workingMinutesBetween($cycle->started_at, $now ?? CarbonImmutable::now(), $cycle->workCalendar);
+    }
+
     private function usedWorkingMinutes(TicketSlaCycle $cycle, ?CarbonImmutable $now = null): int
     {
         $until = $cycle->paused_since ?? ($now ?? CarbonImmutable::now());
