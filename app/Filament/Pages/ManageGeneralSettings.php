@@ -75,6 +75,16 @@ class ManageGeneralSettings extends SettingsPage
                             ->required()
                             ->helperText(__('ui.reopen_window_days_help')),
 
+                        TextInput::make('sla_warning_percent')
+                            ->label(__('ui.sla_warning_percent'))
+                            ->numeric()
+                            ->integer()
+                            ->minValue(50)
+                            ->maxValue(95)
+                            ->suffix('%')
+                            ->required()
+                            ->helperText(__('ui.sla_warning_percent_help')),
+
                         TextInput::make('sla_escalation_hours')
                             ->label(__('ui.sla_escalation_hours'))
                             ->numeric()

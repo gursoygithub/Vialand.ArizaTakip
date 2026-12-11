@@ -589,7 +589,7 @@ class ViewTeamTicket extends ViewRecord
     }
 
     /**
-     * success → warning at 80 % → danger when overdue; gray while paused or finished.
+     * success → warning at the warning percent → danger when overdue; gray while paused or finished.
      */
     private function slaTone(TicketSlaCycle $cycle, ?float $ratio, int $remaining): string
     {
@@ -605,7 +605,7 @@ class ViewTeamTicket extends ViewRecord
             return 'danger';
         }
 
-        return ($ratio ?? 0) >= TicketWorkflowService::WARNING_RATIO ? 'warning' : 'success';
+        return ($ratio ?? 0) >= $this->workflow()->warningRatio() ? 'warning' : 'success';
     }
 
     /**

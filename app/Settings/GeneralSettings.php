@@ -22,6 +22,12 @@ class GeneralSettings extends Settings
     public int $reopen_window_days;
 
     /**
+     * Percent of the SLA time after which a request counts as at risk: the
+     * warning goes out and it turns orange.
+     */
+    public int $sla_warning_percent;
+
+    /**
      * Hours after an SLA breach before a still-open team ticket is escalated
      * to users with `ticket.sla.escalation`. 0 = off.
      */

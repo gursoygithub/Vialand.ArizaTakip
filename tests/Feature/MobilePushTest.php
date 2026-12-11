@@ -7,6 +7,8 @@ use App\Enums\HoldReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TeamTicketEventEnum;
 use App\Enums\UserStatusEnum;
+use App\Filament\Pages\ManageGeneralSettings;
+use App\Filament\Resources\TeamTicketResource;
 use App\Jobs\ProcessTeamTicketSla;
 use App\Jobs\SendPush;
 use App\Models\Employee;
@@ -17,7 +19,9 @@ use App\Models\User;
 use App\Services\FcmService;
 use App\Services\TicketCommentService;
 use App\Services\TicketWorkflowService;
+use App\Settings\GeneralSettings;
 use App\Support\MobilePush;
+use App\Support\SlaSummary;
 use App\Support\SystemAlerts;
 use Carbon\CarbonImmutable;
 use Filament\Notifications\DatabaseNotification;
@@ -31,6 +35,7 @@ use Kreait\Firebase\Exception\Messaging\InvalidMessage;
 use Kreait\Firebase\Exception\Messaging\NotFound;
 use Kreait\Firebase\Exception\Messaging\ServerUnavailable;
 use Kreait\Firebase\Messaging\CloudMessage;
+use Livewire\Livewire;
 use Mockery\MockInterface;
 use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
@@ -367,6 +372,46 @@ class MobilePushTest extends TestCase
             'EKIP AMIRI:sla_resolution_breached', 'EKIP AMIRI:sla_response_breached',
             'EKIP UYESI:sla_resolution_breached', 'EKIP UYESI:sla_resolution_risk', 'EKIP UYESI:sla_response_breached', 'EKIP UYESI:sla_response_risk',
         ], $this->queued());
+    }
+
+    public function test_the_warning_follows_the_percent_set_in_the_panel(): void
+    {
+        $this->phone($this->tech);
+        app(TicketWorkflowService::class)->assign($this->open(), $this->techPerson, $this->supervisor);
+        $settings = app(GeneralSettings::class);
+        $settings->sla_warning_percent = 60;
+        $settings->save();
+        Bus::fake([SendPush::class]);
+
+        $this->travel(8)->minutes(); // 53 % of 15
+        $this->sweep();
+        $this->assertSame([], $this->queued());
+
+        $this->travel(2)->minutes(); // 67 %
+        $this->sweep();
+        $this->assertSame(['EKIP UYESI:sla_response_risk'], $this->queued());
+        $this->assertSame('İlk yanıt süresinin %60 kadarı doldu.', TeamTicketEventEnum::ResponseWarning->description());
+
+        $this->travel(64)->minutes(); // 74 of 120: 62 %
+        $this->assertSame('warning', SlaSummary::for(Ticket::firstOrFail())->tone());
+        $this->assertSame('warning', TeamTicketResource::slaColor(Ticket::firstOrFail()));
+    }
+
+    public function test_the_percent_is_saved_from_the_settings_screen(): void
+    {
+        $admin = $this->person('YONETICI')[1];
+        $admin->givePermissionTo(Permission::findOrCreate('page_ManageGeneralSettings', 'web'));
+        $this->actingAs($admin);
+
+        Livewire::test(ManageGeneralSettings::class)
+            ->fillForm(['sla_warning_percent' => 20, 'mail_allowed_domains' => ['example.com']])
+            ->call('save')
+            ->assertHasFormErrors(['sla_warning_percent'])
+            ->fillForm(['sla_warning_percent' => 70])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(70, app(GeneralSettings::class)->refresh()->sla_warning_percent);
     }
 
     public function test_an_unassigned_request_warns_the_supervisor_and_members_who_may_take_it(): void

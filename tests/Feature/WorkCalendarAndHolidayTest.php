@@ -127,5 +127,6 @@ class WorkCalendarAndHolidayTest extends TestCase
 
         $this->assertSame(3, $settings->auto_close_days);
         $this->assertSame(7, $settings->reopen_window_days);
+        $this->assertSame(80, $settings->sla_warning_percent);
     }
 }

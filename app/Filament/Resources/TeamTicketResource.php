@@ -643,7 +643,9 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
             return 'danger';
         }
 
-        return app(TicketWorkflowService::class)->elapsedRatio($cycle) >= TicketWorkflowService::WARNING_RATIO
+        $workflow = app(TicketWorkflowService::class);
+
+        return $workflow->elapsedRatio($cycle) >= $workflow->warningRatio()
             ? 'warning'
             : 'success';
     }

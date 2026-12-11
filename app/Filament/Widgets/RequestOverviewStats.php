@@ -7,6 +7,7 @@ use App\Filament\Resources\TeamTicketResource;
 use App\Models\Ticket;
 use App\Models\TicketSlaCycle;
 use App\Services\TicketWorkflowService;
+use App\Settings\GeneralSettings;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Database\Eloquent\Builder;
@@ -76,7 +77,7 @@ class RequestOverviewStats extends StatsOverviewWidget
                 ->url($url),
 
             Stat::make(__('ui.dashboard_sla'), $breached)
-                ->description(__('ui.dashboard_sla_desc', ['count' => $atRisk]))
+                ->description(__('ui.dashboard_sla_desc', ['count' => $atRisk, 'percent' => app(GeneralSettings::class)->sla_warning_percent]))
                 ->descriptionIcon('heroicon-o-fire')
                 ->color($breached > 0 ? 'danger' : ($atRisk > 0 ? 'warning' : 'success')),
 
@@ -98,7 +99,7 @@ class RequestOverviewStats extends StatsOverviewWidget
     }
 
     /**
-     * Open requests already past the deadline, and those past 80 %.
+     * Open requests already past the deadline, and those past the warning percent.
      *
      * @return array{0: int, 1: int}
      */
@@ -115,7 +116,7 @@ class RequestOverviewStats extends StatsOverviewWidget
         $breached = $cycles->filter(fn (TicketSlaCycle $c): bool => $c->resolution_breached || (! $c->isPaused() && $c->resolution_due_at->isPast()))->count();
         $atRisk = $cycles->filter(fn (TicketSlaCycle $c): bool => ! $c->resolution_breached && ! $c->isPaused()
             && $c->resolution_due_at->isFuture()
-            && $workflow->elapsedRatio($c) >= TicketWorkflowService::WARNING_RATIO)->count();
+            && $workflow->elapsedRatio($c) >= $workflow->warningRatio())->count();
 
         return [$breached, $atRisk];
     }

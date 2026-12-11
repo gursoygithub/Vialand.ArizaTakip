@@ -46,11 +46,6 @@ class TicketWorkflowService
      */
     public const HANDOVER_PROTECTION_RATIO = 0.25;
 
-    /**
-     * Share of the resolution time after which the SLA warning goes out.
-     */
-    public const WARNING_RATIO = 0.80;
-
     private const ACTIVE_STATUSES = [
         TaskStatusEnum::OPEN,
         TaskStatusEnum::ASSIGNED,
@@ -665,6 +660,15 @@ class TicketWorkflowService
     public function remainingWorkingMinutes(TicketSlaCycle $cycle, ?CarbonImmutable $now = null): int
     {
         return $cycle->resolution_minutes - $this->usedWorkingMinutes($cycle, $now);
+    }
+
+    /**
+     * Share of the SLA time after which a request is at risk (Sistem
+     * Ayarları).
+     */
+    public function warningRatio(): float
+    {
+        return $this->settings->sla_warning_percent / 100;
     }
 
     /**

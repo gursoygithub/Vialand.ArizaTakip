@@ -77,7 +77,7 @@ class SlaSummary
             'breached' => 'danger',
             'running' => match (true) {
                 $this->isBreached() => 'danger',
-                $this->workflow->elapsedRatio($this->cycle) >= TicketWorkflowService::WARNING_RATIO => 'warning',
+                $this->workflow->elapsedRatio($this->cycle) >= $this->workflow->warningRatio() => 'warning',
                 default => 'success',
             },
             default => 'gray',

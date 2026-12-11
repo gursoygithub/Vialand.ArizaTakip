@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Settings\GeneralSettings;
+
 /**
  * Events of the team-ticket notification matrix (agreement §8).
  */
@@ -35,7 +37,7 @@ enum TeamTicketEventEnum: string
 
     public function description(): string
     {
-        return __('ui.event_'.$this->value.'_desc');
+        return __('ui.event_'.$this->value.'_desc', ['percent' => app(GeneralSettings::class)->sla_warning_percent]);
     }
 
     public function color(): string

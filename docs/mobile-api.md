@@ -376,13 +376,15 @@ Gelen bildirimin `data` alanı (tüm değerler metindir):
 
 | `type` | Kime | Ne zaman |
 |---|---|---|
-| `sla_response_risk` / `sla_response_breached` | Sorumlu (aşımda amir de); sorumlu yoksa amir ve talebi alabilen üyeler | İlk yanıt süresinin %80'i / tamamı |
-| `sla_resolution_risk` / `sla_resolution_breached` | Aynı | Çözüm süresinin %80'i / tamamı |
+| `sla_response_risk` / `sla_response_breached` | Sorumlu (aşımda amir de); sorumlu yoksa amir ve talebi alabilen üyeler | İlk yanıt süresinin uyarı eşiği / tamamı |
+| `sla_resolution_risk` / `sla_resolution_breached` | Aynı | Çözüm süresinin uyarı eşiği / tamamı |
 | `sla_escalated` | Yetkili yöneticiler | Aşımın üzerinden 4 saat geçti, hâlâ açık |
 | `opened`, `transferred`, `returned_to_pool` | Amir | Yeni / aktarılan / havuza dönen talep |
 | `assigned`, `resolution_rejected`, `reopened` | Sorumlu (yeniden açılanda sorumlu yoksa amir) | Atandı / çözüm kabul edilmedi / yeniden açıldı |
 | `held`, `resolved`, `rejected`, `cancelled` | Talep sahibi | Bilgi bekleniyor / çözüldü / reddedildi / iptal |
 | `comment` | Talebin ilgilileri | Yeni not |
+
+Uyarı eşiği panelden ayarlanır (varsayılan %80); uygulamada sabit yazmayın, `sla.tone` = `warning` aynı eşiği izler.
 
 Listede olmayan bir `type` gelirse de bildirimi gösterin ve `ticket_id` ile talebi açın.
 

@@ -19,10 +19,10 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Periodic sweep for team tickets:
- *  1. response SLA breaches of tickets nobody has started, and their 80%
+ *  1. response SLA breaches of tickets nobody has started, and their
  *     warning (once per cycle),
  *  2. resolution SLA breaches (flag + attribution + event, once),
- *  3. the 80% warning (event, once per cycle),
+ *  3. the warning at general.sla_warning_percent (event, once per cycle),
  *  4. escalation to managers when a breached ticket is still open after
  *     `general.sla_escalation_hours` (once per cycle, 0 = off),
  *  5. auto-closing resolutions the requester never confirmed,
@@ -56,7 +56,7 @@ class ProcessTeamTicketSla implements ShouldQueue
             ->where('response_due_at', '>', $now)
             ->chunkById(100, function ($cycles) use ($workflow, $notifier, $now): void {
                 foreach ($cycles as $cycle) {
-                    $limit = $cycle->response_minutes * (1 - TicketWorkflowService::WARNING_RATIO);
+                    $limit = $cycle->response_minutes * (1 - $workflow->warningRatio());
 
                     if ($workflow->remainingResponseMinutes($cycle, $now) <= $limit) {
                         $cycle->forceFill(['response_warning_sent_at' => $now])->save();
@@ -86,7 +86,7 @@ class ProcessTeamTicketSla implements ShouldQueue
             ->where('resolution_due_at', '>', $now)
             ->chunkById(100, function ($cycles) use ($workflow, $notifier, $now): void {
                 foreach ($cycles as $cycle) {
-                    if ($workflow->elapsedRatio($cycle, $now) >= TicketWorkflowService::WARNING_RATIO) {
+                    if ($workflow->elapsedRatio($cycle, $now) >= $workflow->warningRatio()) {
                         $cycle->forceFill(['warning_sent_at' => $now])->save();
                         event(new TeamTicketSlaWarning($cycle));
                         $notifier->slaWarning($cycle);
