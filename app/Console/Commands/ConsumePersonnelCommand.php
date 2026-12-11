@@ -62,9 +62,10 @@ class ConsumePersonnelCommand extends Command
         }
 
         $outcomes = [];
+        $fromStart = (bool) $this->option('from-start');
 
         try {
-            $consumer = $this->builder($this->option('from-start') ? $this->partitionsFromStart() : []);
+            $consumer = $this->builder($fromStart ? $this->partitionsFromStart() : []);
         } catch (Throwable $exception) {
             $this->components->error('Yayın okunamadı: '.KafkaCheckCommand::explain(HrKafka::reason($exception->getMessage())));
 
@@ -72,10 +73,21 @@ class ConsumePersonnelCommand extends Command
         }
 
         $consumer = $consumer
-            ->withHandler(function (ConsumerMessage $message, MessageConsumer $consumer) use ($handler, &$outcomes): void {
+            ->withHandler(function (ConsumerMessage $message, MessageConsumer $consumer) use ($handler, $fromStart, &$outcomes): void {
                 $outcome = $this->process($handler, $message);
-                $consumer->commit($message);
+
+                // A read from the start leaves the group's position alone:
+                // its next consumer carries on from there, and whatever it
+                // reads twice is dropped by event id.
+                if (! $fromStart) {
+                    $consumer->commit($message);
+                }
+
                 $outcomes[$outcome] = ($outcomes[$outcome] ?? 0) + 1;
+
+                if ($fromStart && array_sum($outcomes) % 200 === 0) {
+                    $this->line('  '.number_format(array_sum($outcomes), 0, ',', '.').' mesaj okundu…');
+                }
             });
 
         if ($this->option('until-idle')) {
@@ -127,10 +139,9 @@ class ConsumePersonnelCommand extends Command
     }
 
     /**
-     * Every partition of the topic from its first message. Assigned by hand,
-     * so what the group committed before does not matter; offsets are still
-     * committed, and the broker refuses that while another consumer of the
-     * group is running.
+     * Every partition of the topic from its first message. Assigned by hand
+     * and never committed, so neither the group's position nor another
+     * running consumer of the group matters.
      *
      * @return array<int, TopicPartition>
      */

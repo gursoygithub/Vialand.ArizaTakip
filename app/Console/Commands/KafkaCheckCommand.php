@@ -107,8 +107,14 @@ class KafkaCheckCommand extends Command
         try {
             $position = $this->groupPosition($group, $topicName, $partitions);
         } catch (Throwable $exception) {
-            $this->components->twoColumnDetail("Consumer group · {$group}", '<fg=red>izin yok</>');
-            $this->components->error(self::explain(HrKafka::reason($exception->getMessage())));
+            $reason = HrKafka::reason($exception->getMessage());
+            $this->components->twoColumnDetail("Consumer group · {$group}", '<fg=red>izin yok ya da doğrulanamadı</>');
+
+            // Messages were just read, so the broker is there: it stays
+            // silent about a group the account may not use.
+            $this->components->error(Str::contains($reason, 'timed out', true)
+                ? "Bu grup için cevap alınamadı; bağlantı çalıştığına göre hesabın bu gruba izni yok görünüyor. ({$reason})"
+                : self::explain($reason));
 
             return self::FAILURE;
         }

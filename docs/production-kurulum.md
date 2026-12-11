@@ -56,7 +56,7 @@ SQL
 cd ~/ticket/gg-ticket-dev && echo 'HR_KAFKA_PAUSED=true' >> .env && docker exec gg-ticket-dev-app-1 php artisan config:cache && docker exec gg-ticket-dev-app-1 supervisorctl -c /etc/supervisor/supervisord.conf stop hr-consumer
 ```
 
-Geri almak için satırı silip `config:cache` ve `start hr-consumer`. Grup izni ayrı verilirse (bkz. Not) bu adım gerekmez.
+Geri almak için satırı silip `config:cache` ve `start hr-consumer`.
 
 ## 5. Kur (yeni sunucu)
 
@@ -85,10 +85,10 @@ C=$(grep -rl 'server_name.*arizatakip.gursoygrup.com.tr' /etc/nginx/conf.d /etc/
 
 ## Not: ayrı Kafka grubu
 
-Hesabın başka bir grup için izni olup olmadığı test sunucusunda denenebilir; hiçbir şeyi değiştirmez:
+11.12.2026'da denendi: hesabın `gys.ticket.personnel.prod` grubuna izni yok, bu yüzden 4. adım gerekli. GYS izin verirse test sunucusunda şununla doğrulanır (hiçbir şeyi değiştirmez):
 
 ```bash
 docker exec gg-ticket-dev-app-1 php artisan hr:kafka-check --group=gys.ticket.personnel.prod
 ```
 
-"izin var" çıkarsa 2. adımda `HR_KAFKA_GROUP_ID=gys.ticket.personnel.prod ./production-env.sh …` kullanın ve 4. adımı atlayın; test sitesi de güncel kalır.
+"izin var" çıkarsa 2. adımda `HR_KAFKA_GROUP_ID=gys.ticket.personnel.prod ./production-env.sh …` kullanın ve 4. adımı atlayın.
