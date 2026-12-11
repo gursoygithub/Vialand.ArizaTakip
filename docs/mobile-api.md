@@ -6,6 +6,131 @@ Paneldeki talep işlemlerinin tamamı bu API ile mobilde yapılabilir. Yetkiler 
 - **Biçim:** JSON (UTF-8). Dosya yüklemede `multipart/form-data`.
 - **Dil:** Tüm mesajlar Türkçedir ve doğrudan kullanıcıya gösterilebilir.
 
+## 0. Yapay zekâ ajanı için uygulama talimatı (11.12.2026)
+
+> Bu bölüm, dosyayı okuyan kodlama ajanının işi **ek soru sormadan** tamamlaması için yazıldı. Önce bu bölümü uygula, ayrıntı için 1–5. bölümlere bak. API tarafı hazır ve test sitesinde yayında; **yalnızca mobil uygulama kodu değişecek.**
+
+### 0.1 Sorun
+
+İptal edilmiş taleplerde SLA sayacı çalışmaya devam ediyordu. Nedeni: uygulama kalan süreyi `sla.due_at`, `sla_cycle.response_due_at` ve `sla_cycle.resolution_due_at` ile cihaz saatinden kendisi hesaplıyor. Bu hesap yanlıştır, çünkü süre yalnızca ekibin mesai saatlerinde işler; bekletmede durur; talep bitince sona erer. API artık gösterilecek metni, rengi ve yüzdeyi hazır veriyor.
+
+### 0.2 Kurallar
+
+- Yalnızca destek talepleri modülünü (liste, detay, ilgili model/tip ve servisler) değiştir. Giriş, token ve diğer modüllere dokunma.
+- Yeni paket ekleme. Projenin mevcut dilini, mimarisini, bileşenlerini ve tema renklerini kullan.
+- Aşağıdaki kodlar TypeScript benzeri örnektir; projenin diline çevir.
+- API'den gelen Türkçe metinleri olduğu gibi göster; durum adına ya da metne bakarak karar verme, yalnızca belirtilen alanlara bak.
+- Aşağıda "null olabilir" denen her alan için null kontrolü yap; null değer ekranı çökertmemeli, "Invalid date" ya da "NaN" göstermemeli.
+
+### 0.3 Yapılacaklar
+
+**1. Modelleri güncelle.** Yeni alanlar:
+
+```ts
+type Tone = 'success' | 'warning' | 'danger' | 'gray';
+
+interface Sla {                       // liste ve detayda: ticket.sla
+  state: 'none' | 'running' | 'paused' | 'on_time' | 'breached' | 'exempted';
+  label: string | null;
+  tone: Tone;
+  due_at: string | null;              // yalnızca bilgi; süre hesaplamada KULLANMA
+  breached: boolean;
+  remaining_minutes: number | null;
+  percent: number | null;             // 0–100
+}
+
+interface SlaResponse {               // yalnızca detayda: ticket.sla_response
+  state: 'waiting' | 'overdue' | 'met' | 'late';
+  label: string;
+  tone: Tone;
+}
+
+// ticket (liste + detay)
+assignee_label: string | null;
+// ticket (yalnızca detay)
+sla_response: SlaResponse | null;
+sla_cycle: object | null;             // süre işlemiyorsa null
+satisfaction_score: number | null;    // eskiden sla_cycle içindeydi, artık buradan oku
+// history[] öğesi
+is_comment: boolean;
+```
+
+**2. Uygulamadaki süre hesabını tamamen kaldır.** Destek talepleri modülünde `due_at`, `response_due_at`, `resolution_due_at` ile "kaldı / aşıldı" metni, yüzde ya da renk üreten tüm fonksiyonları, zamanlayıcıları (timer/interval) ve bunların kullanımını sil. "Hedef: …" tarih satırını da kaldır.
+
+**3. SLA gösterimi (liste ve detay):**
+
+```ts
+const showSla = sla != null && sla.state !== 'none' && sla.label != null;
+const showBar = showSla && sla.percent != null;
+
+// Liste satırı: showSla ise   "SLA: {sla.label}"  renk = sla.tone
+//               showBar ise   ilerleme çubuğu, genişlik = sla.percent %, renk = sla.tone
+// Detay SLA kartı: showSla değilse kartı HİÇ çizme (başlığı dahil).
+//   "Çözüm" satırı       -> sla.label, renk sla.tone; showBar ise çubuk
+//   "İlk müdahale" satırı -> yalnızca sla_response != null ise: sla_response.label, renk sla_response.tone (çubuk yok)
+```
+
+Renkler: `success` yeşil, `warning` turuncu, `danger` kırmızı, `gray` gri.
+
+**4. Değerin güncel kalması.** Metin sunucudan geldiği için liste ve detay şu durumlarda yeniden istenmeli: ekran açılınca, uygulama ön plana dönünce, aşağı çekince. Detay ekranı açıkken ve `sla.state` = `running` ise ayrıca 60 saniyede bir sessizce yenile; ekran kapanınca durdur. Yenilerken kullanıcının yazmakta olduğu notu silme.
+
+**5. Sorumlu satırı.** `assignee_label` varsa onu göster; null ise satırı gizle. Uygulamadaki sabit "Atama bekliyor" metnini kaldır.
+
+**6. Not kutusu ve butonlar.** Alttaki "Not ekle" kutusunu yalnızca `actions.includes('comment')` ise göster. Tüm işlem butonlarını da yalnızca `actions` listesine göre göster.
+
+**7. Geçmiş.** `is_comment` true ise yorum balonu göster. False ise ortalanmış durum satırı göster: `{saat} · {by} · {from_status.label} → {to_status.label}` (`from_status` null ise yalnızca `to_status.label`; `by` null ise "Sistem"). Bu satırda `note` doluysa hemen altında küçük gri metin olarak göster, **balon yapma**; bu bir yorum değil, adımın gerekçesidir (ör. iptal nedeni).
+
+### 0.4 Test için örnek yanıtlar
+
+Liste ve detaydaki `sla` nesnesi:
+
+```json
+{
+  "isleyen":   { "state": "running",  "label": "3 sa 20 dk kaldı",        "tone": "success", "due_at": "2026-12-11T14:05:00+03:00", "breached": false, "remaining_minutes": 200, "percent": 58 },
+  "az_kalan":  { "state": "running",  "label": "45 dk kaldı",             "tone": "warning", "due_at": "2026-12-11T14:05:00+03:00", "breached": false, "remaining_minutes": 45,  "percent": 91 },
+  "geciken":   { "state": "running",  "label": "2 sa 10 dk gecikti",      "tone": "danger",  "due_at": "2026-12-11T08:00:00+03:00", "breached": true,  "remaining_minutes": -130, "percent": 100 },
+  "bekleyen":  { "state": "paused",   "label": "Durdu · 3 sa 20 dk kaldı", "tone": "gray",   "due_at": "2026-12-11T15:05:00+03:00", "breached": false, "remaining_minutes": 200, "percent": 58 },
+  "zamaninda": { "state": "on_time",  "label": "Zamanında",               "tone": "success", "due_at": null, "breached": false, "remaining_minutes": null, "percent": null },
+  "ihlalli":   { "state": "breached", "label": "İhlalli",                 "tone": "danger",  "due_at": null, "breached": true,  "remaining_minutes": null, "percent": null },
+  "muaf":      { "state": "exempted", "label": "Muaf tutuldu",            "tone": "gray",    "due_at": null, "breached": false, "remaining_minutes": null, "percent": null },
+  "iptal_ret": { "state": "none",     "label": null,                      "tone": "gray",    "due_at": null, "breached": false, "remaining_minutes": null, "percent": null }
+}
+```
+
+İptal edilmiş talebin detayından ilgili alanlar:
+
+```json
+{
+  "status": { "value": 16, "label": "İptal Edildi" },
+  "assignee": null,
+  "assignee_label": null,
+  "sla": { "state": "none", "label": null, "tone": "gray", "due_at": null, "breached": false, "remaining_minutes": null, "percent": null },
+  "sla_response": null,
+  "sla_cycle": null,
+  "satisfaction_score": null,
+  "actions": [],
+  "history": [
+    { "from_status": null, "to_status": { "value": 10, "label": "Açık" }, "by": "Ali Veli", "note": null, "is_comment": false, "at": "2026-12-11T10:44:00+03:00" },
+    { "from_status": { "value": 10, "label": "Açık" }, "to_status": { "value": 16, "label": "İptal Edildi" }, "by": "Ali Veli", "note": "Vazgeçtim", "is_comment": false, "at": "2026-12-11T10:44:00+03:00" }
+  ]
+}
+```
+
+Durum değerleri: 10 Açık, 11 Atandı, 12 Devam Ediyor, 13 Çözüldü, 14 Kapatıldı, 15 Beklemede, 16 İptal Edildi, 17 Reddedildi.
+
+### 0.5 Bitti sayılması için
+
+- [ ] İptal ya da reddedilmiş talepte (örn. TKT-2026-00013) listede ve detayda hiç SLA, süre ya da çubuk görünmüyor.
+- [ ] Aynı talepte sorumlu satırı, not kutusu ve işlem butonu yok; iptal nedeni balon olarak görünmüyor.
+- [ ] Çözülen ve kapanan talepte yalnızca sonuç metni var (ör. "Zamanında"), geri sayım ve çubuk yok.
+- [ ] Beklemedeki talepte "Durdu · … kaldı" yazıyor ve değer dakikalar geçse de değişmiyor.
+- [ ] Süren talepte mobil ve panel aynı kalan süreyi gösteriyor (en fazla 1 dakika fark).
+- [ ] 0.4'teki sekiz `sla` örneğinin hepsi hatasız çiziliyor; `sla_cycle`, `sla_response`, `assignee_label` null iken uygulama çökmüyor.
+- [ ] Kodda destek talepleri için `due_at` / `response_due_at` / `resolution_due_at` ile süre hesaplayan satır kalmadı (projede arayarak doğrula).
+- [ ] Derleme, lint ve mevcut testler geçiyor. Projede test altyapısı varsa 0.4 örnekleri için test ekle.
+
+İş bitince değiştirdiğin dosyaları ve yukarıdaki listeyi maddeler halinde raporla; doğrulayamadığın maddeyi açıkça belirt.
+
 ## 1. Kimlik
 
 Her istekte GYS mobil girişinin verdiği token gönderilir:
