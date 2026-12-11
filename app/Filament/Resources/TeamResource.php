@@ -6,17 +6,23 @@ use App\Enums\ActiveStatusEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Filament\Resources\TeamResource\Pages;
 use App\Models\Employee;
+use App\Models\OrgUnit;
 use App\Models\Team;
+use App\Services\OrgUnitService;
 use App\Support\CompanyEmail;
 use Closure;
 use Filament\Forms;
 use Filament\Forms\Form;
+use Filament\Forms\Get;
+use Filament\Forms\Set;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
 
 class TeamResource extends Resource
 {
@@ -172,6 +178,12 @@ class TeamResource extends Resource
                             ->getOptionLabelFromRecordUsing(fn (Employee $record): string => self::employeeLabel($record))
                             ->multiple()
                             ->searchable(['name', 'email'])
+                            // Only people added by hand: the rest follow the HR units below.
+                            ->loadStateFromRelationshipsUsing(fn (Forms\Components\Select $component, ?Team $record) => $component->state(
+                                $record?->members()->wherePivotIn('source', [Team::MEMBER_MANUAL, Team::MEMBER_BOTH])->pluck('employees.id')->map(fn ($id): string => (string) $id)->all() ?? [],
+                            ))
+                            ->saveRelationshipsUsing(fn (Team $record, ?array $state) => self::saveManualMembers($record, $state ?? []))
+                            ->helperText(fn (): ?string => OrgUnit::query()->exists() ? __('ui.team_members_manual_help') : null)
                             ->rule(self::requireEmail())
                             ->hint(fn (?Team $record): ?string => self::peopleProblem($record?->members ?? collect()))
                             ->hintColor('danger')
@@ -205,6 +217,47 @@ class TeamResource extends Resource
                             ->label(__('ui.active'))
                             ->default(true)
                             ->inline(false),
+                    ]),
+
+                Forms\Components\Section::make(__('ui.team_units'))
+                    ->description(__('ui.team_units_help'))
+                    ->icon('heroicon-o-building-library')
+                    ->visible(fn (): bool => OrgUnit::query()->exists())
+                    ->schema([
+                        Forms\Components\Select::make('units')
+                            ->hiddenLabel()
+                            ->placeholder(__('ui.team_units_placeholder'))
+                            ->relationship('units', 'name')
+                            ->options(fn (?Team $record): array => app(OrgUnitService::class)->options($record?->units()->pluck('org_units.id')->all() ?? []))
+                            ->getOptionLabelsUsing(fn (array $values): array => array_intersect_key(
+                                app(OrgUnitService::class)->options(array_map('intval', $values)),
+                                array_flip($values),
+                            ))
+                            ->multiple()
+                            ->preload()
+                            ->searchable()
+                            ->live(),
+
+                        Forms\Components\Toggle::make('include_sub_units')
+                            ->label(__('ui.team_units_sub'))
+                            ->helperText(__('ui.team_units_sub_help'))
+                            ->live(),
+
+                        Forms\Components\Placeholder::make('units_preview')
+                            ->label(__('ui.team_units_preview'))
+                            ->visible(fn (Get $get): bool => filled($get('units')))
+                            ->content(fn (Get $get): HtmlString => self::unitsPreview($get('units') ?? [], (bool) $get('include_sub_units'))),
+
+                        Forms\Components\Actions::make([
+                            Forms\Components\Actions\Action::make('useUnitManager')
+                                ->label(fn (Get $get): string => __('ui.team_units_use_manager', ['name' => app(OrgUnitService::class)->managersOf($get('units') ?? [])->first()?->name ?? '']))
+                                ->icon('heroicon-m-user')
+                                ->color('gray')
+                                ->visible(fn (Get $get, string $operation): bool => $operation !== 'view'
+                                    && ($manager = app(OrgUnitService::class)->managersOf($get('units') ?? [])->first()) !== null
+                                    && (int) $get('supervisor_employee_id') !== (int) $manager->id)
+                                ->action(fn (Get $get, Set $set) => $set('supervisor_employee_id', app(OrgUnitService::class)->managersOf($get('units') ?? [])->first()?->id)),
+                        ]),
                     ]),
 
                 Forms\Components\Section::make(__('ui.sla_targets'))
@@ -315,6 +368,42 @@ class TeamResource extends Resource
                     Tables\Actions\DeleteAction::make(),
                 ]),
             ]);
+    }
+
+    /**
+     * People picked by hand; the sync that follows marks those who are also
+     * in a linked unit.
+     *
+     * @param  array<int, int|string>  $employeeIds
+     */
+    private static function saveManualMembers(Team $team, array $employeeIds): void
+    {
+        $ids = array_map('intval', $employeeIds);
+
+        DB::table('team_members')->where('team_id', $team->id)->whereIn('source', [Team::MEMBER_MANUAL, Team::MEMBER_BOTH])->whereNotIn('employee_id', $ids)->delete();
+        $team->members()->syncWithoutDetaching(array_fill_keys($ids, ['source' => Team::MEMBER_MANUAL]));
+    }
+
+    /**
+     * Who the chosen units would bring in, before anything is saved.
+     *
+     * @param  array<int, int|string>  $unitIds
+     */
+    private static function unitsPreview(array $unitIds, bool $withSubUnits): HtmlString
+    {
+        $service = app(OrgUnitService::class);
+        $people = $service->peopleIn($service->nodes($unitIds, $withSubUnits));
+        $managers = $service->managersOf($unitIds);
+        $noEmail = $people->reject(fn (Employee $employee): bool => CompanyEmail::isCorporate($employee->email))->count();
+
+        $lines = array_filter([
+            '<strong>'.e(__('ui.team_units_people', ['count' => $people->count()])).'</strong>',
+            e($people->take(40)->pluck('name')->implode(', ').($people->count() > 40 ? '… (+'.($people->count() - 40).')' : '')),
+            $noEmail > 0 ? e(__('ui.team_units_no_email', ['count' => $noEmail])) : null,
+            e($managers->isEmpty() ? __('ui.team_units_no_manager') : __('ui.team_units_manager', ['names' => $managers->pluck('name')->implode(', ')])),
+        ]);
+
+        return new HtmlString(implode('<br>', $lines));
     }
 
     /**

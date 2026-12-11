@@ -17,6 +17,9 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        // One request asks for the same units and people several times.
+        $this->app->scoped(\App\Services\OrgUnitService::class);
+
         $this->app->bind(
             \Filament\Http\Responses\Auth\Contracts\LogoutResponse::class,
             \App\Http\Responses\LogoutResponse::class,

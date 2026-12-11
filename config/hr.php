@@ -30,6 +30,9 @@ return [
         // Only messages of this tenant are processed (tenant isolation).
         'tenant_id' => env('HR_KAFKA_TENANT_ID'),
 
+        // Organization units (hr.organization-node.changed.v1). Empty: not read.
+        'events_topic' => env('HR_KAFKA_EVENTS_TOPIC'),
+
         // True stops reading the feed (the personnel list stays as it is).
         // For a second site sharing the group with production: Kafka gives
         // each message to only one of them.

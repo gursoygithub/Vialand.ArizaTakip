@@ -22,6 +22,13 @@ return Application::configure(basePath: dirname(__DIR__))
             ->when(fn (): bool => config('hr.source') === 'kafka')
             ->withoutOverlapping();
 
+        // HR's organization units and the teams linked to them.
+        $schedule->command('hr:sync-units')
+            ->hourly()
+            ->timezone(config('app.timezone', 'UTC'))
+            ->when(fn (): bool => config('hr.source') === 'kafka' && filled(config('hr.kafka.events_topic')))
+            ->withoutOverlapping();
+
         $schedule->command('employee:sync')
             ->when(fn (): bool => config('hr.source') !== 'kafka')
             ->everyFiveMinutes()

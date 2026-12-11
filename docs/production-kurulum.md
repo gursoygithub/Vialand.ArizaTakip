@@ -1,15 +1,15 @@
 # Production kurulumu (TM-01)
 
-Yeni sunucuda (172.23.43.115), boş veritabanıyla. Keycloak, Kafka ve mobil bilgileri test sitesiyle aynıdır. `ALANADI` yazan yerlere production adresini yazın (ör. `talep.gursoygrup.com.tr`).
+Yeni sunucuda (172.23.43.115), boş veritabanıyla. Keycloak, Kafka ve mobil bilgileri test sitesiyle aynıdır. Adres: `talep.gursoygrup.com.tr`.
 
 ## 0. Başlamadan hazır olması gerekenler
 
 | Ne | Kim | Nasıl anlaşılır |
 |---|---|---|
-| ALANADI'nın DNS kaydı yeni sunucuya (85.111.31.55) | IT | `getent hosts ALANADI` |
+| talep.gursoygrup.com.tr'nin DNS kaydı yeni sunucuya (85.111.31.55) | IT | `getent hosts talep.gursoygrup.com.tr` |
 | SSL sertifikası | IT | `*.gursoygrup.com.tr` sertifikası yeni sunucuda var |
 | Yeni sunucudan Kafka'ya erişim (10.50.24.20:9094) | IT | `timeout 5 bash -c '</dev/tcp/10.50.24.20/9094' && echo VAR \|\| echo YOK` |
-| Keycloak `ticket-web` client'ına `https://ALANADI/auth/callback` | GYS | Giriş denemesi |
+| Keycloak `ticket-web` client'ına `https://talep.gursoygrup.com.tr/auth/callback` | GYS | Giriş denemesi |
 
 ## 1. Test sitesinin ayarlarını yeni sunucuya taşı
 
@@ -33,7 +33,7 @@ ss -ltn | grep :5009; docker network ls -q | xargs docker network inspect -f '{{
 Son komutta 5009 portu boş olmalı, 172.43 ile başlayan ağ olmamalı. Doluysa sonraki komutun başına `TICKET_PORT=5010 TICKET_SUBNET=172.44.0.0/16` ekleyin.
 
 ```bash
-cd ~/ticket/gg-ticket-prod && ./production-env.sh /root/test.env ALANADI
+cd ~/ticket/gg-ticket-prod && ./production-env.sh /root/test.env talep.gursoygrup.com.tr
 ```
 
 ## 3. Veritabanı (yeni sunucu)
@@ -71,16 +71,16 @@ Bir adım başarısız olursa sistem bakım modunda kalır. Sorunu giderip aynı
 Çalışan arizatakip ayarından kopyalanır; `nginx -t` hata verirse yenileme yapılmaz.
 
 ```bash
-C=$(grep -rl 'server_name.*arizatakip.gursoygrup.com.tr' /etc/nginx/conf.d /etc/nginx/sites-enabled 2>/dev/null | head -1); echo "Kaynak: $C"; sed 's/arizatakip\.gursoygrup\.com\.tr/ALANADI/g; s/:5004/:5009/g' "$C" > /etc/nginx/conf.d/ALANADI.conf && nginx -t && systemctl reload nginx
+C=$(grep -rl 'server_name.*arizatakip.gursoygrup.com.tr' /etc/nginx/conf.d /etc/nginx/sites-enabled 2>/dev/null | head -1); echo "Kaynak: $C"; sed 's/arizatakip\.gursoygrup\.com\.tr/talep.gursoygrup.com.tr/g; s/:5004/:5009/g' "$C" > /etc/nginx/conf.d/talep.gursoygrup.com.tr.conf && nginx -t && systemctl reload nginx
 ```
 
 ## 7. Kontrol
 
-1. `https://ALANADI` açılıyor, kurumsal giriş çalışıyor.
+1. `https://talep.gursoygrup.com.tr` açılıyor, kurumsal giriş çalışıyor.
 2. SA ile giriş: parola `grep ^APP_ADMIN_PASSWORD= .env`.
 3. Roller › "Sistem Uyarıları" rolünü aç (`system.alerts.receive`), kendi hesabına ver.
 4. İlk yedek: `docker exec gg-ticket-prod-app-1 php artisan db:backup --label=ilk`
-5. Mobil ekibe yeni adres: `https://ALANADI/api/v1`
+5. Mobil ekibe yeni adres: `https://talep.gursoygrup.com.tr/api/v1`
 6. `rm /root/test.env` ve bilgisayardaki `test.env`'i silin.
 
 ## Not: ayrı Kafka grubu

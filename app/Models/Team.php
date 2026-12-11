@@ -24,6 +24,21 @@ class Team extends Model
     use HasFactory, LogsActivity, RecordsAuthors, SoftDeletes;
 
     /**
+     * team_members.source: added on the Ekipler screen.
+     */
+    public const MEMBER_MANUAL = 'manual';
+
+    /**
+     * Comes from an HR unit the team is linked to (OrgUnitService).
+     */
+    public const MEMBER_HR = 'hr';
+
+    /**
+     * Added on the screen and also in a linked unit: leaves with the unit.
+     */
+    public const MEMBER_BOTH = 'both';
+
+    /**
      * Suggested SLA targets for a new team, in minutes: [response, resolution],
      * keyed by TaskPriorityEnum value.
      *
@@ -44,6 +59,7 @@ class Team extends Model
         'work_calendar_id',
         'allow_self_assign',
         'hold_alert_minutes',
+        'include_sub_units',
         'is_active',
     ];
 
@@ -53,6 +69,7 @@ class Team extends Model
             'allow_self_assign' => 'boolean',
             'hold_alert_minutes' => 'integer',
             'is_active' => 'boolean',
+            'include_sub_units' => 'boolean',
         ];
     }
 
@@ -94,6 +111,14 @@ class Team extends Model
     public function members(): BelongsToMany
     {
         return $this->belongsToMany(Employee::class, 'team_members')->withTimestamps();
+    }
+
+    /**
+     * HR units whose people are members of the team.
+     */
+    public function units(): BelongsToMany
+    {
+        return $this->belongsToMany(OrgUnit::class, 'team_org_units');
     }
 
     public function slaPolicies(): HasMany

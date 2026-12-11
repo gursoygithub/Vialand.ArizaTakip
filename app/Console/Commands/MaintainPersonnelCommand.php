@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Enums\ActiveStatusEnum;
 use App\Models\Employee;
 use App\Services\LeaverService;
+use App\Services\OrgUnitService;
 use App\Support\SystemAlerts;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +15,8 @@ use Illuminate\Support\Str;
 /**
  * Every five minutes while personnel comes from Kafka: HR sends no message
  * on the day after someone's exit date, so their record is closed here;
- * then leavers are handled (account off, open work back to the pool), old
+ * then leavers are handled (account off, open work back to the pool),
+ * teams linked to HR units get their current members, old
  * inbox rows are pruned and the system alert recipients are told about
  * messages that could not be processed.
  */
@@ -24,7 +26,7 @@ class MaintainPersonnelCommand extends Command
 
     protected $description = 'Çıkış tarihi geçen personeli pasife alır, ayrılanları işler, eski Kafka kayıtlarını temizler';
 
-    public function handle(LeaverService $leavers): int
+    public function handle(LeaverService $leavers, OrgUnitService $units): int
     {
         $expired = Employee::query()
             ->where('status', ActiveStatusEnum::ACTIVE)
@@ -33,6 +35,7 @@ class MaintainPersonnelCommand extends Command
             ->update(['status' => ActiveStatusEnum::INACTIVE, 'updated_at' => now()]);
 
         $result = $leavers->handle();
+        rescue(fn () => $units->syncAllTeams());
 
         $pruned = DB::table('hr_inbox_messages')
             ->where('processed_at', '<', now()->subDays(max(1, (int) config('hr.kafka.inbox_days'))))

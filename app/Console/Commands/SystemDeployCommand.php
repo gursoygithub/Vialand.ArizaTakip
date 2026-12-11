@@ -132,6 +132,7 @@ class SystemDeployCommand extends Command
             'Resmi tatiller' => fn () => $this->checkHolidays(),
             'Sistem uyarı alıcıları' => fn () => $this->checkAlertRecipients(),
             'Personel verisi (İK)' => fn () => $this->syncPersonnel(),
+            'Organizasyon (İK)' => fn () => $this->syncOrgUnits(),
             'Sistem ayarları' => fn () => $this->checkSettings(),
             'Mobil bildirim (push)' => fn () => $this->checkMobilePush(),
             'Kuyruk' => fn () => $this->checkQueue(),
@@ -795,6 +796,26 @@ class SystemDeployCommand extends Command
         $project = json_decode((string) file_get_contents($file), true)['project_id'] ?? null;
 
         return blank($project) ? [self::WARN, 'Firebase anahtar dosyası okunamadı'] : "{$project} · {$who}";
+    }
+
+    /**
+     * HR's organization units. Teams work without them, so a problem only
+     * warns.
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function syncOrgUnits(): array|string
+    {
+        if (config('hr.source') !== 'kafka' || blank(config('hr.kafka.events_topic'))) {
+            return [self::SKIP, 'HR_KAFKA_EVENTS_TOPIC tanımlı değil; ekip üyeleri elle girilir'];
+        }
+
+        $result = Process::path(base_path())->timeout(300)->run([PHP_BINARY, 'artisan', 'hr:sync-units', '--no-ansi']);
+        $text = trim((string) preg_replace('/\s+/', ' ', $result->output()));
+
+        return $result->successful()
+            ? Str::limit(trim(Str::after($text, 'Organizasyon okundu ·')), 150)
+            : [self::WARN, Str::limit($text ?: 'Organizasyon okunamadı', 200)];
     }
 
     private function feedPaused(): bool
