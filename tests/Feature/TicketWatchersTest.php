@@ -226,6 +226,29 @@ class TicketWatchersTest extends TestCase
 
     // ── Notifications ───────────────────────────────────────────────────
 
+    public function test_notes_reach_the_supervisor_while_nobody_has_the_request(): void
+    {
+        $ticket = $this->open();
+        Notification::fake();
+
+        app(TicketCommentService::class)->addComment($ticket, $this->requester, 'Ek bilgi.');
+
+        Notification::assertSentTo($this->supervisor, TicketCommentNotification::class);
+        Notification::assertNotSentTo($this->requester, TicketCommentNotification::class);
+    }
+
+    public function test_notes_reach_the_local_administrator(): void
+    {
+        $admin = User::factory()->create(['username' => config('app.admin.username')]);
+        $ticket = $this->open();
+        $ticket->forceFill(['created_by' => $admin->id])->saveQuietly();
+        Notification::fake();
+
+        app(TicketCommentService::class)->addComment($ticket->fresh(), $this->supervisor, 'Bakıyoruz.');
+
+        Notification::assertSentTo($admin, TicketCommentNotification::class);
+    }
+
     public function test_cc_person_is_mailed_on_opening_and_outcome_and_belled_in_between(): void
     {
         Notification::fake();

@@ -49,7 +49,8 @@ class TicketCommentService
     }
 
     /**
-     * Requester, current assignee, CC people and everyone who has acted on
+     * Requester, current assignee (or the supervisor while nobody has it),
+     * CC people and everyone who has acted on
      * the request, minus the author and anyone who muted it.
      *
      * @return Collection<int, User>
@@ -61,7 +62,11 @@ class TicketCommentService
             ->whereNotNull('changed_by')
             ->distinct()
             ->pluck('changed_by')
-            ->merge([$ticket->created_by, $ticket->employee?->panelUser()?->id])
+            ->merge([
+                $ticket->created_by,
+                // Nobody on it yet: the team's supervisor answers for it.
+                ($ticket->employee ?? $ticket->team?->supervisor)?->panelUser()?->id,
+            ])
             ->merge($ticket->watchers()->get()->map(fn (Employee $watcher): ?int => $watcher->panelUser()?->id))
             ->filter()
             ->map(fn ($id): int => (int) $id)
@@ -72,8 +77,8 @@ class TicketCommentService
             return collect();
         }
 
-        return User::query()
-            ->whereIn('id', $ids)
+        // Not User::query(): it leaves the local administrator out.
+        return User::whereIn('id', $ids)
             ->whereNotIn('id', TicketMute::query()->where('ticket_id', $ticket->id)->select('user_id'))
             ->get();
     }
