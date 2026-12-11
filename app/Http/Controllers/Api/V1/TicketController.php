@@ -55,12 +55,12 @@ class TicketController extends Controller
         $tab = (string) $request->input('tab', TicketListTabs::defaultKey($user));
 
         $tickets = TicketListTabs::query($user, $tab)
-            ->with(['ticketType', 'team', 'employee', 'createdBy.employee'])
+            ->with(['ticketType', 'team', 'employee', 'createdBy.employee', 'currentCycle.workCalendar'])
             ->when($request->filled('status'), fn (Builder $q) => $q->whereIn('status', (array) $request->input('status')))
             ->when($request->filled('priority'), fn (Builder $q) => $q->where('priority', $request->integer('priority')))
             ->when($request->filled('ticket_type_id'), fn (Builder $q) => $q->where('ticket_type_id', $request->integer('ticket_type_id')))
             ->when($request->filled('team_id'), fn (Builder $q) => $q->where('team_id', $request->integer('team_id')))
-            ->when($request->filled('sla_breached'), fn (Builder $q) => $q->where('sla_breached', $request->boolean('sla_breached')))
+            ->when($request->filled('sla_breached'), fn (Builder $q) => $q->slaBreached($request->boolean('sla_breached')))
             ->when($request->filled('created_from'), fn (Builder $q) => $q->whereDate('created_at', '>=', $request->date('created_from')))
             ->when($request->filled('created_to'), fn (Builder $q) => $q->whereDate('created_at', '<=', $request->date('created_to')))
             ->when($request->filled('search'), fn (Builder $q) => $q->where(fn (Builder $w) => $w
@@ -173,7 +173,7 @@ class TicketController extends Controller
     {
         return $ticket->load([
             'ticketType', 'team', 'employee', 'createdBy.employee', 'area', 'subArea', 'topic',
-            'currentCycle', 'watchers', 'assignments.employee', 'statusHistories.changedBy.employee', 'media',
+            'currentCycle.workCalendar', 'watchers', 'assignments.employee', 'statusHistories.changedBy.employee', 'media',
         ]);
     }
 }

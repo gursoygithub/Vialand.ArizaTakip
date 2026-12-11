@@ -20,6 +20,7 @@ use App\Services\TicketWorkflowService;
 use App\Support\AreaOptions;
 use App\Support\CompanyEmail;
 use App\Support\RichText;
+use App\Support\SlaSummary;
 use BezhanSalleh\FilamentShield\Contracts\HasShieldPermissions;
 use Closure;
 use Filament\Forms;
@@ -455,7 +456,7 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
 
                 Tables\Columns\TextColumn::make('employee.name')
                     ->label(__('ui.assigned_employee'))
-                    ->placeholder(__('ui.request_in_pool'))
+                    ->placeholder(fn (Ticket $record): string => $record->isLive() ? __('ui.request_in_pool') : '—')
                     ->toggleable(),
 
                 Tables\Columns\TextColumn::make('createdBy.name')
@@ -535,7 +536,12 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                     ->multiple()
                     ->options(fn (): array => AreaOptions::grouped()),
                 Tables\Filters\TernaryFilter::make('sla_breached')
-                    ->label(__('ui.filter_sla_breached')),
+                    ->label(__('ui.filter_sla_breached'))
+                    ->queries(
+                        true: fn (Builder $query): Builder => $query->slaBreached(),
+                        false: fn (Builder $query): Builder => $query->slaBreached(false),
+                        blank: fn (Builder $query): Builder => $query,
+                    ),
                 Tables\Filters\Filter::make('created_between')
                     ->form([
                         Forms\Components\DatePicker::make('from')->label(__('ui.filter_created_from')),
@@ -570,12 +576,17 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
             return '—';
         }
 
+        // Resolved or closed: the result, not a paused clock.
+        if (in_array($ticket->status, [TaskStatusEnum::RESOLVED, TaskStatusEnum::CLOSED], true)) {
+            return (string) SlaSummary::for($ticket)->label();
+        }
+
         if ($cycle->outcome !== null) {
             return $cycle->outcome->getLabel();
         }
 
         if ($cycle->isPaused()) {
-            return '⏸ '.__('ui.sla_paused');
+            return __('ui.sla_paused');
         }
 
         return self::remainingLabel(app(TicketWorkflowService::class)->remainingWorkingMinutes($cycle));
@@ -612,6 +623,10 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
 
         if (! $cycle) {
             return 'gray';
+        }
+
+        if (in_array($ticket->status, [TaskStatusEnum::RESOLVED, TaskStatusEnum::CLOSED], true)) {
+            return SlaSummary::for($ticket)->tone();
         }
 
         if ($cycle->outcome !== null) {

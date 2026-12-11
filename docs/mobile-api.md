@@ -116,7 +116,12 @@ Talep açma formu ve adım formları için seçenekler:
       "assignee": { "id": 120, "name": "Ayşe Kaya" },
       "requester": "Ali Veli",
       "summary": "Yazıcı kağıt sıkıştırıyor…",
-      "sla": { "due_at": "2026-12-08T10:00:00+03:00", "breached": false },
+      "assignee_label": "Ayşe Kaya",
+      "sla": {
+        "state": "running", "label": "3 sa 20 dk kaldı", "tone": "success",
+        "due_at": "2026-12-08T10:00:00+03:00", "breached": false,
+        "remaining_minutes": 200, "percent": 58
+      },
       "created_at": "2026-12-07T09:12:00+03:00",
       "updated_at": "2026-12-07T09:40:00+03:00"
     }
@@ -128,6 +133,17 @@ Talep açma formu ve adım formları için seçenekler:
 
 Sonsuz kaydırma için `links.next` null olana kadar sonraki sayfayı isteyin.
 
+**SLA nasıl gösterilir:** Süreyi uygulamada `due_at` üzerinden hesaplamayın; süre ekibin mesai saatlerinde işler, gece ve hafta sonu sayılmaz. `sla.label` metnini `sla.tone` rengiyle (`success`, `warning`, `danger`, `gray`) gösterin, çubuk için `sla.percent` kullanın.
+
+| `sla.state` | Anlamı | Ekranda |
+|---|---|---|
+| `running` | Süre işliyor | `label` + çubuk |
+| `paused` | Beklemede, süre durdu | `label` + çubuk (geri sayım yok) |
+| `on_time` / `breached` / `exempted` | Çözüldü ya da kapandı, sonuç belli | yalnızca `label` |
+| `none` | İptal ya da ret | **SLA alanını hiç göstermeyin** |
+
+Süre işlemiyorsa (`running` ve `paused` dışında) `due_at`, `remaining_minutes`, `percent` ve detaydaki `sla_cycle` **null** gelir. Sorumlu için `assignee_label` gösterin; null ise satırı gizleyin.
+
 ### `GET /tickets/{id}`
 
 Liste alanlarına ek olarak:
@@ -138,11 +154,13 @@ Liste alanlarına ek olarak:
 | `custom_fields` | `[{ key, label, value }]` |
 | `area`, `sub_area`, `topic` | `{ id, name }` ya da null |
 | `hold` | Beklemedeyse `{ reason, since }` |
-| `sla_cycle` | Süreler: `response_due_at`, `resolution_due_at`, `paused`, ihlal bilgileri |
+| `sla_response` | İlk müdahale: `{ state, label, tone }` ya da null (gösterilmez). `state`: `waiting`, `overdue`, `met`, `late` |
+| `sla_cycle` | Süre işlerken tarihler: `response_due_at`, `resolution_due_at`, `paused`, ihlal bilgileri. İşlemiyorsa null |
+| `satisfaction_score` | Memnuniyet puanı (1–5) ya da null |
 | `watchers` | Bilgi verilen kişiler (CC) |
-| `history` | Durum geçmişi ve yorumlar: `{ from_status, to_status, by, note, at }` (eskiden yeniye) |
+| `history` | Durum geçmişi ve yorumlar: `{ from_status, to_status, by, note, is_comment, at }` (eskiden yeniye). `is_comment` true ise yorum balonu; değilse durum değişikliğidir ve `note` o adımın gerekçesidir (ör. iptal nedeni) |
 | `attachments` | `{ id, name, mime_type, size, url }`. `url` 15 dakika geçerlidir, ekran açılınca yeniden alın |
-| `actions` | **Kişinin şu an yapabileceği adımlar.** Sadece bunlar için buton gösterin |
+| `actions` | **Kişinin şu an yapabileceği adımlar.** Sadece bunlar için buton gösterin. Not kutusunu da yalnızca `comment` varsa gösterin: iptal ve ret sonrası not eklenemez |
 
 Kişinin göremediği bir talep `404` döner.
 

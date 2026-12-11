@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\Ticket;
 use App\Support\RichText;
+use App\Support\SlaSummary;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Str;
@@ -30,10 +31,8 @@ class TicketListResource extends JsonResource
             'assignee' => $this->employee ? ['id' => $this->employee->id, 'name' => $this->employee->name] : null,
             'requester' => $this->createdBy?->employee?->name ?? $this->createdBy?->name,
             'summary' => Str::limit(RichText::plain($this->description), 140),
-            'sla' => [
-                'due_at' => $this->sla_deadline?->toIso8601String(),
-                'breached' => (bool) $this->sla_breached,
-            ],
+            'assignee_label' => $this->employee?->name ?? ($this->isLive() ? __('ui.request_in_pool') : null),
+            'sla' => SlaSummary::for($this->resource)->toArray(),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];

@@ -8,6 +8,7 @@ use App\Models\TicketAssignment;
 use App\Models\TicketStatusHistory;
 use App\Services\TicketActionRules;
 use App\Support\RichText;
+use App\Support\SlaSummary;
 use Illuminate\Http\Request;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
@@ -24,6 +25,7 @@ class TicketDetailResource extends TicketListResource
      */
     public function toArray(Request $request): array
     {
+        $sla = SlaSummary::for($this->resource);
         $cycle = $this->currentCycle;
         $fields = collect($this->ticketType?->form_fields ?? [])->keyBy('key');
 
@@ -40,11 +42,14 @@ class TicketDetailResource extends TicketListResource
             'hold' => $this->on_hold_since ? ['reason' => ApiEnum::of($this->hold_reason), 'since' => $this->on_hold_since->toIso8601String()] : null,
             'reopen_until' => $this->reopen_until?->toIso8601String(),
             'closed_at' => $this->closed_at?->toIso8601String(),
-            'sla_cycle' => $cycle ? [
+            'sla_response' => $sla->response(),
+            'satisfaction_score' => $cycle?->satisfaction_score,
+            // Only while time is counted: apps draw countdowns from it.
+            'sla_cycle' => $cycle && $sla->isCounting() ? [
                 'started_at' => $cycle->started_at?->toIso8601String(),
                 'response_due_at' => $cycle->response_due_at?->toIso8601String(),
                 'responded_at' => $cycle->responded_at?->toIso8601String(),
-                'resolution_due_at' => $cycle->resolution_due_at?->toIso8601String(),
+                'resolution_due_at' => $sla->dueAt()?->toIso8601String(),
                 'paused' => $cycle->paused_since !== null,
                 'response_breached' => (bool) $cycle->response_breached,
                 'resolution_breached' => (bool) $cycle->resolution_breached,
@@ -63,6 +68,7 @@ class TicketDetailResource extends TicketListResource
                 'to_status' => ApiEnum::of($history->to_status),
                 'by' => $history->changedBy?->employee?->name ?? $history->changedBy?->name,
                 'note' => $history->note,
+                'is_comment' => $history->from_status !== null && $history->from_status === $history->to_status,
                 'at' => $history->created_at?->toIso8601String(),
             ])->values(),
             'attachments' => $this->getMedia('task_attachments')->map(fn (Media $media): array => [

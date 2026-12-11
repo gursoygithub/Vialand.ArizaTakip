@@ -447,8 +447,8 @@ class ViewTeamTicket extends ViewRecord
                         $this->personEntry('assignee', __('ui.assigned_employee'), 'heroicon-o-wrench-screwdriver',
                             $ticket->employee?->name,
                             $this->companyOf($ticket->employee))
-                            ->placeholder(__('ui.request_in_pool'))
-                            ->color($ticket->employee ? 'primary' : 'warning'),
+                            ->placeholder($ticket->isLive() ? __('ui.request_in_pool') : '—')
+                            ->color($ticket->employee ? 'primary' : ($ticket->isLive() ? 'warning' : 'gray')),
                         Infolists\Components\TextEntry::make('watcher_names')
                             ->label(__('ui.watchers'))
                             ->icon('heroicon-o-eye')
@@ -511,7 +511,7 @@ class ViewTeamTicket extends ViewRecord
                 ->label(__('ui.sla_response'))
                 ->state($cycle->responded_at
                     ? __('ui.sla_responded_at', ['time' => $cycle->responded_at->translatedFormat('d M H:i')])
-                    : __('ui.sla_due_at', ['time' => $cycle->response_due_at->translatedFormat('d M H:i')]))
+                    : ($running ? __('ui.sla_due_at', ['time' => $cycle->response_due_at->translatedFormat('d M H:i')]) : '—'))
                 ->badge()
                 ->color($cycle->response_breached ? 'danger' : ($cycle->responded_at ? 'success' : 'gray')),
 
@@ -529,7 +529,7 @@ class ViewTeamTicket extends ViewRecord
                 ->weight('bold')
                 ->icon($running && ! $cycle->isPaused() ? 'heroicon-o-clock' : null)
                 ->color($this->slaTone($cycle, $ratio, $remaining))
-                ->helperText(__($cycle->workCalendar && ! $cycle->workCalendar->is_24_7 ? 'ui.sla_deadline_hint_working' : 'ui.sla_deadline_hint', [
+                ->helperText(! $running ? null : __($cycle->workCalendar && ! $cycle->workCalendar->is_24_7 ? 'ui.sla_deadline_hint_working' : 'ui.sla_deadline_hint', [
                     'time' => $cycle->resolution_due_at->translatedFormat('d M Y H:i'),
                 ])),
 
@@ -537,7 +537,7 @@ class ViewTeamTicket extends ViewRecord
                 ->label(__('ui.status'))
                 ->state(match (true) {
                     $cycle->outcome !== null => $cycle->outcome->getLabel(),
-                    $cycle->isPaused() => '⏸ '.__('ui.sla_paused'),
+                    $cycle->isPaused() => __('ui.sla_paused'),
                     $cycle->resolution_breached => __('ui.sla_breached'),
                     default => __('ui.sla_running_plain'),
                 })

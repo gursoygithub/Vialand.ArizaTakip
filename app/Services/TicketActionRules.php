@@ -87,8 +87,9 @@ class TicketActionRules
             self::CONFIRM, self::REJECT_RESOLUTION => $this->workflow->isRequester($ticket, $user) && $this->is($ticket, TaskStatusEnum::RESOLVED),
             self::REOPEN => $this->workflow->isRequester($ticket, $user) && $this->is($ticket, TaskStatusEnum::CLOSED)
                 && $ticket->reopen_until?->isFuture(),
-            self::COMMENT => $this->workflow->isRequester($ticket, $user) || $this->workflow->isAssignee($ticket, $user)
-                || $this->workflow->isSupervisor($ticket, $user) || $ticket->isWatchedBy($user),
+            self::COMMENT => $this->acceptsNotes($ticket)
+                && ($this->workflow->isRequester($ticket, $user) || $this->workflow->isAssignee($ticket, $user)
+                    || $this->workflow->isSupervisor($ticket, $user) || $ticket->isWatchedBy($user)),
             self::REJECT => $this->workflow->isSupervisor($ticket, $user) && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED),
             self::REQUEST_EXEMPTION => ($cycle = $this->cycle($ticket)) !== null && $this->exemptions->canRequest($cycle, $user),
             self::CANCEL => $this->canCancel($ticket, $user),
@@ -129,6 +130,19 @@ class TicketActionRules
     public function transferTeams(Ticket $ticket): \Illuminate\Database\Eloquent\Collection
     {
         return Team::query()->active()->whereKeyNot($ticket->team_id)->with('ticketType')->orderBy('name')->get();
+    }
+
+    /**
+     * Notes end with the request: not on cancelled or rejected ones, and on
+     * closed ones only while they can still be reopened.
+     */
+    private function acceptsNotes(Ticket $ticket): bool
+    {
+        return match ($ticket->status) {
+            TaskStatusEnum::CANCELLED, TaskStatusEnum::REJECTED => false,
+            TaskStatusEnum::CLOSED => (bool) $ticket->reopen_until?->isFuture(),
+            default => true,
+        };
     }
 
     private function canCancel(Ticket $ticket, User $user): bool

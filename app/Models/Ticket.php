@@ -97,6 +97,33 @@ class Ticket extends Model implements HasMedia
         return $this->belongsTo(TicketTopic::class, 'topic_id')->withTrashed();
     }
 
+    /**
+     * Still being worked on: the only statuses in which SLA time runs.
+     */
+    public function isLive(): bool
+    {
+        return in_array($this->status, [
+            TaskStatusEnum::OPEN,
+            TaskStatusEnum::ASSIGNED,
+            TaskStatusEnum::IN_PROGRESS,
+            TaskStatusEnum::ON_HOLD,
+        ], true);
+    }
+
+    /**
+     * Past the deadline in a way that counts: not on cancelled, rejected or
+     * exempted requests.
+     */
+    public function scopeSlaBreached(\Illuminate\Database\Eloquent\Builder $query, bool $breached = true): \Illuminate\Database\Eloquent\Builder
+    {
+        $late = fn (\Illuminate\Database\Eloquent\Builder $q) => $q
+            ->where('sla_breached', true)
+            ->whereNotIn('status', [TaskStatusEnum::CANCELLED, TaskStatusEnum::REJECTED])
+            ->whereDoesntHave('currentCycle', fn ($cycle) => $cycle->where('exempted', true));
+
+        return $breached ? $query->where($late) : $query->whereNot($late);
+    }
+
     public function slaCycles(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(TicketSlaCycle::class)->orderBy('cycle_no');

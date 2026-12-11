@@ -143,7 +143,7 @@ class TeamTicketsRelationManager extends RelationManager
                     ->label(__('ui.employee_request_holder'))
                     ->state(fn (Ticket $record): string => in_array((int) $record->employee_id, $employeeIds, true)
                         ? __('ui.employee_request_on_them')
-                        : ($record->employee?->name ?? __('ui.request_in_pool')))
+                        : ($record->employee?->name ?? ($record->isLive() ? __('ui.request_in_pool') : '—')))
                     ->color(fn (Ticket $record): string => in_array((int) $record->employee_id, $employeeIds, true) ? 'primary' : 'gray')
                     ->badge(),
 

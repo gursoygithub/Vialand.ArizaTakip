@@ -386,7 +386,8 @@ components:
         assignee: { type: object, nullable: true, properties: { id: { type: integer }, name: { type: string } } }
         requester: { type: string, nullable: true }
         summary: { type: string }
-        sla: { type: object, properties: { due_at: { type: string, format: date-time, nullable: true }, breached: { type: boolean } } }
+        assignee_label: { type: string, nullable: true }
+        sla: { type: object, properties: { state: { type: string, enum: [none, running, paused, on_time, breached, exempted] }, label: { type: string, nullable: true }, tone: { type: string, enum: [success, warning, danger, gray] }, due_at: { type: string, format: date-time, nullable: true }, breached: { type: boolean }, remaining_minutes: { type: integer, nullable: true }, percent: { type: integer, nullable: true } } }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     TicketDetail:
@@ -404,7 +405,9 @@ components:
             hold: { type: object, nullable: true, properties: { reason: { $ref: "#/components/schemas/Enum" }, since: { type: string, format: date-time } } }
             reopen_until: { type: string, format: date-time, nullable: true }
             closed_at: { type: string, format: date-time, nullable: true }
-            sla_cycle: { type: object, nullable: true }
+            sla_response: { type: object, nullable: true, properties: { state: { type: string, enum: [waiting, overdue, met, late] }, label: { type: string }, tone: { type: string } } }
+            satisfaction_score: { type: integer, nullable: true }
+            sla_cycle: { type: object, nullable: true, description: Yalnızca süre işlerken dolu }
             watchers: { type: array, items: { type: object, properties: { id: { type: integer }, name: { type: string } } } }
             assignments: { type: array, items: { type: object } }
             history:
@@ -416,6 +419,7 @@ components:
                   to_status: { $ref: "#/components/schemas/Enum" }
                   by: { type: string, nullable: true }
                   note: { type: string, nullable: true }
+                  is_comment: { type: boolean }
                   at: { type: string, format: date-time }
             attachments:
               type: array
