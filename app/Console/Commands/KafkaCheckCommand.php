@@ -7,20 +7,24 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Str;
 use RdKafka\Consumer;
 use RdKafka\ConsumerTopic;
+use RdKafka\KafkaConsumer;
+use RdKafka\TopicPartition;
 use RuntimeException;
 use Throwable;
 
 /**
  * Read-only check of the GYS.HR personnel feed, whatever HR_SOURCE says:
  * connection and login, the topic, then a sample of messages read from the
- * start of each partition. Nothing is written and no offset is committed
- * (no consumer group is joined), so it is safe to run any time. Only
+ * start of each partition and the permission on the consumer group.
+ * Nothing is written, no offset is committed and no group is joined, so it
+ * is safe to run any time. Only
  * counts are printed, never personal data.
  */
 class KafkaCheckCommand extends Command
 {
     protected $signature = 'hr:kafka-check
         {--messages=50 : En fazla kaç mesaj okunacak}
+        {--group= : İzni denenecek consumer group (boşsa HR_KAFKA_GROUP_ID)}
         {--fields : Personel mesajındaki alan adlarını listeler (değerleri asla göstermez)}';
 
     protected $description = 'Kafka personel yayınını yalnızca okuyarak dener (bağlantı, giriş, topic, örnek mesajlar)';
@@ -98,7 +102,19 @@ class KafkaCheckCommand extends Command
             $this->fieldReport($stats['fields']);
         }
 
-        $this->components->info('Okuma yetkisi çalışıyor. Consumer group yetkisi ancak HR_SOURCE=kafka ile tüketici başlayınca doğrulanır.');
+        $group = (string) ($this->option('group') ?: config('hr.kafka.group_id'));
+
+        try {
+            $position = $this->groupPosition($group, $topicName, $partitions);
+        } catch (Throwable $exception) {
+            $this->components->twoColumnDetail("Consumer group · {$group}", '<fg=red>izin yok</>');
+            $this->components->error(self::explain(HrKafka::reason($exception->getMessage())));
+
+            return self::FAILURE;
+        }
+
+        $this->components->twoColumnDetail("Consumer group · {$group}", '<fg=green>izin var</> · '.$position);
+        $this->components->info('Okuma ve consumer group yetkisi çalışıyor.');
 
         return self::SUCCESS;
     }
@@ -137,6 +153,27 @@ class KafkaCheckCommand extends Command
     }
 
     /**
+     * Asks the broker where the group left off. Needs the group permission
+     * but joins nothing and changes nothing.
+     *
+     * @param  array<int, int>  $partitions
+     */
+    private function groupPosition(string $group, string $topic, array $partitions): string
+    {
+        HrKafka::resetErrors();
+        $client = new KafkaConsumer(HrKafka::conf(['group.id' => $group]));
+
+        $committed = $client->getCommittedOffsets(
+            array_map(fn (int $partition): TopicPartition => new TopicPartition($topic, $partition), $partitions),
+            10000,
+        );
+
+        $started = array_filter($committed, fn (TopicPartition $partition): bool => $partition->getOffset() >= 0);
+
+        return $started === [] ? 'henüz hiç okumamış' : 'daha önce okumuş';
+    }
+
+    /**
      * librdkafka's message with what to do about it.
      */
     public static function explain(string $error): string
@@ -146,6 +183,7 @@ class KafkaCheckCommand extends Command
             Str::contains($error, ['authentication', 'SASL'], true) => 'Kullanıcı adı veya parola reddedildi (HR_KAFKA_USERNAME / HR_KAFKA_PASSWORD).',
             Str::contains($error, ['hostname', 'Hostname'], true) => 'Sertifikadaki ad, bağlanılan adresle uyuşmuyor: HR_KAFKA_VERIFY_HOSTNAME=false ile ad kontrolü kapatılabilir.',
             Str::contains($error, ['SSL', 'certificate'], true) => 'Sertifika doğrulanamadı: GYS\'den CA dosyasını alıp HR_KAFKA_CA_LOCATION ile verin.',
+            Str::contains($error, 'group authorization', true) => 'Bu hesabın consumer group\'u kullanma yetkisi yok (grup için Read ACL).',
             Str::contains($error, ['authorization', 'not authorized'], true) => 'Bu hesabın topic\'i okuma yetkisi yok (Read ACL).',
             default => null,
         };

@@ -13,6 +13,10 @@ use Junges\Kafka\Contracts\ConsumerBuilder;
 use Junges\Kafka\Contracts\ConsumerMessage;
 use Junges\Kafka\Contracts\MessageConsumer;
 use Junges\Kafka\Facades\Kafka;
+use RdKafka\Consumer;
+use RdKafka\TopicPartition;
+use RuntimeException;
+use Throwable;
 
 /**
  * Reads GYS.HR's personnel feed. Runs for good under Supervisor; with
@@ -26,7 +30,8 @@ use Junges\Kafka\Facades\Kafka;
 class ConsumePersonnelCommand extends Command
 {
     protected $signature = 'hr:consume-personnel
-        {--until-idle : Bekleyen mesajlar bitince durur (ilk yükleme ve kurulum için)}';
+        {--until-idle : Bekleyen mesajlar bitince durur (ilk yükleme ve kurulum için)}
+        {--from-start : Grup daha önce nerede kalmış olursa olsun yayını en baştan okur (--until-idle ile)}';
 
     protected $description = 'GYS.HR personel yayınını (Kafka) okur ve personel listesini günceller';
 
@@ -38,6 +43,18 @@ class ConsumePersonnelCommand extends Command
             return self::SUCCESS;
         }
 
+        if (config('hr.kafka.paused')) {
+            $this->components->info('HR_KAFKA_PAUSED=true; personel yayını okunmuyor, liste olduğu gibi kalır.');
+
+            return self::SUCCESS;
+        }
+
+        if ($this->option('from-start') && ! $this->option('until-idle')) {
+            $this->components->error('--from-start yalnızca --until-idle ile kullanılır.');
+
+            return self::FAILURE;
+        }
+
         if (($missing = self::missingSettings()) !== []) {
             $this->components->error('Eksik ayar: '.implode(', ', $missing));
 
@@ -46,7 +63,15 @@ class ConsumePersonnelCommand extends Command
 
         $outcomes = [];
 
-        $consumer = $this->builder()
+        try {
+            $consumer = $this->builder($this->option('from-start') ? $this->partitionsFromStart() : []);
+        } catch (Throwable $exception) {
+            $this->components->error('Yayın okunamadı: '.KafkaCheckCommand::explain(HrKafka::reason($exception->getMessage())));
+
+            return self::FAILURE;
+        }
+
+        $consumer = $consumer
             ->withHandler(function (ConsumerMessage $message, MessageConsumer $consumer) use ($handler, &$outcomes): void {
                 $outcome = $this->process($handler, $message);
                 $consumer->commit($message);
@@ -59,7 +84,7 @@ class ConsumePersonnelCommand extends Command
 
         try {
             $consumer->build()->consume();
-        } catch (\Throwable $exception) {
+        } catch (Throwable $exception) {
             Log::error('İK personel tüketicisi durdu; Supervisor yeniden başlatacak.', ['error' => $exception->getMessage()]);
             $this->components->error('Tüketici durdu: '.$exception->getMessage());
 
@@ -101,7 +126,39 @@ class ConsumePersonnelCommand extends Command
         return array_keys(array_filter($required, fn (mixed $value): bool => blank($value)));
     }
 
-    private function builder(): ConsumerBuilder
+    /**
+     * Every partition of the topic from its first message. Assigned by hand,
+     * so what the group committed before does not matter; offsets are still
+     * committed, and the broker refuses that while another consumer of the
+     * group is running.
+     *
+     * @return array<int, TopicPartition>
+     */
+    private function partitionsFromStart(): array
+    {
+        $topic = (string) config('hr.kafka.topic');
+
+        HrKafka::resetErrors();
+        $client = new Consumer(HrKafka::conf());
+        $partitions = [];
+
+        foreach ($client->getMetadata(false, $client->newTopic($topic), 10000)->getTopics() as $meta) {
+            if ($meta->getErr() !== RD_KAFKA_RESP_ERR_NO_ERROR) {
+                throw new RuntimeException(rd_kafka_err2str($meta->getErr()));
+            }
+
+            foreach ($meta->getPartitions() as $partition) {
+                $partitions[] = new TopicPartition($topic, $partition->getId(), RD_KAFKA_OFFSET_BEGINNING);
+            }
+        }
+
+        return $partitions !== [] ? $partitions : throw new RuntimeException('Topic bulunamadı: '.$topic);
+    }
+
+    /**
+     * @param  array<int, TopicPartition>  $assignment  read exactly these instead of joining the group
+     */
+    private function builder(array $assignment = []): ConsumerBuilder
     {
         $kafka = config('hr.kafka');
         $protocol = strtoupper((string) $kafka['security_protocol']);
@@ -116,6 +173,10 @@ class ConsumePersonnelCommand extends Command
         $builder = str_starts_with($protocol, 'SASL')
             ? $builder->withSasl((string) $kafka['username'], (string) $kafka['password'], (string) $kafka['sasl_mechanism'], $protocol)
             : $builder->withSecurityProtocol($protocol);
+
+        if ($assignment !== []) {
+            $builder = $builder->assignPartitions($assignment);
+        }
 
         foreach (HrKafka::sslOptions() as $name => $value) {
             $builder = $builder->withOption($name, $value);

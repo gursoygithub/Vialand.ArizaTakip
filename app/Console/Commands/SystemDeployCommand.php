@@ -732,6 +732,14 @@ class SystemDeployCommand extends Command
      */
     private function syncPersonnel(): array|string
     {
+        if ($this->feedPaused()) {
+            if ($this->fresh) {
+                throw new RuntimeException('HR_KAFKA_PAUSED=true: ilk kurulumda personel listesi alınamaz.');
+            }
+
+            return [self::WARN, 'Personel yayını durdurulmuş (HR_KAFKA_PAUSED=true); mevcut liste kullanılıyor'];
+        }
+
         try {
             $processed = config('hr.source') === 'kafka' ? $this->readKafkaBacklog() : app(EmployeeService::class)->getEmployees();
         } catch (Throwable $exception) {
@@ -757,6 +765,11 @@ class SystemDeployCommand extends Command
         return $processedText.' · '.number_format($active, 0, ',', '.').' aktif personel';
     }
 
+    private function feedPaused(): bool
+    {
+        return config('hr.source') === 'kafka' && (bool) config('hr.kafka.paused');
+    }
+
     /**
      * Reads the personnel feed until every partition is drained, in its own
      * process like the Supervisor consumer.
@@ -772,7 +785,11 @@ class SystemDeployCommand extends Command
             Process::timeout(60)->run(['supervisorctl', '-c', $conf, 'stop', 'hr-consumer']);
         }
 
-        $result = Process::path(base_path())->timeout(900)->run([PHP_BINARY, 'artisan', 'hr:consume-personnel', '--until-idle', '--no-ansi']);
+        $result = Process::path(base_path())->timeout(900)->run([
+            PHP_BINARY, 'artisan', 'hr:consume-personnel', '--until-idle', '--no-ansi',
+            // An empty database needs every message, also those this group read before.
+            ...($this->fresh ? ['--from-start'] : []),
+        ]);
 
         if ($result->failed()) {
             throw new RuntimeException('Kafka okunamadı: '.Str::limit(trim($result->errorOutput() ?: $result->output()), 300));
@@ -859,10 +876,16 @@ class SystemDeployCommand extends Command
 
         $conf = '/etc/supervisor/supervisord.conf';
 
+        // On a new server the programs first started without vendor/ or a
+        // database and Supervisor gave up on them: bring those back.
+        if (is_file($conf)) {
+            Process::timeout(60)->run(['supervisorctl', '-c', $conf, 'start', 'all']);
+        }
+
         if (is_file($conf) && str_contains((string) @file_get_contents($conf), '[program:hr-consumer]')) {
             $restart = Process::timeout(60)->run(['supervisorctl', '-c', $conf, 'restart', 'hr-consumer']);
 
-            if (config('hr.source') === 'kafka' && $restart->failed()) {
+            if (config('hr.source') === 'kafka' && ! $this->feedPaused() && $restart->failed()) {
                 throw new RuntimeException('Personel tüketicisi yeniden başlatılamadı: '.Str::limit(trim($restart->output().$restart->errorOutput()), 200));
             }
 
@@ -961,7 +984,7 @@ class SystemDeployCommand extends Command
     private function checkWorkers(): array|string
     {
         $needQueue = config('queue.default') !== 'sync';
-        $needConsumer = config('hr.source') === 'kafka';
+        $needConsumer = config('hr.source') === 'kafka' && ! $this->feedPaused();
 
         // Workers were just told to restart with the new code: give them a
         // little time to come back before calling one of them down.

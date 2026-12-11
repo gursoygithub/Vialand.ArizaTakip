@@ -30,6 +30,11 @@ return [
         // Only messages of this tenant are processed (tenant isolation).
         'tenant_id' => env('HR_KAFKA_TENANT_ID'),
 
+        // True stops reading the feed (the personnel list stays as it is).
+        // For a second site sharing the group with production: Kafka gives
+        // each message to only one of them.
+        'paused' => (bool) env('HR_KAFKA_PAUSED', false),
+
         // Handled event ids are kept this long to drop repeated messages.
         'inbox_days' => (int) env('HR_KAFKA_INBOX_DAYS', 30),
     ],
