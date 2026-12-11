@@ -46,12 +46,7 @@ class ViewEmployee extends ViewRecord
             ->push($holds['overdue'] > 0 ? __('ui.employee_holds_overdue', ['count' => $holds['overdue']]) : null)
             ->filter()
             ->implode(' · ');
-        $tone = fn (?float $value, ?float $target): string => match (true) {
-            $value === null || $target === null => 'gray',
-            $value >= $target => 'success',
-            $value >= $target * 0.75 => 'warning',
-            default => 'danger',
-        };
+        $tone = fn (array $figures): string => TeamPerformanceService::tone($figures['compliance'], $figures['target'], $figures['total']);
 
         $summary = match (true) {
             $workload['breached'] > 0 => __('ui.employee_summary_overdue', ['count' => $workload['breached']]),
@@ -77,9 +72,9 @@ class ViewEmployee extends ViewRecord
                     ->state(fn (TextEntry $component): string => $row($component)['on_time'].' / '.$row($component)['total'])
                     ->color('gray'),
                 TextEntry::make('compliance')
-                    ->label(__('ui.report_compliance'))
+                    ->label(__('ui.report_performance'))
                     ->formatStateUsing(fn ($state): string => $pct($state))
-                    ->color(fn (TextEntry $component): string => $tone($row($component)['compliance'], $row($component)['target']))
+                    ->color(fn (TextEntry $component): string => $tone($row($component)))
                     ->badge(),
                 TextEntry::make('personal_breaches')
                     ->label(__('ui.report_personal_breaches'))
@@ -195,9 +190,9 @@ class ViewEmployee extends ViewRecord
                                 ->columnSpan(1)
                                 ->schema([
                                     TextEntry::make('last30_compliance')
-                                        ->label(__('ui.report_compliance'))
+                                        ->label(__('ui.report_performance'))
                                         ->state($pct($last30['compliance']))
-                                        ->color($tone($last30['compliance'], $last30['target']))
+                                        ->color($tone($last30))
                                         ->weight('bold')
                                         ->badge(),
                                     TextEntry::make('last30_total')
@@ -222,10 +217,10 @@ class ViewEmployee extends ViewRecord
                                 ->columnSpan(1)
                                 ->schema([
                                     TextEntry::make('all_compliance')
-                                        ->label(__('ui.report_compliance'))
+                                        ->label(__('ui.report_performance'))
                                         ->hint(__('ui.report_compliance_hint', ['on' => $all['on_time'], 'total' => $all['total']]))
                                         ->state($pct($all['compliance']))
-                                        ->color($tone($all['compliance'], $all['target']))
+                                        ->color($tone($all))
                                         ->weight('bold')
                                         ->badge(),
                                     TextEntry::make('all_target')

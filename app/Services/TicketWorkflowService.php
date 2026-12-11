@@ -40,12 +40,6 @@ use Illuminate\Support\Facades\DB;
  */
 class TicketWorkflowService
 {
-    /**
-     * A person who takes a ticket over with less than this share of the
-     * resolution time left is not charged for its breach (decision 14).
-     */
-    public const HANDOVER_PROTECTION_RATIO = 0.25;
-
     private const ACTIVE_STATUSES = [
         TaskStatusEnum::OPEN,
         TaskStatusEnum::ASSIGNED,
@@ -404,6 +398,7 @@ class TicketWorkflowService
             $cycle = $this->cycle($ticket);
 
             $this->unpause($cycle, $now);
+            $this->giveGrace($cycle, $now);
             $cycle->resolved_at = null;
             $cycle->resolution_rejections++;
             $cycle->save();
@@ -541,7 +536,7 @@ class TicketWorkflowService
             // A deadline already missed stays on the old team and on whoever
             // held the ticket at the deadline; moving it must not erase it.
             $this->evaluateResolutionBreach($old, $now);
-            $this->closeAssignment($ticket, TicketAssignment::END_TRANSFERRED, $now);
+            $this->closeAssignment($ticket, $old, TicketAssignment::END_TRANSFERRED, $now);
             $old->outcome = $old->resolution_breached ? SlaCycleOutcomeEnum::Breached : SlaCycleOutcomeEnum::Transferred;
             $old->ended_at = $now;
             $old->paused_since = null;
@@ -580,9 +575,8 @@ class TicketWorkflowService
             $now = CarbonImmutable::now();
             $cycle = $this->cycle($ticket);
 
-            if ($this->evaluateResolutionBreach($cycle, $now)) {
-                $cycle->save();
-            }
+            $this->evaluateResolutionBreach($cycle, $now);
+            $cycle->save();
 
             if ($ticket->status === TaskStatusEnum::ON_HOLD) {
                 $paused = $this->unpause($cycle, $now);
@@ -591,7 +585,7 @@ class TicketWorkflowService
                 $ticket->total_on_hold_minutes = (int) $ticket->total_on_hold_minutes + $paused;
             }
 
-            $this->closeAssignment($ticket, TicketAssignment::END_LEFT, $now);
+            $this->closeAssignment($ticket, $cycle, TicketAssignment::END_LEFT, $now);
 
             $ticket->employee_id = null;
             $ticket->assigned_at = null;
@@ -648,7 +642,7 @@ class TicketWorkflowService
     {
         $used = $this->usedWorkingMinutes($cycle, $now);
 
-        return $cycle->resolution_minutes > 0 ? max(0.0, $used / $cycle->resolution_minutes) : 1.0;
+        return $cycle->targetMinutes() > 0 ? max(0.0, $used / $cycle->targetMinutes()) : 1.0;
     }
 
     /**
@@ -659,7 +653,7 @@ class TicketWorkflowService
      */
     public function remainingWorkingMinutes(TicketSlaCycle $cycle, ?CarbonImmutable $now = null): int
     {
-        return $cycle->resolution_minutes - $this->usedWorkingMinutes($cycle, $now);
+        return $cycle->targetMinutes() - $this->usedWorkingMinutes($cycle, $now);
     }
 
     /**
@@ -719,7 +713,7 @@ class TicketWorkflowService
             $cycle = $this->cycle($ticket);
             $previous = $ticket->employee?->name;
 
-            $this->closeAssignment($ticket, TicketAssignment::END_REASSIGNED, $now);
+            $this->closeAssignment($ticket, $cycle, TicketAssignment::END_REASSIGNED, $now);
             $this->openAssignment($ticket, $cycle, $employee, $actor, $selfAssigned, $now);
 
             $ticket->employee_id = $employee->id;
@@ -741,16 +735,25 @@ class TicketWorkflowService
             'assigned_by' => $actor?->id,
             'self_assigned' => $selfAssigned,
             'started_at' => $at,
-            'remaining_ratio_at_start' => round(max(0.0, 1.0 - $this->elapsedRatio($cycle, $at)), 4),
+            'paused_minutes_at_start' => $cycle->paused_minutes,
         ]);
     }
 
-    private function closeAssignment(Ticket $ticket, string $reason, CarbonImmutable $at): void
+    /**
+     * Ends the open holding period and keeps the working time it took. Call
+     * it while the cycle still knows it is paused.
+     */
+    private function closeAssignment(Ticket $ticket, TicketSlaCycle $cycle, string $reason, CarbonImmutable $at): void
     {
-        TicketAssignment::query()
-            ->where('ticket_id', $ticket->id)
-            ->whereNull('ended_at')
-            ->update(['ended_at' => $at, 'end_reason' => $reason, 'updated_at' => $at]);
+        $open = TicketAssignment::query()->where('ticket_id', $ticket->id)->whereNull('ended_at')->get();
+
+        foreach ($open as $assignment) {
+            $assignment->update([
+                'used_minutes' => $this->heldMinutes($assignment, $cycle, $at),
+                'ended_at' => $at,
+                'end_reason' => $reason,
+            ]);
+        }
     }
 
     /**
@@ -763,13 +766,12 @@ class TicketWorkflowService
             $cycle = $this->cycle($ticket);
             $cycle->fill($rating);
 
+            $this->closeAssignment($ticket, $cycle, TicketAssignment::END_CLOSED, $now);
             $cycle->paused_since = null;
             $cycle->pause_kind = null;
             $cycle->outcome = $cycle->resolution_breached ? SlaCycleOutcomeEnum::Breached : SlaCycleOutcomeEnum::OnTime;
             $cycle->ended_at = $now;
             $cycle->save();
-
-            $this->closeAssignment($ticket, TicketAssignment::END_CLOSED, $now);
 
             $ticket->closed_at = $now;
             $ticket->closed_by = $actor?->id;
@@ -800,13 +802,12 @@ class TicketWorkflowService
                 $this->endHold($ticket, $cycle, $now);
             }
 
+            $this->closeAssignment($ticket, $cycle, $assignmentEnd, $now);
             $cycle->paused_since = null;
             $cycle->pause_kind = null;
             $cycle->outcome = $outcome;
             $cycle->ended_at = $now;
             $cycle->save();
-
-            $this->closeAssignment($ticket, $assignmentEnd, $now);
 
             $ticket->closed_at = $now;
             $ticket->closed_by = $actor->id;
@@ -819,37 +820,158 @@ class TicketWorkflowService
     }
 
     /**
-     * Set the breach flag when the (unpaused) deadline has passed, and decide
-     * who carries it based on who held the ticket at the deadline.
+     * Set the breach flag when the (unpaused) deadline has passed, and say
+     * who carries it. Returns true only when this call set the flag.
      */
     private function evaluateResolutionBreach(TicketSlaCycle $cycle, CarbonImmutable $now): bool
     {
-        if ($cycle->resolution_breached || $cycle->isPaused() || $now->lessThanOrEqualTo($cycle->resolution_due_at)) {
+        if ($cycle->isPaused()) {
             return false;
         }
 
-        $deadline = $cycle->resolution_due_at;
-        $holder = $cycle->assignments()
-            ->where('started_at', '<=', $deadline)
-            ->where(fn ($query) => $query->whereNull('ended_at')->orWhere('ended_at', '>', $deadline))
-            ->latest('started_at')
-            ->first();
+        if ($cycle->resolution_breached) {
+            $this->attribute($cycle, $now);
 
-        $cycle->resolution_breached = true;
-        $cycle->breached_at = $deadline;
-
-        if ($holder === null) {
-            $cycle->breach_attribution = BreachAttributionEnum::Dispatch;
-            $cycle->breach_employee_id = null;
-        } elseif ($holder->remaining_ratio_at_start !== null && $holder->remaining_ratio_at_start < self::HANDOVER_PROTECTION_RATIO) {
-            $cycle->breach_attribution = BreachAttributionEnum::Handover;
-            $cycle->breach_employee_id = null;
-        } else {
-            $cycle->breach_attribution = BreachAttributionEnum::Person;
-            $cycle->breach_employee_id = $holder->employee_id;
+            return false;
         }
 
+        if ($now->lessThanOrEqualTo($cycle->resolution_due_at)) {
+            return false;
+        }
+
+        $cycle->resolution_breached = true;
+        $cycle->breached_at = $cycle->resolution_due_at;
+        $this->attribute($cycle, $now);
+
         return true;
+    }
+
+    /**
+     * Person: somebody held the request longer than the whole target.
+     * Otherwise the team carries it: it changed hands, or reached the
+     * person too late.
+     */
+    private function attribute(TicketSlaCycle $cycle, CarbonImmutable $now): void
+    {
+        $assignments = $cycle->assignments()->with('employee')->get();
+        $late = $this->lateAssignments($cycle, $assignments, $now);
+
+        $cycle->breach_attribution = match (true) {
+            $late->isNotEmpty() => BreachAttributionEnum::Person,
+            $assignments->unique(fn (TicketAssignment $assignment): string => $this->personKey($assignment))->count() > 1 => BreachAttributionEnum::Handover,
+            default => BreachAttributionEnum::Dispatch,
+        };
+        $cycle->breach_employee_id = $late->last()?->employee_id;
+    }
+
+    /**
+     * Keeps the owner of an already late, still open request up to date:
+     * it starts as the team's and becomes the holder's once their own time
+     * is used up.
+     */
+    public function refreshAttribution(TicketSlaCycle $cycle, ?CarbonImmutable $now = null): void
+    {
+        if ($cycle->resolution_breached && $cycle->isOpen() && ! $cycle->isPaused()) {
+            $this->attribute($cycle, $now ?? CarbonImmutable::now());
+            $cycle->save();
+        }
+    }
+
+    // ── Personal time ───────────────────────────────────────────────────
+
+    /**
+     * Working minutes this holding period took: from taking the request
+     * over, without holds and without waiting for the requester.
+     */
+    public function heldMinutes(TicketAssignment $assignment, TicketSlaCycle $cycle, ?CarbonImmutable $now = null): int
+    {
+        if ($assignment->used_minutes !== null) {
+            return $assignment->used_minutes;
+        }
+
+        $until = $assignment->ended_at ?? $cycle->paused_since ?? ($now ?? CarbonImmutable::now());
+
+        return max(0, $this->calculator->workingMinutesBetween($assignment->started_at, $until, $cycle->workCalendar)
+            - max(0, $cycle->paused_minutes - $assignment->paused_minutes_at_start));
+    }
+
+    /**
+     * Everybody who held the request in this cycle longer, in total, than
+     * its resolution target. Giving it away and taking it back adds up.
+     *
+     * @return Collection<int, Employee>
+     */
+    public function latePeople(TicketSlaCycle $cycle, ?CarbonImmutable $now = null): Collection
+    {
+        return $this->lateAssignments($cycle, $cycle->assignments, $now ?? CarbonImmutable::now())
+            ->map(fn (TicketAssignment $assignment): ?Employee => $assignment->employee)
+            ->filter()
+            ->values();
+    }
+
+    /**
+     * Working minutes the current holder still has of their own (negative
+     * once they are late). Null when nobody holds the request.
+     */
+    public function personalMinutesLeft(TicketSlaCycle $cycle, ?CarbonImmutable $now = null): ?int
+    {
+        $assignments = $cycle->assignments;
+        $current = $assignments->whereNull('ended_at')->last();
+
+        if ($current === null) {
+            return null;
+        }
+
+        return $cycle->targetMinutes() - $assignments
+            ->filter(fn (TicketAssignment $assignment): bool => $this->personKey($assignment) === $this->personKey($current))
+            ->sum(fn (TicketAssignment $assignment): int => $this->heldMinutes($assignment, $cycle, $now));
+    }
+
+    /**
+     * The last holding period of each late person.
+     *
+     * @param  Collection<int, TicketAssignment>  $assignments
+     * @return Collection<int, TicketAssignment>
+     */
+    private function lateAssignments(TicketSlaCycle $cycle, Collection $assignments, CarbonImmutable $now): Collection
+    {
+        return $assignments
+            ->groupBy(fn (TicketAssignment $assignment): string => $this->personKey($assignment))
+            ->filter(fn (Collection $held): bool => $held->sum(fn (TicketAssignment $assignment): int => $this->heldMinutes($assignment, $cycle, $now)) > $cycle->targetMinutes())
+            ->map(fn (Collection $held): TicketAssignment => $held->sortBy('started_at')->last())
+            ->sortBy('started_at')
+            ->values()
+            ->toBase();
+    }
+
+    private function personKey(TicketAssignment $assignment): string
+    {
+        return $assignment->employee?->personKey() ?? 'id:'.$assignment->employee_id;
+    }
+
+    /**
+     * After "Çözülmedi" the holder gets at least the agreed share of the
+     * target to finish: a request resolved in its last minutes would
+     * otherwise be late before anyone can look at it again.
+     */
+    private function giveGrace(TicketSlaCycle $cycle, CarbonImmutable $now): void
+    {
+        $least = (int) ceil($cycle->resolution_minutes * $this->settings->resolution_grace_percent / 100);
+        $left = $cycle->resolution_breached
+            ? $this->personalMinutesLeft($cycle->load('assignments.employee'), $now)
+            : $this->remainingWorkingMinutes($cycle, $now);
+
+        // Already late on their own time: nothing to protect.
+        if ($left === null || $left < 0 || $left >= $least) {
+            return;
+        }
+
+        $extra = $least - $left;
+        $cycle->grace_minutes += $extra;
+
+        if (! $cycle->resolution_breached) {
+            $cycle->resolution_due_at = $this->calculator->addWorkingMinutes($cycle->resolution_due_at, $extra, $cycle->workCalendar);
+        }
     }
 
     private function pause(TicketSlaCycle $cycle, string $kind, CarbonImmutable $at): void

@@ -6,6 +6,7 @@ use App\Enums\TaskStatusEnum;
 use App\Filament\Resources\TeamTicketResource;
 use App\Models\Ticket;
 use App\Models\TicketSlaCycle;
+use App\Services\TeamPerformanceService;
 use App\Services\TicketWorkflowService;
 use App\Settings\GeneralSettings;
 use Filament\Widgets\StatsOverviewWidget;
@@ -61,7 +62,9 @@ class RequestOverviewStats extends StatsOverviewWidget
 
         $awaiting = $this->visible()->where('status', TaskStatusEnum::RESOLVED)->where('created_by', $user?->id)->count();
 
-        [$compliance, $onTime, $sealed, $satisfaction, $rated] = $this->thisMonth();
+        $month = app(TeamPerformanceService::class)->figuresFor($this->visible(), now()->startOfMonth(), now());
+        $compliance = $month['compliance'];
+        $satisfaction = $month['satisfaction'];
 
         return [
             Stat::make(__('ui.dashboard_open'), $activeCount)
@@ -87,12 +90,12 @@ class RequestOverviewStats extends StatsOverviewWidget
                 ->color($awaiting > 0 ? 'warning' : 'gray'),
 
             Stat::make(__('ui.dashboard_compliance'), $compliance === null ? '—' : '%'.number_format($compliance, 1, ',', '.'))
-                ->description(__('ui.dashboard_compliance_desc', ['on' => $onTime, 'total' => $sealed]))
+                ->description(__('ui.dashboard_compliance_desc', ['on' => $month['on_time'], 'total' => $month['total']]))
                 ->descriptionIcon('heroicon-o-chart-bar')
-                ->color($compliance === null ? 'gray' : ($compliance >= 90 ? 'success' : ($compliance >= 75 ? 'warning' : 'danger'))),
+                ->color(TeamPerformanceService::tone($compliance, $month['target'], $month['total'])),
 
             Stat::make(__('ui.dashboard_satisfaction'), $satisfaction === null ? '—' : number_format($satisfaction, 1, ',', '.').' / 5')
-                ->description(__('ui.dashboard_satisfaction_desc', ['count' => $rated]))
+                ->description(__('ui.dashboard_satisfaction_desc', ['count' => $month['rated']]))
                 ->descriptionIcon('heroicon-o-star')
                 ->color('gray'),
         ];
@@ -119,31 +122,5 @@ class RequestOverviewStats extends StatsOverviewWidget
             && $workflow->elapsedRatio($c) >= $workflow->warningRatio())->count();
 
         return [$breached, $atRisk];
-    }
-
-    /**
-     * Compliance and satisfaction of the visible requests sealed this month.
-     *
-     * @return array{0: float|null, 1: int, 2: int, 3: float|null, 4: int}
-     */
-    private function thisMonth(): array
-    {
-        $cycles = TicketSlaCycle::query()
-            ->countsForPerformance()
-            ->where('ended_at', '>=', now()->startOfMonth())
-            ->whereIn('ticket_id', $this->visible()->select('tickets.id'))
-            ->get(['outcome', 'satisfaction_score']);
-
-        $sealed = $cycles->count();
-        $onTime = $cycles->filter(fn (TicketSlaCycle $c): bool => $c->outcome?->value === 'on_time')->count();
-        $scores = $cycles->pluck('satisfaction_score')->filter();
-
-        return [
-            $sealed > 0 ? round($onTime / $sealed * 100, 1) : null,
-            $onTime,
-            $sealed,
-            $scores->isNotEmpty() ? round($scores->avg(), 1) : null,
-            $scores->count(),
-        ];
     }
 }

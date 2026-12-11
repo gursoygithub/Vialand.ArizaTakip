@@ -5,13 +5,11 @@ namespace App\Enums;
 use Filament\Support\Contracts\HasLabel;
 
 /**
- * Who carries a resolution SLA breach (agreement §5, decision 14).
+ * Who carries a resolution SLA breach.
  *
- * Person   — the employee who held the ticket when the deadline passed.
- * Handover — that employee took the ticket over with less than 25% of the
- *            SLA left; the breach stays with the team, not the person.
- * Dispatch — nobody was assigned when the deadline passed; shown on the
- *            team / supervisor board, never on a personal score.
+ * Person   — somebody held the request longer than the whole target.
+ * Handover — it changed hands and nobody did: the team's.
+ * Dispatch — it reached the person too late (or nobody): the team's.
  */
 enum BreachAttributionEnum: string implements HasLabel
 {

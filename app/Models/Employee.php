@@ -24,8 +24,6 @@ class Employee extends Model
         'employments', 'organization_assignments', 'hr_event_at',
         'company_name', 'company_id',
         'created_by', 'updated_by', 'deleted_by',
-        'performance_score',
-        'current_threshold',
     ];
 
     protected $casts = [
@@ -76,6 +74,14 @@ class Employee extends Model
         }
 
         return static::query()->where('tc_no', $this->tc_no)->pluck('id')->map(fn ($id): int => (int) $id)->all();
+    }
+
+    /**
+     * The same for every HR record of one person.
+     */
+    public function personKey(): string
+    {
+        return filled($this->tc_no) ? 'tc:'.$this->tc_no : 'id:'.$this->id;
     }
 
     /**

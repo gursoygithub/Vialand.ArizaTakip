@@ -778,11 +778,11 @@ class SystemDeployCommand extends Command
         $who = 'herkese gider';
 
         if (FcmService::isRestricted()) {
-            $name = (string) config('services.firebase.push_only_to');
-            $who = FcmService::onlyRecipient() !== null ? "yalnızca {$name}" : null;
+            $names = FcmService::onlyNames();
+            $who = 'yalnızca '.implode(', ', $names);
 
-            if ($who === null) {
-                return [self::WARN, "PUSH_ONLY_TO={$name}: bu adla tek bir aktif personel ve hesabı yok; kimseye gitmez"];
+            if (FcmService::onlyRecipients()->count() < count($names)) {
+                return [self::WARN, 'PUSH_ONLY_TO: '.implode(', ', $names).' · bazıları tek bir aktif personel ve hesapla eşleşmedi; eşleşmeyene gitmez'];
             }
         }
 

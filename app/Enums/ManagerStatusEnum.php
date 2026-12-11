@@ -33,13 +33,6 @@ enum ManagerStatusEnum: int implements HasLabel, HasColor
         };
     }
 
-//    public function getIcon(): string
-//    {
-//        return match ($this) {
-//            self::ACTIVE    => 'heroicon-o-check-circle',
-//            self::INACTIVE  => 'heroicon-o-x-circle',
-//        };
-//    }
 
     public function is($status): bool
     {

@@ -33,7 +33,8 @@ class TicketAssignment extends Model
         'started_at',
         'ended_at',
         'end_reason',
-        'remaining_ratio_at_start',
+        'paused_minutes_at_start',
+        'used_minutes',
     ];
 
     protected function casts(): array
@@ -42,7 +43,8 @@ class TicketAssignment extends Model
             'started_at' => 'immutable_datetime',
             'ended_at' => 'immutable_datetime',
             'self_assigned' => 'boolean',
-            'remaining_ratio_at_start' => 'float',
+            'paused_minutes_at_start' => 'integer',
+            'used_minutes' => 'integer',
         ];
     }
 

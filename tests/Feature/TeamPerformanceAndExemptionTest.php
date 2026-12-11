@@ -251,7 +251,8 @@ class TeamPerformanceAndExemptionTest extends TestCase
         // 1) tech1 on time, rated 4 — later reopened (quality figure for tech1).
         $onTime = $this->resolveAndConfirm($this->startedBy($this->tech1), $this->tech1, 4);
         $this->travel(10)->minutes();
-        $this->workflow->reopen($onTime, $this->requester, 'Tekrarladı.');
+        $again = $this->workflow->reopen($onTime, $this->requester, 'Tekrarladı.');
+        $this->resolveAndConfirm($this->workflow->startWork($again, $this->tech1), $this->tech1);
 
         // 2) tech1 late → personal breach.
         $this->breachedByTech1();
@@ -269,7 +270,7 @@ class TeamPerformanceAndExemptionTest extends TestCase
         $this->workflow->flagResolutionBreach($ticket->currentCycle);
         $this->resolveAndConfirm($this->startedBy($this->tech2, $ticket), $this->tech2, 2, 'Çok geç.');
 
-        // 5) cancelled after the breach → never counted, but listed.
+        // 5) cancelled by the supervisor after tech2 was late → still late.
         $ticket = $this->startedBy($this->tech2);
         $this->travel(200)->minutes();
         $this->workflow->cancel($ticket, $this->supervisor, 'Vazgeçildi.');
@@ -277,11 +278,11 @@ class TeamPerformanceAndExemptionTest extends TestCase
         $report = $this->report();
         $summary = $report['summary'];
 
-        $this->assertSame(4, $summary['total']);
+        $this->assertSame(5, $summary['total'], 'the reopened request counts once');
         $this->assertSame(1, $summary['on_time']);
-        $this->assertSame(3, $summary['breached']);
-        $this->assertSame(25.0, $summary['compliance']);
-        $this->assertSame(1, $summary['personal_breaches']);
+        $this->assertSame(4, $summary['breached']);
+        $this->assertSame(20.0, $summary['compliance']);
+        $this->assertSame(2, $summary['personal_breaches']);
         $this->assertSame(1, $summary['handover_breaches']);
         $this->assertSame(1, $summary['dispatch_delays']);
         $this->assertSame(1, $summary['cancelled_after_breach']);
@@ -293,12 +294,13 @@ class TeamPerformanceAndExemptionTest extends TestCase
         $tech2 = $people[$this->tech2->employee->name];
 
         $this->assertSame(1, $tech1['personal_breaches']);
-        $this->assertSame(2, $tech1['total'], 'resolved two, charged once (same cycle)');
+        $this->assertSame(2, $tech1['total'], 'two requests, late on one');
         $this->assertSame(50.0, $tech1['compliance']);
         $this->assertSame(1, $tech1['reopened']);
 
-        $this->assertSame(0, $tech2['personal_breaches'], 'handover and dispatch are not personal');
-        $this->assertSame(100.0, $tech2['compliance']);
+        $this->assertSame(3, $tech2['total']);
+        $this->assertSame(1, $tech2['personal_breaches'], 'the cancelled one; handover and late assignment are not personal');
+        $this->assertSame(66.7, $tech2['compliance']);
     }
 
     public function test_supervisor_sees_only_their_teams(): void

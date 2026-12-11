@@ -124,7 +124,7 @@ footer{font-size:14px;color:var(--mute)}
         <tr><td data-l="Kavram"><b>Öncelik</b></td><td data-l="Anlamı">Düşük, Orta, Yüksek, Acil. Talep açılırken seçilir ve sonradan değişmez; süre sözü buna göre verilir.</td></tr>
         <tr><td data-l="Kavram"><b>Yanıt süresi</b></td><td data-l="Anlamı">Talebin ekibe ulaşmasından ilk kez <span class="btn">İşleme Al</span> denmesine kadar geçen süre.</td></tr>
         <tr><td data-l="Kavram"><b>Çözüm süresi</b></td><td data-l="Anlamı">Talebin ekibe ulaşmasından <span class="btn">Çözüldü Yap</span> denmesine kadar geçen süre. Bekletilen süre sayılmaz.</td></tr>
-        <tr><td data-l="Kavram"><b>SLA ihlali</b></td><td data-l="Anlamı">Sürenin aşılması. Süre dolduğunda talebi kim tutuyorsa ona yazılır; süresinin %25'inden azı kalmışken devralan kişiye değil ekibe yazılır.</td></tr>
+        <tr><td data-l="Kavram"><b>SLA ihlali</b></td><td data-l="Anlamı">Sürenin aşılması. Kişi yalnızca talep kendisindeyken geçen süreden sorumludur; süresi, talep ona atandığında tam olarak başlar. Amirin beklettiği süre ekibe yazılır.</td></tr>
         <tr><td data-l="Kavram"><b>Bilgi verilecek kişiler</b></td><td data-l="Anlamı">Talebi açan kişinin eklediği kişiler (ör. yöneticisi). Talebin tamamını görür, not yazabilir, önemli adımlarda bilgilendirilir.</td></tr>
       </tbody>
     </table></div>
@@ -206,12 +206,12 @@ footer{font-size:14px;color:var(--mute)}
         <tr><td data-l="Düğme"><span class="btn">Ata</span> / <span class="btn">Devret</span></td><td data-l="Ne zaman">Açık, Atandı veya Devam Ediyor</td><td data-l="Ne olur">Talebi ekipten birine (kendiniz dahil) verir. Süre sıfırlanmaz.</td></tr>
         <tr><td data-l="Düğme"><span class="btn">Başka Ekibe Aktar</span></td><td data-l="Ne zaman">Talep yanlış ekibe geldiyse; neden zorunlu</td><td data-l="Ne olur">Yeni ekipte süre baştan başlar. Süre zaten dolmuşsa ihlal sizin ekipte kalır.</td></tr>
         <tr><td data-l="Düğme"><span class="btn">Reddet</span></td><td data-l="Ne zaman">Açık veya Atandı; mükerrer, kapsam dışı ya da hatalı talep</td><td data-l="Ne olur">Talep Reddedildi olarak kapanır, raporlara girmez.</td></tr>
-        <tr><td data-l="Düğme"><span class="btn">İptal Et</span></td><td data-l="Ne zaman">Talep sonuçlanmadan</td><td data-l="Ne olur">Talep İptal Edildi olur. Geçmiş bir ihlal varsa işaretli kalır.</td></tr>
+        <tr><td data-l="Düğme"><span class="btn">İptal Et</span></td><td data-l="Ne zaman">Talep sonuçlanmadan</td><td data-l="Ne olur">Talep İptal Edildi olur. Geciktikten sonra iptal edilen talep yine gecikmiş sayılır.</td></tr>
         <tr><td data-l="Düğme"><span class="btn">SLA Muafiyeti İste</span></td><td data-l="Ne zaman">İhlal elinizde olmayan bir nedenle oluştuysa</td><td data-l="Ne olur">Ekip dışından yetkili biri onaylarsa ihlal raporlardan çıkar.</td></tr>
       </tbody>
     </table></div>
     <h3>Raporlar</h3>
-    <p><b>Raporlar › Ekip Performans Raporu</b> ekiplerinizin, kişilerin ve talep tiplerinin süreye uyumunu, çözüm sürelerini ve memnuniyet puanlarını gösterir. Yalnızca sonuçlanan talepler sayılır; iptal, ret, aktarım ve onaylanmış muafiyetler oranları etkilemez.</p>
+    <p><b>Raporlar › Ekip Performans Raporu</b> ekiplerinizin, kişilerin ve talep tiplerinin süreye uyumunu, çözüm sürelerini ve memnuniyet puanlarını gösterir. Her talep bir kez, çözülünce ya da geciktiği anda sayılır. Ret, süresinde iptal ya da aktarım ve onaylanmış muafiyetler oranları etkilemez. Ayrıntı: Performans nasıl hesaplanır belgesi.</p>
     <div class="note w">Ekipten ayrılan biri olursa açık işleri kendiliğinden havuza döner ve size bildirilir. Amir ayrılırsa sistem yöneticisine bildirilir; yeni amiri yönetici seçer.</div>
   </div>
 </section>
@@ -220,7 +220,7 @@ footer{font-size:14px;color:var(--mute)}
   <div class="wrap">
     <h2>Muafiyet onaylayanlar</h2>
     <p>Muafiyet onay yetkisi olan kişiler <b>Raporlar › SLA Muafiyetleri</b> ekranında bekleyen istekleri görür ve <span class="btn">Onayla</span> ya da <span class="btn">Reddet</span> der (ret için not zorunludur). Kendi ekibinizin ya da kendinizle ilgili bir isteğe karar veremezsiniz.</p>
-    <p>Geçerli nedenler: dış etken, elektrik kesintisi, tedarikçi gecikmesi, hatalı öncelik. Yanlış seçilmiş öncelik talepte değiştirilmez; bu yolla düzeltilir.</p>
+    <p>Geçerli nedenler: dış etken, elektrik kesintisi, tedarikçi gecikmesi, hatalı öncelik, izinli / vardiya dışı. Yanlış seçilmiş öncelik talepte değiştirilmez; bu yolla düzeltilir.</p>
   </div>
 </section>
 
@@ -238,7 +238,7 @@ footer{font-size:14px;color:var(--mute)}
         <tr><td data-l="Ekran"><b>Talep Ayarları › Bölgeler ve Lokasyonlar</b></td><td data-l="Ne yapılır">Her şirketin kendi yerleri ya da ortak yerler. İK sisteminden gelmez, burada girilir.</td></tr>
         <tr><td data-l="Ekran"><b>Kullanıcı Yönetimi › Personeller</b></td><td data-l="Ne yapılır">İK sisteminden kendiliğinden gelir; burada değiştirilmez. İşten ayrılanların hesabı kendiliğinden kapanır.</td></tr>
         <tr><td data-l="Ekran"><b>Kullanıcı Yönetimi › Roller</b></td><td data-l="Ne yapılır">Ekran ve işlem yetkileri. Herkes varsayılan rolle talep açabilir; diğerlerini rol vererek açın.</td></tr>
-        <tr><td data-l="Ekran"><b>Sistem › Sistem Ayarları</b></td><td data-l="Ne yapılır">Otomatik kapanma (3 gün), yeniden açma süresi (7 gün), ihlal sonrası üst bildirim (4 saat) ve e-posta gönderilecek kurumsal alan adları.</td></tr>
+        <tr><td data-l="Ekran"><b>Sistem › Sistem Ayarları</b></td><td data-l="Ne yapılır">Otomatik kapanma (3 gün), yeniden açma süresi (7 gün), SLA uyarı eşiği (%80), "Çözülmedi" ek süresi (%25), ihlal sonrası üst bildirim (4 saat) ve e-posta gönderilecek kurumsal alan adları.</td></tr>
       </tbody>
     </table></div>
     <h3>Önemli yetkiler</h3>
@@ -261,8 +261,8 @@ footer{font-size:14px;color:var(--mute)}
     <h2>Bildirimler</h2>
     <p>Bildirimler sağ üstteki zil simgesine düşer; önemli olanlar e-posta ile de gelir. E-posta yalnızca kurumsal adresi olan kişilere gönderilir. <b>Sistem › Bildirim Tercihlerim</b> ekranından bilgi amaçlı bildirimleri kapatabilirsiniz; size iş düşüren bildirimler (atama, sizden bilgi bekleme gibi) kapatılamaz.</p>
     <ul>
-      <li><b>Amire</b>: yeni talep, başka ekipten aktarılan talep, ayrılan çalışandan havuza dönen talep, ihlal; atanmamış talepte süre uyarısı (%80).</li>
-      <li><b>Atanan kişiye</b>: atama, yeniden açılma, çözülmedi bildirimi, süre uyarısı (%80) ve ihlal.</li>
+      <li><b>Amire</b>: yeni talep, başka ekipten aktarılan talep, ayrılan çalışandan havuza dönen talep, ihlal; atanmamış talepte süre uyarısı (varsayılan %80).</li>
+      <li><b>Atanan kişiye</b>: atama, yeniden açılma, çözülmedi bildirimi, süre uyarısı (varsayılan %80) ve ihlal.</li>
       <li><b>Talep sahibine</b>: talep alındı, atandı, işleme alındı, sizden bilgi bekleniyor, çözüldü, reddedildi ya da iptal edildi.</li>
       <li><b>Üst bildirim yetkisi olanlara</b>: ihlali 4 saati geçen ve hâlâ açık talepler.</li>
     </ul>

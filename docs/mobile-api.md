@@ -49,6 +49,7 @@ interface SlaResponse {               // yalnızca detayda: ticket.sla_response
 assignee_label: string | null;
 // ticket (yalnızca detay)
 sla_response: SlaResponse | null;
+assignee_sla: { label: string; tone: Tone; remaining_minutes: number; late: boolean } | null;
 sla_cycle: object | null;             // süre işlemiyorsa null
 satisfaction_score: number | null;    // eskiden sla_cycle içindeydi, artık buradan oku
 // history[] öğesi
@@ -71,6 +72,8 @@ const showBar = showSla && sla.percent != null;
 ```
 
 Renkler: `success` yeşil, `warning` turuncu, `danger` kırmızı, `gray` gri.
+
+**3b. Sorumlunun kendi süresi.** Detayda `assignee_sla` null değilse SLA kartına "Kişisel süre" satırı ekle: `assignee_sla.label`, renk `assignee_sla.tone`. Null ise satırı gösterme. Kişinin performansına ekibin süresi değil bu süre yazılır.
 
 **4. Değerin güncel kalması.** Metin sunucudan geldiği için liste ve detay şu durumlarda yeniden istenmeli: ekran açılınca, uygulama ön plana dönünce, aşağı çekince. Detay ekranı açıkken ve `sla.state` = `running` ise ayrıca 60 saniyede bir sessizce yenile; ekran kapanınca durdur. Yenilerken kullanıcının yazmakta olduğu notu silme.
 
@@ -106,6 +109,7 @@ Liste ve detaydaki `sla` nesnesi:
   "assignee_label": null,
   "sla": { "state": "none", "label": null, "tone": "gray", "due_at": null, "breached": false, "remaining_minutes": null, "percent": null },
   "sla_response": null,
+  "assignee_sla": null,
   "sla_cycle": null,
   "satisfaction_score": null,
   "actions": [],
@@ -125,7 +129,7 @@ Durum değerleri: 10 Açık, 11 Atandı, 12 Devam Ediyor, 13 Çözüldü, 14 Kap
 - [ ] Çözülen ve kapanan talepte yalnızca sonuç metni var (ör. "Zamanında"), geri sayım ve çubuk yok.
 - [ ] Beklemedeki talepte "Durdu · … kaldı" yazıyor ve değer dakikalar geçse de değişmiyor.
 - [ ] Süren talepte mobil ve panel aynı kalan süreyi gösteriyor (en fazla 1 dakika fark).
-- [ ] 0.4'teki sekiz `sla` örneğinin hepsi hatasız çiziliyor; `sla_cycle`, `sla_response`, `assignee_label` null iken uygulama çökmüyor.
+- [ ] 0.4'teki sekiz `sla` örneğinin hepsi hatasız çiziliyor; `sla_cycle`, `sla_response`, `assignee_sla`, `assignee_label` null iken uygulama çökmüyor.
 - [ ] Kodda destek talepleri için `due_at` / `response_due_at` / `resolution_due_at` ile süre hesaplayan satır kalmadı (projede arayarak doğrula).
 - [ ] Derleme, lint ve mevcut testler geçiyor. Projede test altyapısı varsa 0.4 örnekleri için test ekle.
 
@@ -281,6 +285,7 @@ Liste alanlarına ek olarak:
 | `hold` | Beklemedeyse `{ reason, since }` |
 | `sla_response` | İlk müdahale: `{ state, label, tone }` ya da null (gösterilmez). `state`: `waiting`, `overdue`, `met`, `late` |
 | `sla_cycle` | Süre işlerken tarihler: `response_due_at`, `resolution_due_at`, `paused`, ihlal bilgileri. İşlemiyorsa null |
+| `assignee_sla` | Sorumlunun **kendi** kalan süresi: `{ label, tone, remaining_minutes, late }` ya da null (yalnızca sorumluya ve amire gelir). Performansa yalnızca bu yazılır |
 | `satisfaction_score` | Memnuniyet puanı (1–5) ya da null |
 | `watchers` | Bilgi verilen kişiler (CC) |
 | `history` | Durum geçmişi ve yorumlar: `{ from_status, to_status, by, note, is_comment, at }` (eskiden yeniye). `is_comment` true ise yorum balonu; değilse durum değişikliğidir ve `note` o adımın gerekçesidir (ör. iptal nedeni) |

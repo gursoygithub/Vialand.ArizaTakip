@@ -32,12 +32,5 @@ class User extends Model implements FilamentUser
         return true;
     }
 
-//    public function getFilamentName(): string
-//    {
-//
-//
-//        dd($this->getAttributes());
-//        return $this->getAttribute('cn', 'No Name');
-//    }
 
 }

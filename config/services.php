@@ -39,7 +39,7 @@ return [
         'credentials'         => env('FIREBASE_CREDENTIALS'),
         // The mobile app's own Firebase project (GYS: notification-f1ad2).
         'mobile_credentials'  => env('FIREBASE_MOBILE_CREDENTIALS'),
-        // Test sites: every phone push goes to this person (exact name) only.
+        // Test sites: every phone push goes to these people only (exact names, comma separated).
         'push_only_to'        => env('PUSH_ONLY_TO'),
         'api_key'             => env('FIREBASE_API_KEY'),
         'auth_domain'         => env('FIREBASE_AUTH_DOMAIN'),

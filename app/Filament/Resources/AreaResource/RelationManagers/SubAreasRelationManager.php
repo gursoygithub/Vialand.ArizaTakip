@@ -125,10 +125,6 @@ class SubAreasRelationManager extends RelationManager
         return false;
     }
 
-//    protected function canCreate(): bool
-//    {
-//        return auth()->user()->hasRole('super_admin') || auth()->user()->can('create_sub::area');
-//    }
 
     protected function canDelete(Model $record): bool
     {

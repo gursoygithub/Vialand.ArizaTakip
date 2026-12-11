@@ -13,7 +13,7 @@ enum TaskStatusEnum: int implements HasLabel, HasColor, HasIcon
     case COMPLETED = 1;
     case WINTER_MAINTENANCE = 2;
 
-    // New ticket lifecycle statuses (REFORM.md §5.1)
+    // New ticket lifecycle statuses
     case OPEN = 10;
     case ASSIGNED = 11;
     case IN_PROGRESS = 12;

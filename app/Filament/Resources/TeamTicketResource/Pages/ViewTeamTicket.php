@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\TeamTicketResource\Pages;
 
-use App\Enums\ActiveStatusEnum;
 use App\Enums\ExemptionReasonEnum;
 use App\Enums\HoldReasonEnum;
 use App\Enums\LocationRequirementEnum;
@@ -11,7 +10,6 @@ use App\Enums\TaskStatusEnum;
 use App\Exceptions\TicketWorkflowException;
 use App\Filament\Resources\TeamResource;
 use App\Filament\Resources\TeamTicketResource;
-use App\Models\Area;
 use App\Models\Employee;
 use App\Models\Team;
 use App\Models\Ticket;
@@ -532,6 +530,18 @@ class ViewTeamTicket extends ViewRecord
                 ->helperText(! $running ? null : __($cycle->workCalendar && ! $cycle->workCalendar->is_24_7 ? 'ui.sla_deadline_hint_working' : 'ui.sla_deadline_hint', [
                     'time' => $cycle->resolution_due_at->translatedFormat('d M Y H:i'),
                 ])),
+
+            Infolists\Components\TextEntry::make('sla_personal')
+                ->label(__('ui.sla_personal'))
+                ->visible($running && ($own = $workflow->personalMinutesLeft($cycle)) !== null)
+                ->state(match (true) {
+                    ! $running || ($own ?? null) === null => null,
+                    $cycle->isPaused() => __('ui.sla_paused_left', ['time' => TeamTicketResource::workingDuration(max(0, $own))]),
+                    default => TeamTicketResource::remainingLabel($own),
+                })
+                ->badge()
+                ->color(($own ?? 0) < 0 ? 'danger' : 'success')
+                ->helperText(__('ui.sla_personal_hint')),
 
             Infolists\Components\TextEntry::make('sla_state')
                 ->label(__('ui.status'))

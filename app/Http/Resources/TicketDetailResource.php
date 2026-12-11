@@ -2,11 +2,14 @@
 
 namespace App\Http\Resources;
 
+use App\Filament\Resources\TeamTicketResource;
 use App\Models\Employee;
 use App\Models\Ticket;
 use App\Models\TicketAssignment;
 use App\Models\TicketStatusHistory;
+use App\Models\User;
 use App\Services\TicketActionRules;
+use App\Services\TicketWorkflowService;
 use App\Support\RichText;
 use App\Support\SlaSummary;
 use Illuminate\Http\Request;
@@ -43,6 +46,7 @@ class TicketDetailResource extends TicketListResource
             'reopen_until' => $this->reopen_until?->toIso8601String(),
             'closed_at' => $this->closed_at?->toIso8601String(),
             'sla_response' => $sla->response(),
+            'assignee_sla' => $this->assigneeSla($request->user(), $sla),
             'satisfaction_score' => $cycle?->satisfaction_score,
             // Only while time is counted: apps draw countdowns from it.
             'sla_cycle' => $cycle && $sla->isCounting() ? [
@@ -80,5 +84,30 @@ class TicketDetailResource extends TicketListResource
             ])->values(),
             'actions' => app(TicketActionRules::class)->available($this->resource, $request->user()),
         ]);
+    }
+
+    /**
+     * The holder's own time, the only one their performance depends on.
+     * For the holder and the team's supervisor only.
+     *
+     * @return array{label: string, tone: string, remaining_minutes: int, late: bool}|null
+     */
+    private function assigneeSla(?User $user, SlaSummary $sla): ?array
+    {
+        $workflow = app(TicketWorkflowService::class);
+
+        if ($user === null || ! $sla->isCounting()
+            || ! ($workflow->isAssignee($this->resource, $user) || $workflow->isSupervisor($this->resource, $user))) {
+            return null;
+        }
+
+        $left = $workflow->personalMinutesLeft($this->currentCycle);
+
+        return $left === null ? null : [
+            'label' => TeamTicketResource::remainingLabel($left),
+            'tone' => $left < 0 ? 'danger' : 'success',
+            'remaining_minutes' => $left,
+            'late' => $left < 0,
+        ];
     }
 }

@@ -33,7 +33,6 @@ class Ticket extends Model implements HasMedia
         'priority',
         'status',
         'employee_id',
-        'assigned_person_type_id',
         'task_date',
         'resolution_notes',
         'reopen_reason',
@@ -60,7 +59,6 @@ class Ticket extends Model implements HasMedia
     protected $casts = [
         'task_date'    => 'date',
         'sla_deadline' => 'datetime',
-        'sla_warning_sent_at' => 'datetime',
         'assigned_at'  => 'datetime',
         'resolved_at'  => 'datetime',
         'closed_at'    => 'datetime',

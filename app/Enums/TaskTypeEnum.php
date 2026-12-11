@@ -27,13 +27,6 @@ enum TaskTypeEnum: int implements HasLabel, HasIcon, HasColor
     public function getColor(): string
     {
         return 'info';
-//        return match ($this) {
-//            self::OPERATION => 'success',
-//            self::BOX_OFFICE => 'warning',
-//            self::GUEST_RELATIONS => 'info',
-//            self::STORES => 'primary',
-//            self::FAIR_SERVICES => 'secondary',
-//        };
     }
 
     public function getIcon(): string

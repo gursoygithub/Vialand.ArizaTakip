@@ -168,7 +168,7 @@ class EmployeeTeamScreensTest extends TestCase
         $this->travel(130)->minutes();
         $this->workflow->flagResolutionBreach($overdue->currentCycle);
 
-        $this->assertSame(['active' => 2, 'breached' => 1], app(TeamPerformanceService::class)->currentWorkload($this->tech1->employee));
+        $this->assertSame(['active' => 2, 'breached' => 2], app(TeamPerformanceService::class)->currentWorkload($this->tech1->employee));
         $this->assertSame(['active' => 0, 'breached' => 0], app(TeamPerformanceService::class)->currentWorkload($this->tech2->employee));
     }
 

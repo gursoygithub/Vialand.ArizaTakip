@@ -247,6 +247,7 @@ class TeamResource extends Resource
 
                                 Forms\Components\TextInput::make('success_threshold')
                                     ->label(__('ui.success_threshold'))
+                                    ->helperText(__('ui.success_threshold_help'))
                                     ->numeric()
                                     ->integer()
                                     ->minValue(0)

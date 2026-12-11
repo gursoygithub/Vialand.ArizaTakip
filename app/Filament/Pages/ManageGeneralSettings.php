@@ -11,12 +11,10 @@ use Filament\Pages\SettingsPage;
 
 class ManageGeneralSettings extends SettingsPage
 {
-
     protected static ?string $navigationIcon = 'heroicon-o-cog-6-tooth';
 
     protected static ?int $navigationSort = 10;
 
-    // Ayar sınıfımızı buraya bağlıyoruz
     protected static string $settings = GeneralSettings::class;
 
     public static function getNavigationLabel(): string
@@ -38,19 +36,6 @@ class ManageGeneralSettings extends SettingsPage
     {
         return $form
             ->schema([
-                Section::make('Performans ve SLA Ayarları')
-                    ->description('Personel değerlendirme kriterlerini buradan yönetebilirsiniz.')
-                    ->schema([
-                        TextInput::make('sla_threshold')
-                            ->label('SLA Başarı Eşiği (%)')
-                            ->numeric()
-                            ->suffix('%')
-                            ->minValue(0)
-                            ->maxValue(100)
-                            ->required()
-                            ->helperText('Personelin "Verimli" sayılması için gereken minimum başarı yüzdesi.'),
-                    ]),
-
                 Section::make(__('ui.ticket_lifecycle_settings'))
                     ->description(__('ui.ticket_lifecycle_settings_help'))
                     ->columns(2)
@@ -84,6 +69,16 @@ class ManageGeneralSettings extends SettingsPage
                             ->suffix('%')
                             ->required()
                             ->helperText(__('ui.sla_warning_percent_help')),
+
+                        TextInput::make('resolution_grace_percent')
+                            ->label(__('ui.resolution_grace_percent'))
+                            ->numeric()
+                            ->integer()
+                            ->minValue(0)
+                            ->maxValue(100)
+                            ->suffix('%')
+                            ->required()
+                            ->helperText(__('ui.resolution_grace_percent_help')),
 
                         TextInput::make('sla_escalation_hours')
                             ->label(__('ui.sla_escalation_hours'))

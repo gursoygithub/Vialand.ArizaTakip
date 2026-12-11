@@ -2,7 +2,6 @@
 
 namespace App\Providers\Filament;
 
-use App\Filament\Pages\Auth\EditProfile;
 use Filament\Http\Middleware\Authenticate;
 use BezhanSalleh\FilamentShield\FilamentShieldPlugin;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -20,7 +19,6 @@ use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
-use Filament\SpatieLaravelTranslatablePlugin;
 
 class DashboardPanelProvider extends PanelProvider
 {
@@ -30,12 +28,6 @@ class DashboardPanelProvider extends PanelProvider
             ->default()
             ->id('dashboard')
             ->path('')
-            //->login()
-//            ->profile(EditProfile::class)
-//            ->userMenuItems([
-//                'profile' => \Filament\Navigation\MenuItem::make()
-//                    ->label(fn (): string => auth()->user()->name),
-//            ])
             ->brandName(config('app.name'))
             // Half of the logo is transparent with dark lettering: a white
             // backing keeps it readable in the dark theme too.
@@ -93,8 +85,6 @@ class DashboardPanelProvider extends PanelProvider
             ])
             ->plugins([
                 FilamentShieldPlugin::make(),
-//                SpatieLaravelTranslatablePlugin::make()
-//                ->defaultLocales(['fr', 'ar']),
             ])
             ->authMiddleware([
                 Authenticate::class,

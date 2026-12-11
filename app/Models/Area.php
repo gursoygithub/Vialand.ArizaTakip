@@ -47,16 +47,6 @@ class Area extends Model
         return $this->belongsTo(User::class, 'deleted_by');
     }
 
-//    public static function query()
-//    {
-//        $hasPermission = auth()->user()->hasRole('super_admin') || auth()->user()->can('view_all_areas');
-//
-//        if ($hasPermission) {
-//            return parent::query();
-//        } else {
-//            return parent::query()->where('created_by', auth()->id());
-//        }
-//    }
 
     // Activity Log Options
     protected static $logName = 'areas';

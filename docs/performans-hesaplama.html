@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Performans nasıl hesaplanır</title>
+<meta name="claude:search" content="İK ve yöneticiler için Talep Yönetim Sistemi performans hesabını anlatan sade Türkçe belge: formül, sürenin ne zaman işlediğini gösteren zaman çizgisi, kimin sorumlu olduğunu gösteren örnek tablosu, renkler, itiraz ve sık sorulan sorular.">
+<style>
+/* VOICE a calm reference for managers and HR, readable by anybody
+   IDEA a stopwatch that runs only while the job is in the person's hands
+   PICTURE one timeline: coloured where the person's time runs, grey where it stops
+   COLOUR and TYPE white, oxford blue, one green and one red; Red Hat Display + Red Hat Text
+   LAYOUT blue band with the one-sentence answer, formula, timeline, then case tables */
+@import url('https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;700&family=Red+Hat+Text:wght@400;500;600&display=swap');
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a1226);--ink:light-dark(#131a2b,#e9edf7);--mute:light-dark(#4b556b,#a9b4cc);--blue:light-dark(#0b1f4b,#0f2a66);--act:light-dark(#1a55d6,#6f9bff);--soft:light-dark(#eef3fd,#141f3d);--line:light-dark(#d6deee,#2a375a);--ok:light-dark(#0d7a45,#4fce92);--bad:light-dark(#b4232a,#ff8a84);--warn:light-dark(#a05a00,#f2b056);--stop:light-dark(#c9d1e0,#3a4668)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.12;letter-spacing:-.01em;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,46px)}h2{font-size:clamp(24px,3vw,30px);margin-bottom:14px}
+p{margin:0 0 12px;max-width:68ch}ul{margin:0 0 12px;padding-left:22px;max-width:68ch}li{margin:5px 0}
+.band{padding:clamp(26px,4vw,52px) max(5vw,16px)}.wrap{max-width:980px;margin:0 auto}
+.top{background:var(--blue);color:#fff}.top p{color:#dbe5ff;font-size:19px;margin:14px 0 0}
+.soft{background:var(--soft)}
+.formula{display:flex;flex-wrap:wrap;align-items:center;gap:14px 22px;margin:4px 0 14px;font-family:"Red Hat Display",sans-serif;font-weight:700;font-size:clamp(20px,3vw,27px)}
+.formula .frac{display:inline-grid;text-align:center}.formula .frac span:first-child{border-bottom:3px solid currentColor;padding:0 10px 4px}.formula .frac span:last-child{padding-top:4px}
+.formula .res{color:var(--act)}
+.line{display:flex;border-radius:8px;overflow:hidden;margin:18px 0 8px;font-size:14px;font-weight:600}
+.line div{padding:16px 8px;text-align:center;line-height:1.25}
+.run{background:var(--act);color:light-dark(#fff,#08122c)}.off{background:var(--stop);color:var(--ink)}
+.key{display:flex;flex-wrap:wrap;gap:8px 24px;font-size:15px;color:var(--mute)}.key i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:7px;vertical-align:-2px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19em),1fr));gap:16px;margin-top:18px}
+.two>div{border:1px solid var(--line);border-radius:10px;padding:16px 18px;background:var(--bg)}.two b{display:block;margin-bottom:6px}.two ul{margin:0}
+table{border-collapse:collapse;width:100%;font-size:16px}th,td{text-align:left;vertical-align:top;padding:11px 12px;border-bottom:1px solid var(--line)}
+th{font-size:14px;color:var(--mute);font-weight:600}
+.y{color:var(--ok);font-weight:600}.n{color:var(--bad);font-weight:600}.w{color:var(--warn);font-weight:600}.g{color:var(--mute);font-weight:600}
+.note{border:1px solid var(--line);border-radius:10px;padding:14px 18px;background:var(--bg);margin:14px 0;max-width:72ch}
+details{border-bottom:1px solid var(--line);padding:12px 0;max-width:72ch}summary{font-weight:600;cursor:pointer;min-height:28px}details p{margin:8px 0 0}
+.foot{font-size:14px;color:var(--mute)}
+@media(max-width:600px){.line{flex-direction:column}.line div{padding:9px 12px;text-align:left}.stack thead{display:none}.stack tr{display:block;padding:10px 0;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:2px 0}.stack td:first-child{font-weight:600}.stack td[data-l]::before{content:attr(data-l) ": ";color:var(--mute)}}
+@media print{:root{color-scheme:light}body{font-size:10.5pt;line-height:1.4}.band{padding:9pt 0}h2{font-size:16pt;margin-bottom:7pt}p:has(+table),p:has(+.line){break-after:avoid}summary{list-style:none}details{padding:6pt 0}th,td{padding:6pt 8pt}.top{padding:18pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}.line,.run,.off,.soft{-webkit-print-color-adjust:exact;print-color-adjust:exact}.soft{background:none}tr,.two>div,.note,details,.line{break-inside:avoid}h2{break-after:avoid}table{font-size:10pt}@page{size:A4;margin:13mm}}
+</style>
+</head>
+<body>
+
+<header class="band top"><div class="wrap">
+  <h1>Performans nasıl hesaplanır?</h1>
+  <p>Performans, kişinin kendisine verilen işleri <b>süresinde yapma oranıdır.</b> Herkes yalnızca iş kendisindeyken geçen süreden sorumludur.</p>
+</div></header>
+
+<section class="band"><div class="wrap">
+  <h2>Formül</h2>
+  <div class="formula"><span>Performans =</span><span class="frac"><span>Süresinde yaptığı işler</span><span>Toplam iş</span></span><span class="res">18 ÷ 20 = %90</span></div>
+  <p>Ayşe bu ay 20 iş yaptı. 18'ini süresinde bitirdi, 2'sinde geciktirdi. Performansı %90'dır.</p>
+</div></section>
+
+<section class="band soft"><div class="wrap">
+  <h2>Süre yalnızca iş kişideyken işler</h2>
+  <p>Her işin, önceliğine göre bir hedef süresi vardır. Örneğin yüksek öncelikli bir iş için 8 çalışma saati. Kişi, iş <b>kendisine verildiği anda</b> bu sürenin tamamına sahip olur.</p>
+  <div class="line" role="img" aria-label="Süre iş kişideyken işler; atama beklerken, beklemedeyken ve onay beklerken işlemez">
+    <div class="off" style="flex:2">Atama bekliyor</div><div class="run" style="flex:3">İş kişide</div><div class="off" style="flex:2">Beklemede</div><div class="run" style="flex:2">İş kişide</div><div class="off" style="flex:2">Onay bekliyor</div>
+  </div>
+  <div class="key"><span><i class="run"></i>Kişinin süresi işler</span><span><i class="off"></i>Kişinin süresi işlemez</span></div>
+  <div class="two">
+    <div><b>Süre şunlarda işlemez</b><ul><li>Amir henüz kimseye vermemişken</li><li>Talep beklemedeyken (parça, bilgi, onay, dış firma)</li><li>Çözüldü denip talep sahibinin onayı beklenirken</li><li>Mesai dışında ve resmi tatillerde (7/24 çalışan ekipler hariç)</li></ul></div>
+    <div><b>"Çözülmedi" denirse</b><ul><li>İş kişiye geri döner, süre kaldığı yerden devam eder.</li><li>Az süre kaldıysa, hedef sürenin en az %25'i kadar süre tanınır.</li></ul></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Gecikme kime yazılır?</h2>
+  <p>Kişinin ve ekibin sonucu ayrı tutulur. Ekibin süresi, talep ekibe ulaştığı anda başlar.</p>
+  <table class="stack">
+    <thead><tr><th>Ne oldu?</th><th>Kişi</th><th>Ekip</th></tr></thead>
+    <tbody>
+      <tr><td>Kişi işi kendi süresi içinde bitirdi, ekibin süresi de dolmadı</td><td data-l="Kişi" class="y">Başarılı</td><td data-l="Ekip" class="y">Başarılı</td></tr>
+      <tr><td>Kişi kendi süresini aştı</td><td data-l="Kişi" class="n">Gecikti</td><td data-l="Ekip" class="n">Gecikti</td></tr>
+      <tr><td>Amir geç verdi, kişi kendi süresinde bitirdi</td><td data-l="Kişi" class="y">Başarılı</td><td data-l="Ekip" class="n">Gecikti</td></tr>
+      <tr><td>Kişi süresini aştıktan sonra iş başkasına verildi</td><td data-l="Kişi"><span class="n">İlk kişi gecikti</span>, <span class="y">yenisi etkilenmez</span></td><td data-l="Ekip" class="n">Gecikti</td></tr>
+      <tr><td>İş el değiştirdi, hiçbiri kendi süresini aşmadı ama toplam süre doldu</td><td data-l="Kişi"><span class="y">Bitiren başarılı</span>, diğerine yazılmaz</td><td data-l="Ekip" class="n">Gecikti</td></tr>
+      <tr><td>İş başkasına verilip aynı kişiye geri verildi</td><td data-l="Kişi">Onda kaldığı süreler toplanır</td><td data-l="Ekip">Süre devam eder</td></tr>
+      <tr><td>İş gecikti ve hâlâ açık</td><td data-l="Kişi">Kendi süresini aştıysa <span class="n">hemen gecikti sayılır</span></td><td data-l="Ekip" class="n">Gecikti</td></tr>
+      <tr><td>İş geciktikten sonra iptal edildi</td><td data-l="Kişi">Kendi süresini aştıysa <span class="n">gecikti</span></td><td data-l="Ekip" class="n">Gecikti</td></tr>
+      <tr><td>İş yeniden açılıp tekrar yapıldı</td><td data-l="Kişi" colspan="2">Tek iş sayılır. Bir kez bile geciktiyse gecikmiş olur.</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section class="band soft"><div class="wrap">
+  <h2>Neler hesaba girmez?</h2>
+  <div class="two">
+    <div><b>Hiç sayılmayan talepler</b><ul><li>Reddedilenler</li><li>Süresi dolmadan iptal edilenler</li><li>Süresi dolmadan başka ekibe aktarılanlar</li><li>Muafiyeti onaylananlar</li></ul></div>
+    <div><b>Görünür ama puanı değiştirmeyenler</b><ul><li>Memnuniyet puanı</li><li>Yeniden açılma ve "Çözülmedi" sayısı</li><li>İlk yanıt gecikmesi</li><li>Bekletme sayısı ve süresi</li></ul></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Renkler ne anlama geliyor?</h2>
+  <p>Hedef, her ekip ve öncelik için yönetici tarafından belirlenir; başlangıçta %80'dir. Renk yalnızca yol göstericidir, puanı değiştirmez.</p>
+  <table>
+    <thead><tr><th>Renk</th><th>Anlamı</th><th>Hedef %80 ise</th></tr></thead>
+    <tbody>
+      <tr><td class="y">Yeşil</td><td>Hedefe ulaştı</td><td>%80 ve üzeri</td></tr>
+      <tr><td class="w">Turuncu</td><td>Hedefe yakın</td><td>%60 – %80 arası</td></tr>
+      <tr><td class="n">Kırmızı</td><td>Hedefin çok altında</td><td>%60'ın altı</td></tr>
+      <tr><td class="g">Gri</td><td>Değerlendirmek için erken</td><td>5'ten az iş</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section class="band soft"><div class="wrap">
+  <h2>Haksızlık olursa: muafiyet</h2>
+  <p>Gecikme kişinin elinde olmayan bir nedenle olduysa, kişi ya da amiri talep ekranından <b>SLA Muafiyeti İste</b> der. Onaylanan gecikme hesaptan tamamen çıkar.</p>
+  <ul>
+    <li><b>Nedenler:</b> dış etken, elektrik kesintisi, tedarikçi gecikmesi, hatalı öncelik, izinli / vardiya dışı.</li>
+    <li><b>Kim onaylar:</b> bu yetki verilen kişi. Kimse kendisinin ya da kendi ekibinin muafiyetini onaylayamaz.</li>
+  </ul>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Yöneticiler için üç uyarı</h2>
+  <ul>
+    <li><b>İzin ve vardiya henüz otomatik bilinmiyor.</b> İzindeki birine iş vermeyin; verildiyse muafiyet kullanın. Vardiya bilgisi İK sisteminden geldiğinde otomatik hale getirilmesi planlanıyor.</li>
+    <li><b>Her iş eşit sayılır.</b> Zor ve kolay iş arasında puan farkı yoktur; öncelik yalnızca hedef süreyi belirler.</li>
+    <li><b>Yüzdeye tek başına bakmayın.</b> İş sayısı, memnuniyet, yeniden açılma ve bekletme süreleriyle birlikte değerlendirin.</li>
+  </ul>
+  <div class="note"><b>Nerede görülür?</b> Ekip ve kişiler: <b>Raporlar › Ekip Performans Raporu</b>. Tek kişi: <b>Kullanıcı Yönetimi › Personeller</b>. Bir işte kişinin kalan süresi: talep ekranındaki <b>Atanan kişinin süresi</b>.</div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Sık sorulanlar</h2>
+  <details open><summary>Amir işi bana geç verdi, ceza alır mıyım?</summary><p>Hayır. Süreniz iş size verildiği anda, tam olarak başlar. Amirin beklettiği süre ekibe yazılır.</p></details>
+  <details open><summary>İşi süresinde bitirdim, günler sonra "Çözülmedi" dendi. Ne olur?</summary><p>Onayı beklediğiniz süre sayılmaz. İş size dönünce bitirmeniz için makul süre tanınır. O süreyi de aşarsanız gecikmiş sayılır.</p></details>
+  <details open><summary>Talep ekranında "gecikti" yazıyor ama ben geciktirmedim.</summary><p>O yazı ekibin süresidir. Size yazılan yalnızca "Atanan kişinin süresi" satırıdır.</p></details>
+  <details open><summary>Gecikmiş işi kapatmazsam puanım düşmez mi?</summary><p>Düşer. Gecikme, iş açıkken de sayılır.</p></details>
+  <details open><summary>Memnuniyet puanı düşük gelirse performansım düşer mi?</summary><p>Hayır. Memnuniyet ayrı gösterilir.</p></details>
+</div></section>
+
+<footer class="band soft"><div class="wrap foot">Talep Yönetim Sistemi · 11 Aralık 2026. %25 ek süre, hedef süreler ve hedef oran panelden değiştirilebilir; burada başlangıç değerleri yazılıdır.</div></footer>
+</body>
+</html>

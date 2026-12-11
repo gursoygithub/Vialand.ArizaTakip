@@ -153,7 +153,6 @@ class TicketWorkflowTest extends TestCase
 
         $this->assertSame(TaskStatusEnum::ASSIGNED, $ticket->status);
         $this->assertSame($this->tech1->employee->id, $ticket->employee_id);
-        $this->assertEqualsWithDelta(1.0, $ticket->currentAssignment->remaining_ratio_at_start, 0.0001);
     }
 
     public function test_only_the_supervisor_assigns(): void
@@ -201,7 +200,7 @@ class TicketWorkflowTest extends TestCase
         $this->assertEquals($deadline, $this->cycleOf($ticket)->resolution_due_at);
         $this->assertSame(TaskStatusEnum::ASSIGNED, $ticket->status);
         $this->assertSame(2, $ticket->assignments()->count());
-        $this->assertEqualsWithDelta(0.5, $ticket->currentAssignment->remaining_ratio_at_start, 0.0001);
+        $this->assertSame(60, $ticket->assignments()->first()->used_minutes, 'time held is kept');
     }
 
     // ── Response SLA ────────────────────────────────────────────────────
@@ -304,13 +303,17 @@ class TicketWorkflowTest extends TestCase
         $this->assertNull($cycle->breach_employee_id);
     }
 
-    public function test_early_handover_makes_the_new_holder_responsible(): void
+    public function test_a_new_holder_is_responsible_only_past_their_own_full_time(): void
     {
         $ticket = $this->openAssignedAndStarted();
-        $this->travel(30)->minutes(); // 75 % left
+        $this->travel(30)->minutes();
         $ticket = $this->workflow->assign($ticket, $this->tech2->employee, $this->supervisor);
         $ticket = $this->workflow->startWork($ticket, $this->tech2);
-        $this->travel(120)->minutes();
+        $this->travel(110)->minutes(); // 140 in all: late for the team
+        $this->workflow->flagResolutionBreach($this->cycleOf($ticket));
+        $this->assertSame(BreachAttributionEnum::Handover, $this->cycleOf($ticket)->breach_attribution);
+
+        $this->travel(11)->minutes(); // 121 of their own
         $ticket = $this->workflow->resolve($ticket, $this->tech2);
 
         $cycle = $this->cycleOf($ticket);

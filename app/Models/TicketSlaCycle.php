@@ -30,6 +30,7 @@ class TicketSlaCycle extends Model
         'response_breached' => false,
         'resolution_breached' => false,
         'paused_minutes' => 0,
+        'grace_minutes' => 0,
         'resolution_rejections' => 0,
         'success_threshold' => 80,
         'exempted' => false,
@@ -56,6 +57,7 @@ class TicketSlaCycle extends Model
         'paused_since',
         'pause_kind',
         'paused_minutes',
+        'grace_minutes',
         'response_breached',
         'resolution_breached',
         'breached_at',
@@ -94,6 +96,7 @@ class TicketSlaCycle extends Model
             'breach_attribution' => BreachAttributionEnum::class,
             'outcome' => SlaCycleOutcomeEnum::class,
             'paused_minutes' => 'integer',
+            'grace_minutes' => 'integer',
             'resolution_rejections' => 'integer',
         ];
     }
@@ -129,12 +132,11 @@ class TicketSlaCycle extends Model
     }
 
     /**
-     * Sealed (on time / breached) and not exempted: the cycles that count
-     * for performance.
+     * The resolution target with the extra time given after "Çözülmedi".
      */
-    public function scopeCountsForPerformance(Builder $query): Builder
+    public function targetMinutes(): int
     {
-        return $query->whereIn('outcome', ['on_time', 'breached'])->where('exempted', false);
+        return $this->resolution_minutes + $this->grace_minutes;
     }
 
     public function isPaused(): bool

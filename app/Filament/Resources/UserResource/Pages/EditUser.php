@@ -17,11 +17,6 @@ class EditUser extends EditRecord
         return [
             Actions\ViewAction::make(),
             Actions\DeleteAction::make(),
-//                ->hidden(fn ($record) =>
-//                    $record->id === auth()->user()->id ||
-//                    $record->cards()->count() > 0 ||
-//                    $record->visitors()->count() > 0 ||
-//                    $record->visitorCards()->count() > 0),
         ];
     }
 

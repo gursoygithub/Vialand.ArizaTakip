@@ -193,7 +193,7 @@ real change (Altın Kural #1).
 
 ## Conventions
 - All new code in **English** (class names, column names, variables, comments)
-- Turkish → English column map (REFORM.md §3):
+- Turkish → English column map:
   - `bolge_id` → `area_id` | `lokasyon_id` → `sub_area_id` | `birim_id` → `unit_id`
   - `oncelik` → `priority` | `durum` → `status` | `ariza_tarihi` → `task_date`
   - `isim` → `name` | `amir_id` → `employee_id` (supervisor FK)
@@ -306,8 +306,8 @@ Requests (`tickets.team_id` set) are driven **only** by
   in the team's working time (`WorkingTimeCalculator`, holidays included).
 - `ticket_sla_cycles` = one row per team arrival (targets + calendar snapshot);
   `ticket_assignments` = who held the ticket when. Handing over never resets SLA.
-- Breach attribution (decision 14): holder at the deadline → `person`; holder
-  who took over with < 25 % left → `handover` (team); nobody → `dispatch` (team).
+- Breach attribution (since 2026-12-11): somebody held it longer than the whole
+  target → `person`; changed hands → `handover` (team); else `dispatch` (team).
 - `ProcessTeamTicketSla` (every 5 min): response breach, resolution breach
   (+ `TeamTicketSlaBreached`), 80 % warning once per cycle (+ `TeamTicketSlaWarning`),
   auto-close. The two events have no listeners until the notification phase.

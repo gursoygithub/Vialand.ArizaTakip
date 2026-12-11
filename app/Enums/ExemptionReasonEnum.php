@@ -13,6 +13,7 @@ enum ExemptionReasonEnum: string implements HasLabel
     case PowerOutage = 'power_outage';
     case Supplier = 'supplier';
     case WrongPriority = 'wrong_priority';
+    case OffDuty = 'off_duty';
 
     public function getLabel(): string
     {

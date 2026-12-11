@@ -8,6 +8,7 @@ use App\Enums\TaskStatusEnum;
 use App\Models\Employee;
 use App\Models\Team;
 use App\Models\Ticket;
+use App\Models\TicketAssignment;
 use App\Models\TicketHold;
 use App\Models\TicketSlaCycle;
 use App\Models\User;
@@ -16,16 +17,20 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
- * Performance figures of the team model (agreement §6). Built only from the
- * immutable cycle / assignment records:
+ * Performance figures of the team model. Explained for managers in
+ * docs/performans-hesaplama.html; keep both in step.
  *
- *  - Only sealed cycles (on time / breached) without an approved exemption
- *    count. Cancelled, rejected, transferred and exempted cycles never do.
- *  - A person is charged only for breaches attributed to them (`person`);
- *    handover and dispatch breaches stay on the team.
- *  - The resolver is whoever held the ticket last in the cycle. Reopens and
- *    rejected resolutions are quality figures of the resolver.
- *  - Cycles are picked by the moment they ended, inside [$from, $to].
+ *  - The unit is the request: one that was reopened still counts once.
+ *  - It counts once resolved, or as soon as it is late (also while still
+ *    open, and when it is cancelled late). Rejected, transferred in time
+ *    and exempted requests never count.
+ *  - The team is late when the team's deadline passed. A person is late
+ *    only when they held the request longer than the whole target
+ *    (TicketWorkflowService::latePeople()).
+ *  - The resolver is whoever held the request last. Reopens, refused
+ *    resolutions and satisfaction are shown beside the score, never in it.
+ *  - Ended cycles are picked by the moment they ended; open ones belong to
+ *    any period that reaches up to now.
  */
 class TeamPerformanceService
 {
@@ -41,7 +46,29 @@ class TeamPerformanceService
         TaskStatusEnum::ON_HOLD,
     ];
 
-    public function __construct(private WorkingTimeCalculator $calculator) {}
+    /**
+     * Below this many requests a percentage says little: it is shown
+     * without a good or bad colour.
+     */
+    public const ENOUGH_REQUESTS = 5;
+
+    public function __construct(
+        private WorkingTimeCalculator $calculator,
+        private TicketWorkflowService $workflow,
+    ) {}
+
+    /**
+     * success, warning, danger, or gray when there is too little to judge.
+     */
+    public static function tone(?float $value, ?float $target, int $total): string
+    {
+        return match (true) {
+            $value === null || $target === null || $total < self::ENOUGH_REQUESTS => 'gray',
+            $value >= $target => 'success',
+            $value >= $target * 0.75 => 'warning',
+            default => 'danger',
+        };
+    }
 
     /**
      * Teams the viewer may report on: all for super_admin / ticket.view.all,
@@ -74,15 +101,9 @@ class TeamPerformanceService
             $teamIds = $teamIds->intersect($filters['team_ids']);
         }
 
-        $cycles = TicketSlaCycle::query()
-            ->whereNotNull('ended_at')
-            ->whereBetween('ended_at', [$from, $to])
+        $rows = $this->rows(TicketSlaCycle::query()
             ->whereIn('team_id', $teamIds)
-            ->when($filters['ticket_type_id'] ?? null, fn (Builder $q, $typeId) => $q->whereHas('team', fn (Builder $t) => $t->where('ticket_type_id', $typeId)))
-            ->with(['team.ticketType', 'workCalendar', 'assignments.employee.company', 'breachEmployee.company'])
-            ->get();
-
-        $rows = $cycles->map(fn (TicketSlaCycle $cycle): array => $this->describe($cycle, $cycles));
+            ->when($filters['ticket_type_id'] ?? null, fn (Builder $q, $typeId) => $q->whereHas('team', fn (Builder $t) => $t->where('ticket_type_id', $typeId))), $from, $to);
         $counted = $rows->where('counts', true);
 
         return [
@@ -105,9 +126,7 @@ class TeamPerformanceService
 
     /**
      * One person's figures across every team they worked in, by the same
-     * rules as the report: only cycles they resolved or whose breach was
-     * charged to them, and only breaches attributed to them count against
-     * them.
+     * rules as the report.
      *
      * @return array{summary: array<string, mixed>, last30: array<string, mixed>, teams: array<int, array<string, mixed>>, priorities: array<int, array<string, mixed>>, holds: array<string, mixed>, holds_last30: array<string, mixed>}
      */
@@ -116,24 +135,17 @@ class TeamPerformanceService
         // Every HR record of the person counts (see Employee::personIds()).
         $ids = $employee->personIds();
 
-        $cycles = TicketSlaCycle::query()
-            ->whereNotNull('ended_at')
-            ->where(fn (Builder $q) => $q->whereIn('breach_employee_id', $ids)
-                ->orWhereHas('assignments', fn (Builder $a) => $a->whereIn('employee_id', $ids)))
-            ->with(['team.ticketType', 'workCalendar', 'assignments.employee', 'breachEmployee'])
-            ->get();
-
-        $rows = $cycles
-            ->map(fn (TicketSlaCycle $cycle): array => $this->describe($cycle, $cycles))
+        $rows = $this->rows(TicketSlaCycle::query()
+            ->whereHas('assignments', fn (Builder $a) => $a->whereIn('employee_id', $ids)))
             ->filter(fn (array $row): bool => $row['counts']
-                && (in_array($row['resolver']?->id, $ids, true) || in_array($row['charged']?->id, $ids, true)))
+                && ($row['resolver']?->personKey() === $employee->personKey() || $this->isLate($row, $employee)))
             ->values();
 
         $since = now()->subDays(30);
 
         return [
             'summary' => $this->personFigures($rows, $employee),
-            'last30' => $this->personFigures($rows->filter(fn (array $row): bool => $row['ended_at'] >= $since), $employee),
+            'last30' => $this->personFigures($rows->filter(fn (array $row): bool => $row['ended_at'] === null || $row['ended_at'] >= $since), $employee),
             'teams' => $rows->groupBy('team_id')
                 ->map(fn (Collection $group): array => [
                     'name' => $group->first()['team_name'],
@@ -180,7 +192,8 @@ class TeamPerformanceService
     }
 
     /**
-     * Requests on the person's plate right now (team model only).
+     * Requests on the person's plate right now, and those they are late on
+     * themselves.
      *
      * @return array{active: int, breached: int}
      */
@@ -193,31 +206,99 @@ class TeamPerformanceService
 
         return [
             'active' => (clone $query)->count(),
-            'breached' => (clone $query)->where('sla_breached', true)->count(),
+            'breached' => TicketSlaCycle::query()
+                ->running()
+                ->where('exempted', false)
+                ->whereIn('ticket_id', (clone $query)->select('id'))
+                ->with(['workCalendar', 'assignments.employee'])
+                ->get()
+                ->filter(fn (TicketSlaCycle $cycle): bool => $this->workflow->latePeople($cycle)
+                    ->contains(fn (Employee $late): bool => $late->personKey() === $employee->personKey()))
+                ->count(),
         ];
     }
 
     /**
-     * @param  Collection<int, array<string, mixed>>  $rows  counted rows involving the person
+     * The same figures for any set of requests (dashboard).
+     *
+     * @return array<string, mixed>
+     */
+    public function figuresFor(Builder $tickets, CarbonInterface $from, CarbonInterface $to): array
+    {
+        return $this->aggregate($this->rows(TicketSlaCycle::query()->whereIn('ticket_id', $tickets->select('tickets.id')), $from, $to));
+    }
+
+    /**
+     * Cycles of the period as flat records. Without a period: all.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function rows(Builder $query, ?CarbonInterface $from = null, ?CarbonInterface $to = null): Collection
+    {
+        $open = fn (Builder $q): Builder => $q->whereNull('ended_at')->where(fn (Builder $w) => $w
+            ->whereNotNull('resolved_at')
+            ->orWhere('resolution_breached', true)
+            ->orWhere('resolution_due_at', '<', now()));
+
+        $cycles = $query
+            ->where(function (Builder $q) use ($from, $to, $open): void {
+                $q->where(fn (Builder $ended) => $ended->whereNotNull('ended_at')
+                    ->when($from, fn (Builder $w) => $w->where('ended_at', '>=', $from))
+                    ->when($to, fn (Builder $w) => $w->where('ended_at', '<=', $to)));
+
+                if ($to === null || $to >= now()) {
+                    $q->orWhere($open);
+                }
+            })
+            ->with(['team.ticketType', 'workCalendar', 'assignments.employee.company'])
+            ->get();
+
+        $next = TicketSlaCycle::query()
+            ->whereIn('ticket_id', $cycles->pluck('ticket_id')->unique())
+            ->where('cycle_no', '>', 1)
+            ->get(['ticket_id', 'cycle_no', 'team_id'])
+            ->mapWithKeys(fn (TicketSlaCycle $cycle): array => ["{$cycle->ticket_id}:{$cycle->cycle_no}:{$cycle->team_id}" => true])
+            ->all();
+
+        return $cycles->map(fn (TicketSlaCycle $cycle): array => $this->describe($cycle, $next))->toBase();
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function isLate(array $row, Employee $employee): bool
+    {
+        return $row['late']->contains(fn (Employee $late): bool => $late->personKey() === $employee->personKey());
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $rows
+     */
+    private function requests(Collection $rows): int
+    {
+        return $rows->pluck('ticket_id')->unique()->count();
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $rows  counted rows the person resolved or was late on
      * @return array<string, mixed>
      */
     private function personFigures(Collection $rows, Employee $employee): array
     {
-        $total = $rows->count();
-        $ids = $employee->personIds();
-        $charged = $rows->filter(fn (array $row): bool => in_array($row['charged']?->id, $ids, true))->count();
-        $resolved = $rows->filter(fn (array $row): bool => in_array($row['resolver']?->id, $ids, true));
+        $total = $this->requests($rows);
+        $late = $this->requests($rows->filter(fn (array $row): bool => $this->isLate($row, $employee)));
+        $resolved = $rows->filter(fn (array $row): bool => $row['resolver']?->personKey() === $employee->personKey());
         $scores = $resolved->pluck('satisfaction')->filter();
-        $minutes = $resolved->pluck('resolution_minutes')->filter(fn ($m) => $m !== null);
+        $minutes = $resolved->pluck('resolver_minutes')->filter(fn ($m) => $m !== null);
 
         return [
             'total' => $total,
-            'on_time' => $total - $charged,
-            'personal_breaches' => $charged,
-            'compliance' => $total > 0 ? round(($total - $charged) / $total * 100, 1) : null,
+            'on_time' => $total - $late,
+            'personal_breaches' => $late,
+            'compliance' => $total > 0 ? round(($total - $late) / $total * 100, 1) : null,
             'target' => $total > 0 ? round($rows->avg('threshold'), 1) : null,
-            'resolved' => $resolved->count(),
-            'reopened' => $resolved->where('reopened', true)->count(),
+            'resolved' => $this->requests($resolved),
+            'reopened' => $this->requests($resolved->where('reopened', true)),
             'rejections' => $resolved->sum('rejections'),
             'satisfaction' => $scores->isNotEmpty() ? round($scores->avg(), 2) : null,
             'rated' => $scores->count(),
@@ -228,26 +309,29 @@ class TeamPerformanceService
     /**
      * One flat record per cycle with everything the aggregations need.
      *
-     * @param  Collection<int, TicketSlaCycle>  $all
+     * @param  array<string, true>  $next  existing cycles as "ticket:no:team"
      * @return array<string, mixed>
      */
-    private function describe(TicketSlaCycle $cycle, Collection $all): array
+    private function describe(TicketSlaCycle $cycle, array $next): array
     {
-        $counts = $cycle->outcome?->countsForPerformance() && ! $cycle->exempted;
-        $breached = $counts && $cycle->outcome === SlaCycleOutcomeEnum::Breached;
-        $resolver = $cycle->resolved_at ? $cycle->assignments->sortBy('started_at')->last()?->employee : null;
+        $overdue = $cycle->resolution_breached
+            || ($cycle->isOpen() && ! $cycle->isPaused() && $cycle->resolution_due_at->isPast());
 
-        $reopened = $counts && TicketSlaCycle::query()
-            ->where('ticket_id', $cycle->ticket_id)
-            ->where('cycle_no', $cycle->cycle_no + 1)
-            ->where('team_id', $cycle->team_id)
-            ->exists();
+        $counts = ! $cycle->exempted && match ($cycle->outcome) {
+            SlaCycleOutcomeEnum::OnTime, SlaCycleOutcomeEnum::Breached => true,
+            // Cancelling a late request does not undo the delay.
+            SlaCycleOutcomeEnum::Cancelled => $overdue,
+            // Still open: late already, or waiting for the confirmation.
+            null => $overdue || $cycle->resolved_at !== null,
+            default => false,
+        };
 
-        $resolutionMinutes = $counts && $cycle->resolved_at
-            ? max(0, $this->calculator->workingMinutesBetween($cycle->started_at, $cycle->resolved_at, $cycle->workCalendar) - $cycle->paused_minutes)
-            : null;
+        $breached = $counts && $overdue;
+        $late = $breached ? $this->workflow->latePeople($cycle) : collect();
+        $resolver = $counts && $cycle->resolved_at ? $cycle->assignments->sortBy('started_at')->last()?->employee : null;
 
         return [
+            'ticket_id' => $cycle->ticket_id,
             'team_id' => $cycle->team_id,
             'team_name' => $cycle->team?->name ?? '—',
             'priority' => $cycle->priority,
@@ -257,15 +341,26 @@ class TeamPerformanceService
             'counts' => $counts,
             'breached' => $breached,
             'response_breached' => $counts && $cycle->response_breached,
-            'attribution' => $breached ? $cycle->breach_attribution : null,
-            'charged' => $breached && $cycle->breach_attribution === BreachAttributionEnum::Person ? $cycle->breachEmployee : null,
-            'resolver' => $counts ? $resolver : null,
+            'attribution' => match (true) {
+                ! $breached => null,
+                $late->isNotEmpty() => BreachAttributionEnum::Person,
+                $cycle->assignments->unique(fn (TicketAssignment $assignment): string => $assignment->employee?->personKey() ?? '')->count() > 1 => BreachAttributionEnum::Handover,
+                default => BreachAttributionEnum::Dispatch,
+            },
+            'late' => $late,
+            'resolver' => $resolver,
             'exempted' => $cycle->exempted,
-            'cancelled_after_breach' => $cycle->outcome === SlaCycleOutcomeEnum::Cancelled && $cycle->resolution_breached,
-            'reopened' => $reopened,
+            'cancelled_after_breach' => $cycle->resolution_breached
+                && in_array($cycle->outcome, [SlaCycleOutcomeEnum::Cancelled, SlaCycleOutcomeEnum::Rejected], true),
+            'reopened' => $counts && isset($next[$cycle->ticket_id.':'.($cycle->cycle_no + 1).':'.$cycle->team_id]),
             'rejections' => $counts ? $cycle->resolution_rejections : 0,
             'satisfaction' => $counts ? $cycle->satisfaction_score : null,
-            'resolution_minutes' => $resolutionMinutes,
+            'resolution_minutes' => $counts && $cycle->resolved_at
+                ? max(0, $this->calculator->workingMinutesBetween($cycle->started_at, $cycle->resolved_at, $cycle->workCalendar) - $cycle->paused_minutes)
+                : null,
+            'resolver_minutes' => $resolver === null ? null : (int) $cycle->assignments
+                ->filter(fn (TicketAssignment $assignment): bool => $assignment->employee?->personKey() === $resolver->personKey())
+                ->sum(fn (TicketAssignment $assignment): int => $this->workflow->heldMinutes($assignment, $cycle)),
         ];
     }
 
@@ -276,24 +371,32 @@ class TeamPerformanceService
     private function aggregate(Collection $rows): array
     {
         $counted = $rows->where('counts', true);
-        $total = $counted->count();
-        $breached = $counted->where('breached', true)->count();
+        $total = $this->requests($counted);
+        $late = $counted->where('breached', true);
+        $breached = $this->requests($late);
+        $reopened = $this->requests($counted->where('reopened', true));
         $scores = $counted->pluck('satisfaction')->filter();
         $minutes = $counted->pluck('resolution_minutes')->filter(fn ($m) => $m !== null);
+
+        // One owner per request, so the split adds up to the total.
+        $owners = $late->groupBy('ticket_id')->map(fn (Collection $group): BreachAttributionEnum => collect([
+            BreachAttributionEnum::Person, BreachAttributionEnum::Handover, BreachAttributionEnum::Dispatch,
+        ])->first(fn (BreachAttributionEnum $owner): bool => $group->contains('attribution', $owner)));
 
         return [
             'total' => $total,
             'on_time' => $total - $breached,
             'breached' => $breached,
             'compliance' => $total > 0 ? round(($total - $breached) / $total * 100, 1) : null,
-            'response_breached' => $counted->where('response_breached', true)->count(),
-            'personal_breaches' => $counted->where('attribution', BreachAttributionEnum::Person)->count(),
-            'handover_breaches' => $counted->where('attribution', BreachAttributionEnum::Handover)->count(),
-            'dispatch_delays' => $counted->where('attribution', BreachAttributionEnum::Dispatch)->count(),
-            'exempted' => $rows->where('exempted', true)->count(),
-            'cancelled_after_breach' => $rows->where('cancelled_after_breach', true)->count(),
-            'reopened' => $counted->where('reopened', true)->count(),
-            'reopen_rate' => $total > 0 ? round($counted->where('reopened', true)->count() / $total * 100, 1) : null,
+            'target' => $total > 0 ? round($counted->avg('threshold'), 1) : null,
+            'response_breached' => $this->requests($counted->where('response_breached', true)),
+            'personal_breaches' => $owners->filter(fn ($owner): bool => $owner === BreachAttributionEnum::Person)->count(),
+            'handover_breaches' => $owners->filter(fn ($owner): bool => $owner === BreachAttributionEnum::Handover)->count(),
+            'dispatch_delays' => $owners->filter(fn ($owner): bool => $owner === BreachAttributionEnum::Dispatch)->count(),
+            'exempted' => $this->requests($rows->where('exempted', true)),
+            'cancelled_after_breach' => $this->requests($rows->where('cancelled_after_breach', true)),
+            'reopened' => $reopened,
+            'reopen_rate' => $total > 0 ? round($reopened / $total * 100, 1) : null,
             'rejections' => $counted->sum('rejections'),
             'satisfaction' => $scores->isNotEmpty() ? round($scores->avg(), 2) : null,
             'rated' => $scores->count(),
@@ -302,8 +405,8 @@ class TeamPerformanceService
     }
 
     /**
-     * Personal score: cycles the person resolved plus any breach charged to
-     * them (a breach can sit with someone who handed over later).
+     * Personal score: requests the person resolved plus those they were
+     * late on (they may have handed it over since).
      *
      * @param  Collection<int, array<string, mixed>>  $rows
      * @return array<int, array<string, mixed>>
@@ -313,50 +416,22 @@ class TeamPerformanceService
         $people = [];
 
         foreach ($rows->where('counts', true) as $index => $row) {
-            foreach (array_filter([$row['resolver'], $row['charged']]) as $employee) {
+            foreach ($row['late']->concat([$row['resolver']])->filter() as $employee) {
                 /** @var Employee $employee */
-                // One row per person across their HR records.
-                $people[$this->personKey($employee)] ??= ['employee' => $employee, 'cycles' => [], 'resolved' => [], 'charged' => 0];
-                $people[$this->personKey($employee)]['cycles'][$index] = true;
-            }
-
-            if ($row['resolver']) {
-                $people[$this->personKey($row['resolver'])]['resolved'][] = $row;
-            }
-
-            if ($row['charged']) {
-                $people[$this->personKey($row['charged'])]['charged']++;
+                // One entry per person across their HR records.
+                $people[$employee->personKey()] ??= ['employee' => $employee, 'rows' => []];
+                $people[$employee->personKey()]['rows'][$index] = $row;
             }
         }
 
         return collect($people)
-            ->map(function (array $person): array {
-                $total = count($person['cycles']);
-                $resolved = collect($person['resolved']);
-                $scores = $resolved->pluck('satisfaction')->filter();
-                $minutes = $resolved->pluck('resolution_minutes')->filter(fn ($m) => $m !== null);
-
-                return [
-                    'name' => $person['employee']->name,
-                    'company' => $person['employee']->company?->name ?? $person['employee']->company_name,
-                    'total' => $total,
-                    'resolved' => $resolved->count(),
-                    'personal_breaches' => $person['charged'],
-                    'compliance' => $total > 0 ? round(($total - $person['charged']) / $total * 100, 1) : null,
-                    'reopened' => $resolved->where('reopened', true)->count(),
-                    'rejections' => $resolved->sum('rejections'),
-                    'satisfaction' => $scores->isNotEmpty() ? round($scores->avg(), 2) : null,
-                    'avg_resolution_minutes' => $minutes->isNotEmpty() ? (int) round($minutes->avg()) : null,
-                ];
-            })
+            ->map(fn (array $person): array => [
+                'name' => $person['employee']->name,
+                'company' => $person['employee']->company?->name ?? $person['employee']->company_name,
+            ] + $this->personFigures(collect($person['rows']), $person['employee']))
             ->sortBy([['compliance', 'asc'], ['name', 'asc']])
             ->values()
             ->all();
-    }
-
-    private function personKey(Employee $employee): string
-    {
-        return filled($employee->tc_no) ? 'tc:'.$employee->tc_no : 'id:'.$employee->id;
     }
 
     /**
@@ -379,6 +454,7 @@ class TeamPerformanceService
                     'total' => $total,
                     'personal_breaches' => $charged,
                     'compliance' => $total > 0 ? round(($total - $charged) / $total * 100, 1) : null,
+                    'target' => $total > 0 ? round($group->avg('target'), 1) : null,
                 ];
             })
             ->sortBy('name')

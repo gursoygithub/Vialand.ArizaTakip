@@ -42,7 +42,7 @@ These services handle external data synchronization and are scheduled or called 
 | Action | Who | From → To | SLA effect |
 |---|---|---|---|
 | `open` | requester | — → OPEN | cycle 1 starts now; required custom fields enforced |
-| `assign` | team supervisor (or super_admin) | OPEN/ASSIGNED/IN_PROGRESS → ASSIGNED | new assignment period, `remaining_ratio_at_start` recorded, deadline unchanged |
+| `assign` | team supervisor (or super_admin) | OPEN/ASSIGNED/IN_PROGRESS → ASSIGNED | new assignment period, deadline unchanged; the previous holder's `used_minutes` is kept |
 | `selfAssign` | team member, if `allow_self_assign` | OPEN → ASSIGNED | same |
 | `startWork` | assignee | ASSIGNED → IN_PROGRESS | first start stops response clock (`responded_at`, `response_breached`) |
 | `hold` / `resume` | assignee / assignee or supervisor | IN_PROGRESS ⇄ ON_HOLD | `HoldReasonEnum` only; paused working minutes push both deadlines |
@@ -60,9 +60,12 @@ These services handle external data synchronization and are scheduled or called 
 
 ## TeamPerformanceService (Phase 5)
 - `report($from, $to, User $viewer, ['team_ids' => [...], 'ticket_type_id' => ?])` → `summary`, `teams`, `types`, `people`, `companies`
-- Cycles are selected by `ended_at` in range and limited to `teamsVisibleTo($viewer)`
-- **Counts** only `on_time` / `breached` cycles with `exempted = false`; cancelled / rejected / transferred / exempted never count (exempted and "cancelled after breach" are listed separately)
-- **Person**: denominator = cycles they resolved (last assignment of the cycle) ∪ cycles whose breach is charged to them (`breach_attribution = person`); compliance = 1 − charged / denominator. Handover and dispatch breaches are team-only
+- **Rules for managers: `docs/performans-hesaplama.html`; keep both in step**
+- Unit = request (a reopened one counts once). It counts once resolved, or as soon as it is late (also open, and when cancelled late). Rejected, transferred in time and exempted never count
+- Team late = team deadline passed. **Person late** = `TicketWorkflowService::latePeople()`: held the request longer, in total, than `resolution_minutes + grace_minutes` (their clock starts when they get it; holds and waiting for confirmation excluded)
+- `breach_attribution`: person / handover (changed hands) / dispatch (reached the person late); refreshed by the sweep while the request is open
+- After "Çözülmedi" the holder has at least `general.resolution_grace_percent` of the target left (`grace_minutes`)
+- Colours: `TeamPerformanceService::tone()`, gray below 5 requests
 - `personReport(Employee)` → `summary`, `last30` (by `ended_at`), `teams`, `priorities` — same person rules as `report()`, all teams, no viewer filter (the employee page is already scoped); adds `target` (avg cycle `success_threshold`) and `rated`. `currentWorkload(Employee)` → open team tickets held (`ACTIVE_STATUSES`) and those with `sla_breached`
 - Quality: `reopened` (a next cycle on the same team exists) and `resolution_rejections` go to the resolver; satisfaction to the resolver and team; resolution time = working minutes `started_at → resolved_at` minus `paused_minutes`
 

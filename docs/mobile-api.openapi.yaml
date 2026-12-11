@@ -406,6 +406,7 @@ components:
             reopen_until: { type: string, format: date-time, nullable: true }
             closed_at: { type: string, format: date-time, nullable: true }
             sla_response: { type: object, nullable: true, properties: { state: { type: string, enum: [waiting, overdue, met, late] }, label: { type: string }, tone: { type: string } } }
+            assignee_sla: { type: object, nullable: true, description: Sorumlunun kendi süresi; yalnızca sorumluya ve amire, properties: { label: { type: string }, tone: { type: string }, remaining_minutes: { type: integer }, late: { type: boolean } } }
             satisfaction_score: { type: integer, nullable: true }
             sla_cycle: { type: object, nullable: true, description: Yalnızca süre işlerken dolu }
             watchers: { type: array, items: { type: object, properties: { id: { type: integer }, name: { type: string } } } }

@@ -44,9 +44,6 @@ class CreateUser extends CreateRecord
             session()->flash('error', 'Çalışan ID boş olamaz.');
         }
 
-//        $password = substr($data['phone'], -8);
-//
-//        $data['password'] = bcrypt($password);
 
         // 8 hanelik alfanümerik şifre üret
         $this->generatedPassword = Str::random(8);

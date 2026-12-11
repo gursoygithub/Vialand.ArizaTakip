@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Enums\BreachAttributionEnum;
 use App\Enums\TaskStatusEnum;
 use App\Events\TeamTicketSlaBreached;
 use App\Events\TeamTicketSlaWarning;
@@ -78,6 +79,12 @@ class ProcessTeamTicketSla implements ShouldQueue
                     }
                 }
             });
+
+        $this->runningCycles()
+            ->whereNull('paused_since')
+            ->where('resolution_breached', true)
+            ->where('breach_attribution', '!=', BreachAttributionEnum::Person->value)
+            ->chunkById(100, fn ($cycles) => $cycles->each(fn (TicketSlaCycle $cycle) => $workflow->refreshAttribution($cycle, $now)));
 
         $this->runningCycles()
             ->whereNull('paused_since')

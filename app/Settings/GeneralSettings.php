@@ -6,9 +6,6 @@ use Spatie\LaravelSettings\Settings;
 
 class GeneralSettings extends Settings
 {
-
-    public float $sla_threshold; // Değişkenimizi buraya ekledik
-
     /**
      * Days a ticket may wait in "Çözüldü" for the requester's confirmation
      * before it closes automatically. Copied onto the ticket when resolved.
@@ -28,6 +25,12 @@ class GeneralSettings extends Settings
     public int $sla_warning_percent;
 
     /**
+     * Percent of the resolution target that is left, at least, when the
+     * requester answers "Çözülmedi".
+     */
+    public int $resolution_grace_percent;
+
+    /**
      * Hours after an SLA breach before a still-open team ticket is escalated
      * to users with `ticket.sla.escalation`. 0 = off.
      */
@@ -42,6 +45,6 @@ class GeneralSettings extends Settings
 
     public static function group(): string
     {
-        return 'general'; // Grubu 'general' yaptık
+        return 'general';
     }
 }

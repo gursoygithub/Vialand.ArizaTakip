@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\ExemptionReasonEnum;
 use App\Enums\ExemptionStatusEnum;
 use App\Exceptions\TicketWorkflowException;
+use App\Models\Employee;
 use App\Models\SlaExemption;
 use App\Models\TicketSlaCycle;
 use App\Models\User;
@@ -38,7 +39,7 @@ class SlaExemptionService
 
         $employeeIds = $user->employeeIds();
 
-        return in_array((int) $cycle->breach_employee_id, $employeeIds, true)
+        return array_intersect($this->lateEmployeeIds($cycle), $employeeIds) !== []
             || in_array((int) $cycle->team?->supervisor_employee_id, $employeeIds, true);
     }
 
@@ -92,7 +93,7 @@ class SlaExemptionService
         $cycle = $exemption->cycle;
         $team = $cycle->team;
 
-        return ! in_array((int) $cycle->breach_employee_id, $employeeIds, true)
+        return array_intersect($this->lateEmployeeIds($cycle), $employeeIds) === []
             && ! in_array((int) $team->supervisor_employee_id, $employeeIds, true)
             && ! $team->members()->whereKey($employeeIds)->exists();
     }
@@ -109,6 +110,18 @@ class SlaExemptionService
         }
 
         return $this->decide($exemption, $user, ExemptionStatusEnum::Rejected, $note);
+    }
+
+    /**
+     * Everybody charged with the breach, with all their HR records.
+     *
+     * @return array<int, int>
+     */
+    private function lateEmployeeIds(TicketSlaCycle $cycle): array
+    {
+        return app(TicketWorkflowService::class)->latePeople($cycle)
+            ->flatMap(fn (Employee $employee): array => $employee->personIds())
+            ->all();
     }
 
     /**

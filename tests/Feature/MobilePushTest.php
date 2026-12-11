@@ -173,6 +173,22 @@ class MobilePushTest extends TestCase
         Bus::assertDispatched(SendPush::class, fn (SendPush $job): bool => $job->payload['body'] === '[→ EKIP UYESI] '.TeamTicketEventEnum::Assigned->description());
     }
 
+    public function test_several_people_can_be_named(): void
+    {
+        Bus::fake([SendPush::class]);
+        [, $first] = $this->person(self::ONLY);
+        [, $second] = $this->person('MAHAMOUD BRAHIM ADOUM');
+        collect([$first, $second, $this->supervisor])->each(fn (User $user) => $this->phone($user));
+        config(['services.firebase.push_only_to' => self::ONLY.', MAHAMOUD BRAHIM ADOUM, OLMAYAN KİŞİ']);
+
+        $this->open();
+        $this->assertSame([self::ONLY.':opened', 'MAHAMOUD BRAHIM ADOUM:opened'], $this->queued());
+
+        $fcm = $this->firebase();
+        collect([$first, $second, $this->supervisor])->each(fn (User $user) => $fcm->deliver(FcmToken::firstWhere('user_id', $user->id), $this->payload()));
+        $this->assertCount(2, $this->sent);
+    }
+
     public function test_nobody_is_reached_when_the_name_is_unknown_or_shared(): void
     {
         Bus::fake([SendPush::class]);

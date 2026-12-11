@@ -33,7 +33,7 @@ use Throwable;
  * account file (services.firebase); without the file nothing is sent.
  *
  * With services.firebase.push_only_to set (test sites), phone pushes meant
- * for anybody go to that one person instead, like mail.always_to for mail.
+ * for anybody go to the people named there instead, like mail.always_to.
  */
 class FcmService
 {
@@ -54,17 +54,11 @@ class FcmService
             return;
         }
 
-        $recipient = $user;
-        $text = $mobile->body;
+        $restricted = self::isRestricted();
+        $recipients = $restricted ? self::onlyRecipients()->pluck('id')->all() : [$user->id];
+        $text = $restricted ? '[→ '.($user->employee?->name ?? $user->name).'] '.$mobile->body : $mobile->body;
 
-        if (self::isRestricted()) {
-            $recipient = self::onlyRecipient();
-            $text = '[→ '.($user->employee?->name ?? $user->name).'] '.$text;
-        }
-
-        if ($recipient !== null) {
-            $this->queue(FcmToken::MOBILE, [$recipient->id], ['title' => $mobile->title, 'body' => $text, 'data' => $mobile->data()]);
-        }
+        $this->queue(FcmToken::MOBILE, $recipients, ['title' => $mobile->title, 'body' => $text, 'data' => $mobile->data()]);
     }
 
     /**
@@ -97,7 +91,7 @@ class FcmService
 
         // Last gate: whatever was queued, a restricted site never reaches
         // anybody else's phone.
-        if ($mobile && self::isRestricted() && (int) $token->user_id !== (int) self::onlyRecipient()?->id) {
+        if ($mobile && self::isRestricted() && ! self::onlyRecipients()->contains('id', $token->user_id)) {
             return;
         }
 
@@ -139,18 +133,34 @@ class FcmService
     }
 
     /**
-     * The one person phone pushes may reach, by exact name among active
-     * personnel. Nobody when the name is unknown or shared.
+     * Names in push_only_to, separated by commas.
+     *
+     * @return array<int, string>
      */
-    public static function onlyRecipient(): ?User
+    public static function onlyNames(): array
     {
-        $people = Employee::query()
-            ->where('status', ActiveStatusEnum::ACTIVE)
-            ->where('name', trim((string) config('services.firebase.push_only_to')))
-            ->limit(2)
-            ->get();
+        return array_values(array_unique(array_filter(array_map('trim', explode(',', (string) config('services.firebase.push_only_to'))))));
+    }
 
-        return $people->count() === 1 ? $people->first()->panelUser() : null;
+    /**
+     * The only people phone pushes may reach, by exact name among active
+     * personnel. A name that is unknown or shared reaches nobody.
+     *
+     * @return Collection<int, User>
+     */
+    public static function onlyRecipients(): Collection
+    {
+        return collect(self::onlyNames())
+            ->map(fn (string $name): Collection => Employee::query()
+                ->where('status', ActiveStatusEnum::ACTIVE)
+                ->where('name', $name)
+                ->limit(2)
+                ->get())
+            ->filter(fn (Collection $people): bool => $people->count() === 1)
+            ->map(fn (Collection $people): ?User => $people->first()->panelUser())
+            ->filter()
+            ->unique('id')
+            ->values();
     }
 
     /**

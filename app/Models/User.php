@@ -3,13 +3,9 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasEmailStatus;
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Enums\BooleanStatusEnum;
 use App\Enums\ManagerStatusEnum;
 use App\Enums\UserStatusEnum;
-use App\Enums\UserTypeEnum;
-use App\Mail\SendPasswordToUser;
-use App\Notifications\UserCreated;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\HasDatabaseNotifications;
@@ -140,13 +136,6 @@ class User extends Authenticatable implements FilamentUser
     {
         // dont return sa user
         return parent::query()->where('username', '!=', config('app.admin.username'));
-//        $hasPermission = auth()->user()->hasRole('super_admin') || auth()->user()->can('view_all_users');
-//
-//        if ($hasPermission) {
-//            return parent::query();
-//        } else {
-//            return parent::query()->where('created_by', auth()->id());
-//        }
     }
 
     protected static $logName = 'users';
@@ -286,16 +275,4 @@ class User extends Authenticatable implements FilamentUser
         return count($ids) === 1 ? $ids[0] : null;
     }
 
-
-    // send mail to user after creation
-//    protected static function booted()
-//    {
-//        static::created(function ($user) {
-//            $password = Str::substr($user->phone, -8);
-//            //$password =  Str::mask($user->phone, '*', 0, strlen($user->tc_no) - 4);
-//            //$password =  Str::mask($user->tc_no, '*', 0, strlen($user->tc_no) - 4);
-//            // Send welcome email or notification
-//            Mail::to($user->email)->send(new SendPasswordToUser($user, $password));
-//        });
-//    }
 }

@@ -5,7 +5,7 @@
 @php
     $s = $report['summary'];
     $pct = fn ($v) => $v === null ? '—' : '%'.number_format($v, 1, ',', '.');
-    $tone = fn ($v) => $v === null ? '#6b7280' : ($v >= 90 ? '#15803d' : ($v >= 75 ? '#b45309' : '#b91c1c'));
+    $tone = fn (array $r) => ['success' => '#15803d', 'warning' => '#b45309', 'danger' => '#b91c1c'][\App\Services\TeamPerformanceService::tone($r['compliance'], $r['target'], $r['total'])] ?? '#6b7280';
     $cell = 'padding:8px 10px;border-bottom:1px solid rgba(148,163,184,.25);text-align:left;white-space:nowrap;';
     $head = $cell.'font-size:.75rem;letter-spacing:.03em;text-transform:none;opacity:.7;font-weight:600;';
     $num = 'padding:8px 10px;border-bottom:1px solid rgba(148,163,184,.25);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;';
@@ -18,7 +18,7 @@
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;">
         @foreach ([
-            [__('ui.report_compliance'), $pct($s['compliance']), $tone($s['compliance']), __('ui.report_compliance_hint', ['on' => $s['on_time'], 'total' => $s['total']])],
+            [__('ui.report_compliance'), $pct($s['compliance']), $tone($s), __('ui.report_compliance_hint', ['on' => $s['on_time'], 'total' => $s['total']])],
             [__('ui.report_breached'), $s['breached'], $s['breached'] > 0 ? '#b91c1c' : '#15803d', __('ui.report_breach_split', ['person' => $s['personal_breaches'], 'handover' => $s['handover_breaches'], 'dispatch' => $s['dispatch_delays']])],
             [__('ui.report_response_breached'), $s['response_breached'], $s['response_breached'] > 0 ? '#b45309' : '#15803d', __('ui.report_response_hint')],
             [__('ui.report_reopen_rate'), $pct($s['reopen_rate']), '#374151', __('ui.report_reopen_hint', ['count' => $s['reopened'], 'rejections' => $s['rejections']])],
@@ -54,7 +54,7 @@
                         <td style="{{ $cell }}font-weight:600;">{{ $row['name'] }}</td>
                         <td style="{{ $cell }}">{{ $row['type'] }}</td>
                         <td style="{{ $num }}">{{ $row['total'] }}</td>
-                        <td style="{{ $num }}font-weight:700;color:{{ $tone($row['compliance']) }};">{{ $pct($row['compliance']) }}</td>
+                        <td style="{{ $num }}font-weight:700;color:{{ $tone($row) }};">{{ $pct($row['compliance']) }}</td>
                         <td style="{{ $num }}">{{ $row['response_breached'] }}</td>
                         <td style="{{ $num }}">{{ $row['dispatch_delays'] }}</td>
                         <td style="{{ $num }}">{{ $row['handover_breaches'] }}</td>
@@ -78,8 +78,8 @@
                     <th style="{{ $head }}">{{ __('ui.company') }}</th>
                     <th style="{{ $head }}text-align:right;">{{ __('ui.report_sealed') }}</th>
                     <th style="{{ $head }}text-align:right;">{{ __('ui.report_personal_breaches') }}</th>
-                    <th style="{{ $head }}text-align:right;">{{ __('ui.report_compliance') }}</th>
-                    <th style="{{ $head }}text-align:right;">{{ __('ui.report_avg_resolution') }}</th>
+                    <th style="{{ $head }}text-align:right;">{{ __('ui.report_performance') }}</th>
+                    <th style="{{ $head }}text-align:right;">{{ __('ui.report_avg_own_time') }}</th>
                     <th style="{{ $head }}text-align:right;">{{ __('ui.report_reopened') }}</th>
                     <th style="{{ $head }}text-align:right;">{{ __('ui.report_rejections') }}</th>
                     <th style="{{ $head }}text-align:right;">{{ __('ui.report_satisfaction') }}</th>
@@ -91,7 +91,7 @@
                         <td style="{{ $cell }}">{{ $row['company'] ?? '—' }}</td>
                         <td style="{{ $num }}">{{ $row['total'] }}</td>
                         <td style="{{ $num }}">{{ $row['personal_breaches'] }}</td>
-                        <td style="{{ $num }}font-weight:700;color:{{ $tone($row['compliance']) }};">{{ $pct($row['compliance']) }}</td>
+                        <td style="{{ $num }}font-weight:700;color:{{ $tone($row) }};">{{ $pct($row['compliance']) }}</td>
                         <td style="{{ $num }}">{{ $minutes($row['avg_resolution_minutes']) }}</td>
                         <td style="{{ $num }}">{{ $row['reopened'] }}</td>
                         <td style="{{ $num }}">{{ $row['rejections'] }}</td>
@@ -119,7 +119,7 @@
                         <tr>
                             <td style="{{ $cell }}">{{ $row['name'] }}</td>
                             <td style="{{ $num }}">{{ $row['total'] }}</td>
-                            <td style="{{ $num }}font-weight:700;color:{{ $tone($row['compliance']) }};">{{ $pct($row['compliance']) }}</td>
+                            <td style="{{ $num }}font-weight:700;color:{{ $tone($row) }};">{{ $pct($row['compliance']) }}</td>
                         </tr>
                     @empty
                         <tr><td colspan="3" style="{{ $cell }}opacity:.7;">{{ __('ui.report_empty') }}</td></tr>
