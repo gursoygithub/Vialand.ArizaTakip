@@ -157,10 +157,15 @@ class TeamOrgUnitsTest extends TestCase
         $this->person($this->unit, assignment: ['startDate' => now()->addDay()->toDateString()]);
         $this->sync();
 
-        $this->person($this->unit, attributes: ['email' => 'kisi@kurum-disi.invalid']);
+        $this->assertSame([], $this->memberIds());
+    }
+
+    public function test_people_without_a_company_email_join_too(): void
+    {
+        $person = $this->person($this->unit, attributes: ['email' => 'kisi@kurum-disi.invalid']);
         $this->sync();
 
-        $this->assertSame([], $this->memberIds());
+        $this->assertSame([$person->id], $this->memberIds());
     }
 
     public function test_hand_picked_outsiders_stay_and_the_supervisor_is_not_listed(): void

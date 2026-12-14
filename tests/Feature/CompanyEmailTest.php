@@ -92,7 +92,7 @@ class CompanyEmailTest extends TestCase
         Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => $context['address'] === 'ali@gmail.com')->once();
     }
 
-    public function test_team_people_need_a_company_address(): void
+    public function test_team_people_without_a_company_address_are_added_but_get_no_mail(): void
     {
         $this->actingAs($this->admin());
         $type = TicketType::factory()->create();
@@ -107,10 +107,9 @@ class CompanyEmailTest extends TestCase
                 'members' => [$personal->id],
             ])
             ->call('create')
-            ->assertHasFormErrors(['members'])
-            ->assertSee('Ulaş Demir');
+            ->assertHasNoFormErrors();
 
-        $this->assertDatabaseMissing('teams', ['name' => 'Yazılım Ekibi']);
+        $this->assertTrue(Team::where('name', 'Yazılım Ekibi')->sole()->members->contains($personal));
     }
 
     public function test_team_screens_name_people_without_a_company_address(): void

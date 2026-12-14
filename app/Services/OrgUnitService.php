@@ -8,7 +8,6 @@ use App\Models\Employee;
 use App\Models\OrgUnit;
 use App\Models\Team;
 use App\Models\Ticket;
-use App\Support\CompanyEmail;
 use Carbon\CarbonImmutable;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Collection;
@@ -223,7 +222,8 @@ class OrgUnitService
      * units leaves the team at once, also when they had been picked by hand
      * (while they were in the unit: "both"); their open requests stay with
      * them and the supervisor is told. People picked by hand from elsewhere
-     * stay. As on the screen, nobody joins without a company e-mail address.
+     * stay. People without a company e-mail join too: they get the bell and
+     * the phone, only no mail (flagged on the screen).
      *
      * @return array{added: int, removed: int}
      */
@@ -247,7 +247,7 @@ class OrgUnitService
 
         $taken = $members->map(fn (Employee $employee): string => $employee->personKey())->push($supervisor)->filter()->all();
         $add = $inUnits
-            ->filter(fn (Employee $employee): bool => CompanyEmail::isCorporate($employee->email) && ! in_array($employee->personKey(), $taken, true))
+            ->reject(fn (Employee $employee): bool => in_array($employee->personKey(), $taken, true))
             ->pluck('id')
             ->all();
 

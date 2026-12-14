@@ -196,9 +196,9 @@ class TeamManagementTest extends TestCase
         $this->get(TeamResource::getUrl('index'))->assertForbidden();
     }
 
-    public function test_member_without_email_cannot_be_added_to_a_team(): void
+    public function test_people_without_email_can_be_added_and_are_flagged(): void
     {
-        $supervisor = Employee::factory()->create();
+        $supervisor = Employee::factory()->create(['email' => '']);
         $withEmail = Employee::factory()->create();
         $withoutEmail = Employee::factory()->create(['name' => 'MAİLSİZ KİŞİ', 'email' => '']);
 
@@ -210,21 +210,23 @@ class TeamManagementTest extends TestCase
                 'members' => [$withEmail->id, $withoutEmail->id],
             ])
             ->call('create')
-            ->assertHasFormErrors(['members'])
-            ->assertSee('MAİLSİZ KİŞİ');
+            ->assertHasNoFormErrors();
 
-        $this->assertDatabaseMissing(Team::class, ['name' => 'Elektrik Ekibi']);
-    }
-
-    public function test_supervisor_without_email_is_rejected_on_edit(): void
-    {
-        $team = Team::factory()->create(['ticket_type_id' => $this->type->id]);
-        $withoutEmail = Employee::factory()->create(['email' => '']);
+        $team = Team::where('name', 'Elektrik Ekibi')->sole();
+        $this->assertTrue($team->supervisor->is($supervisor));
+        $this->assertCount(2, $team->members);
 
         Livewire::test(EditTeam::class, ['record' => $team->getRouteKey()])
+            ->assertSee(__('ui.team_people_without_email_named', ['names' => 'MAİLSİZ KİŞİ']), false);
+    }
+
+    public function test_warning_shows_while_choosing_before_saving(): void
+    {
+        $withoutEmail = Employee::factory()->create(['name' => 'MAİLSİZ AMİR', 'email' => '']);
+
+        Livewire::test(CreateTeam::class)
             ->fillForm(['supervisor_employee_id' => $withoutEmail->id])
-            ->call('save')
-            ->assertHasFormErrors(['supervisor_employee_id']);
+            ->assertSee(__('ui.team_people_without_email_named', ['names' => 'MAİLSİZ AMİR']), false);
     }
 
     public function test_team_list_warns_about_people_without_email(): void

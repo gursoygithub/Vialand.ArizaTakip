@@ -10,7 +10,6 @@ use App\Models\OrgUnit;
 use App\Models\Team;
 use App\Services\OrgUnitService;
 use App\Support\CompanyEmail;
-use Closure;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
@@ -95,26 +94,6 @@ class TeamResource extends Resource
             ->when($keep !== [], fn (Builder $w) => $w->orWhereIn('employees.id', $keep)));
     }
 
-    /**
-     * Team people are reached by e-mail and log in through the account that
-     * shares their e-mail, so someone without a company address would get
-     * nothing (mail only goes to the domains on Sistem Ayarları).
-     */
-    private static function requireEmail(): Closure
-    {
-        return fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-            $names = Employee::query()
-                ->whereKey((array) $value)
-                ->get(['id', 'name', 'email'])
-                ->reject(fn (Employee $employee): bool => CompanyEmail::isCorporate($employee->email))
-                ->pluck('name');
-
-            if ($names->isNotEmpty()) {
-                $fail(__('ui.team_people_need_email', ['names' => $names->implode(', ')]));
-            }
-        };
-    }
-
     public static function form(Form $form): Form
     {
         return $form
@@ -151,10 +130,10 @@ class TeamResource extends Resource
                             ->getOptionLabelFromRecordUsing(fn (Employee $record): string => self::employeeLabel($record))
                             ->searchable(['name', 'email'])
                             ->required()
-                            ->rule(self::requireEmail())
-                            ->hint(fn (?Team $record): ?string => self::peopleProblem($record?->supervisor ? collect([$record->supervisor]) : collect()))
+                            ->live()
+                            ->hint(fn (mixed $state): ?string => self::chosenPeopleProblem($state))
                             ->hintColor('danger')
-                            ->hintIcon(fn (?Team $record): ?string => self::peopleProblem($record?->supervisor ? collect([$record->supervisor]) : collect()) ? 'heroicon-m-exclamation-triangle' : null)
+                            ->hintIcon(fn (mixed $state): ?string => self::chosenPeopleProblem($state) ? 'heroicon-m-exclamation-triangle' : null)
                             ->validationMessages(['required' => __('ui.required')]),
 
                         Forms\Components\Select::make('work_calendar_id')
@@ -184,10 +163,10 @@ class TeamResource extends Resource
                             ))
                             ->saveRelationshipsUsing(fn (Team $record, ?array $state) => self::saveManualMembers($record, $state ?? []))
                             ->helperText(fn (): ?string => OrgUnit::query()->exists() ? __('ui.team_members_manual_help') : null)
-                            ->rule(self::requireEmail())
-                            ->hint(fn (?Team $record): ?string => self::peopleProblem($record?->members ?? collect()))
+                            ->live()
+                            ->hint(fn (mixed $state): ?string => self::chosenPeopleProblem($state))
                             ->hintColor('danger')
-                            ->hintIcon(fn (?Team $record): ?string => self::peopleProblem($record?->members ?? collect()) ? 'heroicon-m-exclamation-triangle' : null)
+                            ->hintIcon(fn (mixed $state): ?string => self::chosenPeopleProblem($state) ? 'heroicon-m-exclamation-triangle' : null)
                             ->columnSpanFull(),
 
                         Forms\Components\Textarea::make('description')
@@ -422,6 +401,17 @@ class TeamResource extends Resource
     private static function teamPeople(Team $team): Collection
     {
         return collect([$team->supervisor])->filter()->merge($team->members);
+    }
+
+    /**
+     * The warning for whoever is picked right now, so it shows while
+     * choosing, not only after saving.
+     */
+    private static function chosenPeopleProblem(mixed $state): ?string
+    {
+        $ids = array_filter(array_map('intval', (array) $state));
+
+        return $ids === [] ? null : self::peopleProblem(Employee::query()->whereKey($ids)->get(['id', 'name', 'email', 'status']));
     }
 
     /**
