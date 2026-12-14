@@ -303,7 +303,8 @@ class Ticket extends Model implements HasMedia
                     ->orWhereHas('assignments', fn (Builder $a) => $a->whereIn('employee_id', $employeeIds))
                     ->orWhereIn('id', DB::table('ticket_watchers')->whereIn('employee_id', $employeeIds)->select('ticket_id'))
                     ->orWhereIn('team_id', DB::table('team_members')->whereIn('employee_id', $employeeIds)->select('team_id'))
-                    ->orWhereIn('team_id', Team::query()->whereIn('supervisor_employee_id', $employeeIds)->select('id'));
+                    ->orWhereIn('team_id', Team::query()->whereIn('supervisor_employee_id', $employeeIds)->select('id'))
+                    ->orWhereIn('team_id', app(\App\Services\DelegationService::class)->delegatedTeamIds($user));
             }
 
             if ($companyIds !== []) {

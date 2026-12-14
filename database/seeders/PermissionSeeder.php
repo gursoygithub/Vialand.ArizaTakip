@@ -62,6 +62,8 @@ class PermissionSeeder extends Seeder
         'view_tc_no',
         // Receives alerts about the system itself (failed backup, HR feed).
         'system.alerts.receive',
+        // May hand own rights to somebody else for a while (Vekaletler).
+        'delegation.grant',
 
         // Dashboard widgets (Shield layer 3; listed for test DB compatibility)
         'widget_RequestOverviewStats',

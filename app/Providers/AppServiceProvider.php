@@ -19,6 +19,7 @@ class AppServiceProvider extends ServiceProvider
     {
         // One request asks for the same units and people several times.
         $this->app->scoped(\App\Services\OrgUnitService::class);
+        $this->app->scoped(\App\Services\DelegationService::class);
 
         $this->app->bind(
             \Filament\Http\Responses\Auth\Contracts\LogoutResponse::class,

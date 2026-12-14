@@ -62,11 +62,9 @@ class TicketCommentService
             ->whereNotNull('changed_by')
             ->distinct()
             ->pluck('changed_by')
-            ->merge([
-                $ticket->created_by,
-                // Nobody on it yet: the team's supervisor answers for it.
-                ($ticket->employee ?? $ticket->team?->supervisor)?->panelUser()?->id,
-            ])
+            ->merge([$ticket->created_by, $ticket->employee?->panelUser()?->id])
+            // Nobody on it yet: the team's supervisor (or who manages the team for them) answers for it.
+            ->merge($ticket->employee === null ? app(DelegationService::class)->supervisorRecipients($ticket->team)->pluck('id') : [])
             ->merge($ticket->watchers()->get()->map(fn (Employee $watcher): ?int => $watcher->panelUser()?->id))
             ->filter()
             ->map(fn ($id): int => (int) $id)

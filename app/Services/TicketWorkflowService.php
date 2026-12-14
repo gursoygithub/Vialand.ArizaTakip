@@ -155,7 +155,7 @@ class TicketWorkflowService
      */
     public function assign(Ticket $ticket, Employee $employee, User $actor, ?string $note = null): Ticket
     {
-        $this->ensureSupervisor($ticket, $actor);
+        $this->ensureSupervisor($ticket, $actor, DelegationService::ASSIGN);
         $this->ensureStatus($ticket, [TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS]);
         $this->ensureCanWorkInTeam($ticket->team, $employee);
 
@@ -249,7 +249,7 @@ class TicketWorkflowService
 
     public function resume(Ticket $ticket, User $actor): Ticket
     {
-        $this->ensureAssigneeOrSupervisor($ticket, $actor);
+        $this->ensureAssigneeOrSupervisor($ticket, $actor, DelegationService::ASSIGN);
         $this->ensureStatus($ticket, [TaskStatusEnum::ON_HOLD]);
 
         return DB::transaction(function () use ($ticket, $actor): Ticket {
@@ -487,7 +487,7 @@ class TicketWorkflowService
             && in_array($ticket->status, [TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED], true)
             && $cycle->responded_at === null;
 
-        if (! $requesterMayCancel && ! $this->isSupervisor($ticket, $actor)) {
+        if (! $requesterMayCancel && ! $this->mayManage($ticket, $actor, DelegationService::CANCEL)) {
             throw TicketWorkflowException::notAllowed();
         }
 
@@ -500,7 +500,7 @@ class TicketWorkflowService
      */
     public function reject(Ticket $ticket, User $actor, RejectionReasonEnum $reason, ?string $note = null): Ticket
     {
-        $this->ensureSupervisor($ticket, $actor);
+        $this->ensureSupervisor($ticket, $actor, DelegationService::REJECT);
         $this->ensureStatus($ticket, [TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED]);
 
         return $this->terminate(
@@ -521,7 +521,7 @@ class TicketWorkflowService
      */
     public function transfer(Ticket $ticket, Team $target, User $actor, string $reason): Ticket
     {
-        $this->ensureSupervisor($ticket, $actor);
+        $this->ensureSupervisor($ticket, $actor, DelegationService::TRANSFER);
         $this->ensureStatus($ticket, [TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS]);
         $this->ensureReason($reason);
 
@@ -1133,11 +1133,11 @@ class TicketWorkflowService
         }
     }
 
-    private function ensureSupervisor(Ticket $ticket, User $actor): void
+    private function ensureSupervisor(Ticket $ticket, User $actor, string $right): void
     {
         $this->ensureTeamTicket($ticket);
 
-        if (! $this->isSupervisor($ticket, $actor)) {
+        if (! $this->mayManage($ticket, $actor, $right)) {
             throw TicketWorkflowException::notAllowed();
         }
     }
@@ -1151,11 +1151,11 @@ class TicketWorkflowService
         }
     }
 
-    private function ensureAssigneeOrSupervisor(Ticket $ticket, User $actor): void
+    private function ensureAssigneeOrSupervisor(Ticket $ticket, User $actor, string $right): void
     {
         $this->ensureTeamTicket($ticket);
 
-        if (! $this->isAssignee($ticket, $actor) && ! $this->isSupervisor($ticket, $actor)) {
+        if (! $this->isAssignee($ticket, $actor) && ! $this->mayManage($ticket, $actor, $right)) {
             throw TicketWorkflowException::notAllowed();
         }
     }
@@ -1182,6 +1182,24 @@ class TicketWorkflowService
 
         return in_array((int) $team->supervisor_employee_id, $ids, true)
             || $team->members()->whereKey($ids)->exists();
+    }
+
+    /**
+     * The supervisor, an administrator, or a delegate holding the right on
+     * the ticket's team (DelegationService).
+     */
+    public function mayManage(Ticket $ticket, User $user, string $right): bool
+    {
+        return $ticket->team !== null && app(DelegationService::class)->may($user, $ticket->team, $right);
+    }
+
+    /**
+     * Supervisor, administrator or a delegate with any right on the team:
+     * follows the team's requests.
+     */
+    public function managesTeam(Ticket $ticket, User $user): bool
+    {
+        return $ticket->team !== null && app(DelegationService::class)->managesTeam($user, $ticket->team);
     }
 
     public function isSupervisor(Ticket $ticket, User $user): bool

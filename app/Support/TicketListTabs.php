@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Enums\TaskStatusEnum;
 use App\Models\Team;
+use App\Services\DelegationService;
 use App\Models\Ticket;
 use App\Models\User;
 use Closure;
@@ -52,7 +53,8 @@ class TicketListTabs
                     fn (Builder $q) => $q->whereIn('team_id', $memberTeams), activeOnly: true);
             }
 
-            $supervised = Team::query()->whereIn('supervisor_employee_id', $employeeIds)->pluck('id');
+            // Teams they supervise or manage for somebody (delegation).
+            $supervised = collect(app(DelegationService::class)->managedTeamIds($user));
 
             if ($supervised->isNotEmpty()) {
                 $tabs['supervised'] = self::tab(__('ui.tab_supervised_teams'), 'heroicon-o-shield-check',

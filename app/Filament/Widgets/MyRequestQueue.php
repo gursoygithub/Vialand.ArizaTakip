@@ -6,6 +6,7 @@ use App\Enums\TaskStatusEnum;
 use App\Filament\Resources\TeamTicketResource;
 use App\Models\Team;
 use App\Models\Ticket;
+use App\Services\DelegationService;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget;
@@ -27,7 +28,10 @@ class MyRequestQueue extends TableWidget
 
     public static function canView(): bool
     {
-        return auth()->user()?->can('widget_MyRequestQueue') ?? false;
+        $user = auth()->user();
+
+        // Somebody managing a team for its supervisor needs the queue too.
+        return $user !== null && ($user->can('widget_MyRequestQueue') || app(DelegationService::class)->delegatedTeamIds($user) !== []);
     }
 
     public function table(Table $table): Table
@@ -81,7 +85,7 @@ class MyRequestQueue extends TableWidget
         $employeeIds = $user?->employeeIds() ?? [];
         $teamIds = $employeeIds !== []
             ? DB::table('team_members')->whereIn('employee_id', $employeeIds)->pluck('team_id')
-                ->merge(Team::query()->whereIn('supervisor_employee_id', $employeeIds)->pluck('id'))
+                ->merge(app(DelegationService::class)->managedTeamIds($user))
                 ->unique()
             : collect();
 

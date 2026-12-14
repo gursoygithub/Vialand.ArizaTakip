@@ -50,7 +50,8 @@ class SlaExemptionResource extends Resource
     {
         $user = auth()->user();
 
-        return (bool) ($user?->hasRole('super_admin') || $user?->can(SlaExemptionService::PERMISSION_APPROVE));
+        return (bool) ($user?->hasRole('super_admin') || $user?->can(SlaExemptionService::PERMISSION_APPROVE)
+            || ($user !== null && app(\App\Services\DelegationService::class)->approvalGrantors($user)->isNotEmpty()));
     }
 
     public static function canViewAny(): bool

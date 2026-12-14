@@ -303,14 +303,14 @@ class OrgUnitService
             ->whereIn('status', [TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD])
             ->where('employee_id', $member->id)
             ->count();
-        $user = $open > 0 ? $team->supervisor?->panelUser() : null;
+        $users = $open > 0 ? app(DelegationService::class)->supervisorRecipients($team) : collect();
 
-        if ($user) {
+        if ($users->isNotEmpty()) {
             Notification::make()
                 ->warning()
                 ->title(__('ui.unit_leaver_title', ['name' => $member->name]))
                 ->body(__('ui.unit_leaver_body', ['team' => $team->name, 'count' => $open]))
-                ->sendToDatabase($user);
+                ->sendToDatabase($users);
         }
     }
 

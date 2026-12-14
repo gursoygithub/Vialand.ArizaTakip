@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\ExemptionReasonEnum;
 use App\Enums\ExemptionStatusEnum;
 use App\Exceptions\TicketWorkflowException;
+use App\Models\Delegation;
 use App\Models\Employee;
 use App\Models\SlaExemption;
 use App\Models\TicketSlaCycle;
@@ -40,7 +41,7 @@ class SlaExemptionService
         $employeeIds = $user->employeeIds();
 
         return array_intersect($this->lateEmployeeIds($cycle), $employeeIds) !== []
-            || in_array((int) $cycle->team?->supervisor_employee_id, $employeeIds, true);
+            || ($cycle->team !== null && app(DelegationService::class)->may($user, $cycle->team, DelegationService::REQUEST_EXEMPTION));
     }
 
     public function request(TicketSlaCycle $cycle, User $user, ExemptionReasonEnum $reason, string $note): SlaExemption
@@ -67,8 +68,11 @@ class SlaExemptionService
     }
 
     /**
-     * Independent of the breach: holds the permission and is neither the
-     * requester, the person charged, the team supervisor nor a team member.
+     * Independent of the breach: holds the permission (or decides for
+     * somebody who delegated it) and is neither the requester, the person
+     * charged, the team supervisor, a team member nor somebody managing the
+     * team through a delegation. Deciding for a grantor needs a grantor who
+     * is independent too.
      */
     public function canDecide(SlaExemption $exemption, User $user): bool
     {
@@ -76,11 +80,26 @@ class SlaExemptionService
             return false;
         }
 
-        if (! $user->hasRole('super_admin') && ! $user->can(self::PERMISSION_APPROVE)) {
+        $ownRight = $user->hasRole('super_admin') || $user->can(self::PERMISSION_APPROVE);
+
+        if (! $this->isIndependent($exemption, $user)) {
             return false;
         }
 
+        return $ownRight || app(DelegationService::class)->approvalGrantors($user)
+            ->contains(fn (User $grantor): bool => $this->isIndependent($exemption, $grantor));
+    }
+
+    private function isIndependent(SlaExemption $exemption, User $user): bool
+    {
         if ((int) $exemption->requested_by === (int) $user->id) {
+            return false;
+        }
+
+        $cycle = $exemption->cycle;
+        $team = $cycle->team;
+
+        if ($team !== null && ! $user->hasRole('super_admin') && in_array((int) $team->id, app(DelegationService::class)->delegatedTeamIds($user), true)) {
             return false;
         }
 
@@ -89,9 +108,6 @@ class SlaExemptionService
         if ($employeeIds === []) {
             return true;
         }
-
-        $cycle = $exemption->cycle;
-        $team = $cycle->team;
 
         return array_intersect($this->lateEmployeeIds($cycle), $employeeIds) === []
             && ! in_array((int) $team->supervisor_employee_id, $employeeIds, true)
@@ -133,8 +149,25 @@ class SlaExemptionService
             return collect();
         }
 
-        return User::permission(self::PERMISSION_APPROVE)->get()
-            ->filter(fn (User $user): bool => $this->canDecide($exemption, $user))
+        $holders = User::permission(self::PERMISSION_APPROVE)->get();
+
+        // A holder may have handed the approval over: the delegate is told
+        // too, and the holder no longer when they asked for that.
+        $delegations = Delegation::query()
+            ->active()
+            ->whereIn('grantor_user_id', $holders->modelKeys())
+            ->whereJsonContains('rights', DelegationService::APPROVE_EXEMPTION)
+            ->with('delegate')
+            ->get();
+        $silenced = $delegations->where('notify_mode', DelegationService::NOTIFY_DELEGATE)->pluck('grantor_user_id')->all();
+        $delegates = $delegations->where('notify_mode', '!=', DelegationService::NOTIFY_GRANTOR)
+            ->map(fn (Delegation $delegation): ?User => $delegation->delegate?->panelUser())
+            ->filter();
+
+        return $holders->reject(fn (User $user): bool => in_array($user->id, $silenced, true))
+            ->merge($delegates)
+            ->unique('id')
+            ->filter(fn (User $user): bool => $user->status === \App\Enums\UserStatusEnum::ACTIVE && $this->canDecide($exemption, $user))
             ->values();
     }
 

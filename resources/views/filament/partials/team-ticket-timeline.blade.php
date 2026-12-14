@@ -18,7 +18,7 @@
                     @endif
                 </strong>
                 <span style="opacity:.7;">
-                    · {{ $history->changedBy?->name ?? __('ui.system') }} · {{ $history->created_at?->translatedFormat('d M Y H:i') }}
+                    · {{ $history->byLabel() ?? __('ui.system') }} · {{ $history->created_at?->translatedFormat('d M Y H:i') }}
                 </span>
             </div>
             @if (filled($history->note))

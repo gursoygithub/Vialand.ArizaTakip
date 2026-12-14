@@ -71,7 +71,10 @@ return [
             'AccountWidget', 'FilamentInfoWidget',
         ],
 
-        'resources' => [],
+        // Access comes from DelegationService (delegation.grant), not CRUD boxes.
+        'resources' => [
+            'DelegationResource',
+        ],
     ],
 
     'discovery' => [

@@ -45,7 +45,7 @@ class TeamTicketNotifier
 
     public const PREFERENCE_TEAM_HOLD_OVERDUE = 'team_hold_overdue';
 
-    public function __construct(private FcmService $fcm) {}
+    public function __construct(private FcmService $fcm, private DelegationService $delegations) {}
 
     /**
      * @param  array<string, mixed>  $context  hold_reason, previous_team_id, note
@@ -56,11 +56,15 @@ class TeamTicketNotifier
 
         $requester = $ticket->createdBy;
         $assignee = $this->userOf($ticket->employee);
-        $supervisor = $this->userOf($ticket->team?->supervisor);
+        // The supervisor and/or whoever manages the team for them.
+        $supervisor = fn (string $level, bool $push, ?string $preference = null): array => $this->delegations
+            ->supervisorRecipients($ticket->team)
+            ->map(fn (User $user): array => [$user, $level, $push, $preference])
+            ->all();
 
         $plan = match ($event) {
             TeamTicketEventEnum::Opened => [
-                [$supervisor, 'action', true],
+                ...$supervisor('action', true),
                 [$requester, 'info', false],
             ],
             TeamTicketEventEnum::Assigned => [
@@ -74,51 +78,50 @@ class TeamTicketNotifier
                 ($context['hold_reason'] ?? null) === HoldReasonEnum::AwaitingRequester
                     ? [$requester, 'action', true]
                     : [$requester, 'info', false],
-                [$supervisor, 'important', false, self::PREFERENCE_TEAM_HOLD],
+                ...$supervisor('important', false, self::PREFERENCE_TEAM_HOLD),
             ],
             TeamTicketEventEnum::HoldOverdue => [
-                [$supervisor, 'important', false, self::PREFERENCE_TEAM_HOLD_OVERDUE],
+                ...$supervisor('important', false, self::PREFERENCE_TEAM_HOLD_OVERDUE),
             ],
             TeamTicketEventEnum::Resolved => [
                 [$requester, 'action', true],
             ],
             TeamTicketEventEnum::ResolutionRejected => [
                 [$assignee, 'action', true],
-                [$supervisor, 'info', false],
+                ...$supervisor('info', false),
             ],
             TeamTicketEventEnum::Closed => [
                 [$assignee, 'info', false],
             ],
             TeamTicketEventEnum::Reopened => [
-                $assignee ? [$assignee, 'action', true] : [$supervisor, 'action', true],
-                [$supervisor, 'info', false],
+                ...($assignee ? [[$assignee, 'action', true]] : $supervisor('action', true)),
+                ...$supervisor('info', false),
             ],
             TeamTicketEventEnum::Transferred => [
-                [$supervisor, 'action', true],
-                [$this->userOf(Team::find($context['previous_team_id'] ?? null)?->supervisor), 'info', false],
+                ...$supervisor('action', true),
+                ...$this->delegations->supervisorRecipients(Team::find($context['previous_team_id'] ?? null))
+                    ->map(fn (User $user): array => [$user, 'info', false])->all(),
                 [$requester, 'info', false],
             ],
-            TeamTicketEventEnum::ReturnedToPool => [
-                [$supervisor, 'action', true],
-            ],
+            TeamTicketEventEnum::ReturnedToPool => $supervisor('action', true),
             TeamTicketEventEnum::Rejected, TeamTicketEventEnum::Cancelled => [
                 [$requester, 'important', true],
                 [$assignee, 'info', false],
             ],
             TeamTicketEventEnum::ResponseWarning => $assignee
                 ? [[$assignee, 'bell', true]]
-                : [[$supervisor, 'bell', true], ...$this->poolRows($ticket)],
+                : [...$supervisor('bell', true), ...$this->poolRows($ticket)],
             TeamTicketEventEnum::ResponseBreached => [
                 [$assignee, 'bell', true],
-                [$supervisor, 'bell', true],
+                ...$supervisor('bell', true),
                 ...($assignee ? [] : $this->poolRows($ticket)),
             ],
             TeamTicketEventEnum::SlaWarning => $assignee
                 ? [[$assignee, 'important', true]]
-                : [[$supervisor, 'important', true], ...$this->poolRows($ticket)],
+                : [...$supervisor('important', true), ...$this->poolRows($ticket)],
             TeamTicketEventEnum::SlaBreached => [
                 [$assignee, 'important', true],
-                [$supervisor, 'important', true],
+                ...$supervisor('important', true),
                 ...($assignee ? [] : $this->poolRows($ticket)),
             ],
             TeamTicketEventEnum::SlaEscalated => $this->escalationRecipients()

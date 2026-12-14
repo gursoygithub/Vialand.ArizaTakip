@@ -70,6 +70,15 @@ class ManageGeneralSettings extends SettingsPage
                             ->required()
                             ->helperText(__('ui.sla_warning_percent_help')),
 
+                        TextInput::make('max_active_delegations')
+                            ->label(__('ui.max_active_delegations'))
+                            ->numeric()
+                            ->integer()
+                            ->minValue(1)
+                            ->maxValue(20)
+                            ->required()
+                            ->helperText(__('ui.max_active_delegations_help')),
+
                         TextInput::make('resolution_grace_percent')
                             ->label(__('ui.resolution_grace_percent'))
                             ->numeric()

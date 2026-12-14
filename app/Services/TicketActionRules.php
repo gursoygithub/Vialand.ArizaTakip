@@ -78,19 +78,21 @@ class TicketActionRules
                 && $ticket->team?->allow_self_assign
                 && ($employee = $user->employee) !== null
                 && $this->workflow->canWorkInTeam($ticket->team, $employee),
-            self::ASSIGN, self::TRANSFER => $this->workflow->isSupervisor($ticket, $user)
+            self::ASSIGN => $this->workflow->mayManage($ticket, $user, DelegationService::ASSIGN)
+                && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS),
+            self::TRANSFER => $this->workflow->mayManage($ticket, $user, DelegationService::TRANSFER)
                 && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS),
             self::START_WORK => $this->workflow->isAssignee($ticket, $user) && $this->is($ticket, TaskStatusEnum::ASSIGNED),
             self::HOLD, self::RESOLVE => $this->workflow->isAssignee($ticket, $user) && $this->is($ticket, TaskStatusEnum::IN_PROGRESS),
-            self::RESUME => ($this->workflow->isAssignee($ticket, $user) || $this->workflow->isSupervisor($ticket, $user))
+            self::RESUME => ($this->workflow->isAssignee($ticket, $user) || $this->workflow->mayManage($ticket, $user, DelegationService::ASSIGN))
                 && $this->is($ticket, TaskStatusEnum::ON_HOLD),
             self::CONFIRM, self::REJECT_RESOLUTION => $this->workflow->isRequester($ticket, $user) && $this->is($ticket, TaskStatusEnum::RESOLVED),
             self::REOPEN => $this->workflow->isRequester($ticket, $user) && $this->is($ticket, TaskStatusEnum::CLOSED)
                 && $ticket->reopen_until?->isFuture(),
             self::COMMENT => $this->acceptsNotes($ticket)
                 && ($this->workflow->isRequester($ticket, $user) || $this->workflow->isAssignee($ticket, $user)
-                    || $this->workflow->isSupervisor($ticket, $user) || $ticket->isWatchedBy($user)),
-            self::REJECT => $this->workflow->isSupervisor($ticket, $user) && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED),
+                    || $this->workflow->managesTeam($ticket, $user) || $ticket->isWatchedBy($user)),
+            self::REJECT => $this->workflow->mayManage($ticket, $user, DelegationService::REJECT) && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED),
             self::REQUEST_EXEMPTION => ($cycle = $this->cycle($ticket)) !== null && $this->exemptions->canRequest($cycle, $user),
             self::CANCEL => $this->canCancel($ticket, $user),
             default => false,
@@ -151,7 +153,7 @@ class TicketActionRules
             return false;
         }
 
-        if ($this->workflow->isSupervisor($ticket, $user)) {
+        if ($this->workflow->mayManage($ticket, $user, DelegationService::CANCEL)) {
             return true;
         }
 

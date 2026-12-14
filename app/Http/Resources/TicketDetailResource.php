@@ -70,7 +70,7 @@ class TicketDetailResource extends TicketListResource
             'history' => $this->statusHistories->map(fn (TicketStatusHistory $history): array => [
                 'from_status' => ApiEnum::of($history->from_status),
                 'to_status' => ApiEnum::of($history->to_status),
-                'by' => $history->changedBy?->employee?->name ?? $history->changedBy?->name,
+                'by' => $history->byLabel(),
                 'note' => $history->note,
                 'is_comment' => $history->from_status !== null && $history->from_status === $history->to_status,
                 'at' => $history->created_at?->toIso8601String(),
@@ -97,7 +97,7 @@ class TicketDetailResource extends TicketListResource
         $workflow = app(TicketWorkflowService::class);
 
         if ($user === null || ! $sla->isCounting()
-            || ! ($workflow->isAssignee($this->resource, $user) || $workflow->isSupervisor($this->resource, $user))) {
+            || ! ($workflow->isAssignee($this->resource, $user) || $workflow->managesTeam($this->resource, $user))) {
             return null;
         }
 

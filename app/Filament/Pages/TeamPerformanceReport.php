@@ -52,7 +52,8 @@ class TeamPerformanceReport extends Page implements HasForms
     {
         $user = auth()->user();
 
-        return (bool) ($user?->hasRole('super_admin') || $user?->can('page_TeamPerformanceReport'));
+        return (bool) ($user?->hasRole('super_admin') || $user?->can('page_TeamPerformanceReport')
+            || ($user !== null && app(\App\Services\DelegationService::class)->delegatedTeamIds($user, \App\Services\DelegationService::VIEW_REPORT) !== []));
     }
 
     public function mount(): void

@@ -86,7 +86,10 @@ class TeamPerformanceService
 
         $employeeIds = $viewer->employeeIds();
 
-        return $employeeIds !== [] ? $query->whereIn('supervisor_employee_id', $employeeIds)->get() : collect();
+        // Their own teams, and those whose report was delegated to them.
+        $delegated = app(DelegationService::class)->delegatedTeamIds($viewer, DelegationService::VIEW_REPORT);
+
+        return $query->where(fn ($q) => $q->whereIn('supervisor_employee_id', $employeeIds === [] ? [0] : $employeeIds)->orWhereIn('id', $delegated))->get();
     }
 
     /**

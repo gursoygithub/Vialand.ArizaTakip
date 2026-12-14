@@ -288,7 +288,7 @@ Liste alanlarına ek olarak:
 | `assignee_sla` | Sorumlunun **kendi** kalan süresi: `{ label, tone, remaining_minutes, late }` ya da null (yalnızca sorumluya ve amire gelir). Performansa yalnızca bu yazılır |
 | `satisfaction_score` | Memnuniyet puanı (1–5) ya da null |
 | `watchers` | Bilgi verilen kişiler (CC) |
-| `history` | Durum geçmişi ve yorumlar: `{ from_status, to_status, by, note, is_comment, at }` (eskiden yeniye). `is_comment` true ise yorum balonu; değilse durum değişikliğidir ve `note` o adımın gerekçesidir (ör. iptal nedeni) |
+| `history` | Durum geçmişi ve yorumlar: `{ from_status, to_status, by, note, is_comment, at }` (eskiden yeniye). Vekil yaptıysa `by` "Ad Soyad (Amir Adı adına)" biçimindedir. `is_comment` true ise yorum balonu; değilse durum değişikliğidir ve `note` o adımın gerekçesidir (ör. iptal nedeni) |
 | `attachments` | `{ id, name, mime_type, size, url }`. `url` 15 dakika geçerlidir, ekran açılınca yeniden alın |
 | `actions` | **Kişinin şu an yapabileceği adımlar.** Sadece bunlar için buton gösterin. Not kutusunu da yalnızca `comment` varsa gösterin: iptal ve ret sonrası not eklenemez |
 

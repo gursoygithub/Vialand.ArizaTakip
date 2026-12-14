@@ -1,0 +1,322 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\ActiveStatusEnum;
+use App\Enums\ExemptionReasonEnum;
+use App\Enums\TaskPriorityEnum;
+use App\Enums\TeamTicketEventEnum;
+use App\Enums\UserStatusEnum;
+use App\Exceptions\TicketWorkflowException;
+use App\Filament\Resources\DelegationResource;
+use App\Filament\Resources\DelegationResource\Pages\ManageDelegations;
+use App\Models\Delegation;
+use App\Models\Employee;
+use App\Models\Team;
+use App\Models\Ticket;
+use App\Models\User;
+use App\Notifications\TeamTicketNotification;
+use App\Services\DelegationService;
+use App\Services\SlaExemptionService;
+use App\Services\TeamPerformanceService;
+use App\Services\TicketActionRules;
+use App\Services\TicketWorkflowService;
+use Carbon\CarbonImmutable;
+use Database\Seeders\PermissionSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/**
+ * Vekalet: a supervisor (or an approver) hands chosen rights on chosen teams
+ * to somebody for a while; every check asks DelegationService.
+ */
+class DelegationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private TicketWorkflowService $workflow;
+
+    private DelegationService $delegations;
+
+    private Team $team;
+
+    private Team $otherTeam;
+
+    private User $requester;
+
+    private User $supervisor;
+
+    private User $delegate;
+
+    private Employee $delegateEmployee;
+
+    private User $tech;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-15 09:00:00'));
+        Notification::fake();
+        $this->seed(PermissionSeeder::class);
+
+        $this->requester = $this->person()[1];
+        [$supervisorEmployee, $this->supervisor] = $this->person();
+        [$this->delegateEmployee, $this->delegate] = $this->person();
+        [$techEmployee, $this->tech] = $this->person();
+        $this->supervisor->givePermissionTo(DelegationService::PERMISSION_GRANT);
+
+        $this->team = Team::factory()->create(['name' => 'Elektrik', 'supervisor_employee_id' => $supervisorEmployee->id]);
+        $this->team->members()->attach($techEmployee->id);
+        $this->otherTeam = Team::factory()->create(['name' => 'Mekanik', 'supervisor_employee_id' => $supervisorEmployee->id]);
+        $this->workflow = app(TicketWorkflowService::class);
+        $this->delegations = app(DelegationService::class);
+    }
+
+    /**
+     * @return array{0: Employee, 1: User}
+     */
+    private function person(): array
+    {
+        $email = fake()->unique()->safeEmail();
+        $user = User::factory()->create(['email' => $email, 'username' => 'u'.fake()->unique()->numerify('#######'), 'status' => UserStatusEnum::ACTIVE]);
+
+        return [Employee::factory()->create(['email' => $email, 'status' => ActiveStatusEnum::ACTIVE]), $user];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function give(array $data = [], ?User $grantor = null): Delegation
+    {
+        return $this->delegations->grant($grantor ?? $this->supervisor, array_merge([
+            'delegate_employee_id' => $this->delegateEmployee->id,
+            'rights' => [DelegationService::ASSIGN],
+            'team_ids' => [$this->team->id],
+        ], $data));
+    }
+
+    /**
+     * Checks are cached per request; a new "request" sees changes.
+     */
+    private function fresh(): void
+    {
+        $this->app->forgetScopedInstances();
+        $this->delegations = app(DelegationService::class);
+    }
+
+    private function open(?Team $team = null): Ticket
+    {
+        return $this->workflow->open($this->requester, $team ?? $this->team, TaskPriorityEnum::Urgent, 'Arıza.');
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function assertRefused(array $data, string $field, ?User $grantor = null): void
+    {
+        try {
+            $this->give($data, $grantor);
+            $this->fail('Delegation should have been refused.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey($field, $exception->errors());
+        }
+    }
+
+    // ── Giving ──────────────────────────────────────────────────────────
+
+    public function test_only_what_the_grantor_has_can_be_given(): void
+    {
+        $this->assertRefused(['rights' => [DelegationService::APPROVE_EXEMPTION]], 'rights');
+        $this->assertRefused(['team_ids' => [Team::factory()->create()->id]], 'team_ids');
+        $this->assertRefused(['team_ids' => []], 'team_ids');
+        $this->assertRefused(['rights' => []], 'rights');
+        $this->assertRefused(['delegate_employee_id' => $this->supervisor->employee->id], 'delegate_employee_id');
+        $this->assertRefused(['ends_at' => '2026-12-14 09:00'], 'ends_at');
+        $this->assertSame(0, Delegation::count());
+    }
+
+    public function test_the_permission_is_needed_and_the_limit_holds(): void
+    {
+        $this->supervisor->revokePermissionTo(DelegationService::PERMISSION_GRANT);
+        $this->assertRefused([], 'rights');
+        $this->assertFalse($this->delegations->canGrant($this->supervisor));
+
+        $this->supervisor->givePermissionTo(DelegationService::PERMISSION_GRANT);
+        $this->give();
+        $this->give(['starts_at' => '2026-12-20 09:00']);
+        $this->assertRefused([], 'delegate_employee_id');
+    }
+
+    public function test_what_was_delegated_cannot_be_delegated_again(): void
+    {
+        $this->give(['rights' => DelegationService::TEAM_RIGHTS]);
+        $this->delegate->givePermissionTo(DelegationService::PERMISSION_GRANT);
+        $this->fresh();
+
+        $this->assertSame([], $this->delegations->grantableRights($this->delegate));
+        $this->assertFalse($this->delegations->canGrant($this->delegate));
+    }
+
+    // ── Acting ──────────────────────────────────────────────────────────
+
+    public function test_a_delegate_acts_only_with_the_given_rights_on_the_given_teams(): void
+    {
+        $this->give();
+        $this->fresh();
+        $ticket = $this->open();
+        $rules = app(TicketActionRules::class);
+
+        $this->assertContains(TicketActionRules::ASSIGN, $rules->available($ticket, $this->delegate));
+        $this->assertNotContains(TicketActionRules::TRANSFER, $rules->available($ticket, $this->delegate));
+        $this->assertNotContains(TicketActionRules::REJECT, $rules->available($ticket, $this->delegate));
+        $this->assertSame([], $rules->available($this->open($this->otherTeam), $this->delegate));
+
+        $ticket = $this->workflow->assign($ticket, $this->tech->employee, $this->delegate);
+        $this->assertSame($this->tech->employee->id, $ticket->employee_id);
+
+        $history = $ticket->statusHistories()->latest('id')->first();
+        $this->assertSame($this->supervisor->id, $history->on_behalf_of_user_id);
+        $this->assertStringContainsString('adına', (string) $history->byLabel());
+
+        $this->expectException(TicketWorkflowException::class);
+        $this->workflow->transfer($ticket, $this->otherTeam, $this->delegate, 'Yanlış ekip');
+    }
+
+    public function test_rights_end_with_the_delegation_or_with_the_grantors_own_rights(): void
+    {
+        $delegation = $this->give(['ends_at' => '2026-12-16 09:00']);
+        $this->fresh();
+        $this->assertTrue($this->delegations->may($this->delegate, $this->team, DelegationService::ASSIGN));
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-16 10:00'));
+        $this->fresh();
+        $this->assertFalse($this->delegations->may($this->delegate, $this->team, DelegationService::ASSIGN));
+
+        $delegation->update(['ends_at' => null]);
+        $this->fresh();
+        $this->assertTrue($this->delegations->may($this->delegate, $this->team, DelegationService::ASSIGN));
+
+        // A new supervisor does not inherit the old one's delegates.
+        $this->team->update(['supervisor_employee_id' => $this->tech->employee->id]);
+        $this->fresh();
+        $this->assertFalse($this->delegations->may($this->delegate, $this->team->fresh(), DelegationService::ASSIGN));
+    }
+
+    public function test_revoking_ends_it_at_once(): void
+    {
+        $delegation = $this->give();
+        $this->delegations->revoke($delegation, $this->supervisor);
+        $this->fresh();
+
+        $this->assertSame('revoked', $delegation->fresh()->state());
+        $this->assertFalse($this->delegations->may($this->delegate, $this->team, DelegationService::ASSIGN));
+        $this->assertFalse($this->delegations->canRevoke($delegation->fresh(), $this->supervisor));
+    }
+
+    public function test_a_report_only_delegate_sees_the_report_but_not_the_requests(): void
+    {
+        $this->give(['rights' => [DelegationService::VIEW_REPORT]]);
+        $this->fresh();
+        $ticket = $this->open();
+
+        $this->assertSame(['Elektrik'], app(TeamPerformanceService::class)->teamsVisibleTo($this->delegate)->pluck('name')->all());
+        $this->assertFalse(Ticket::query()->visibleInTeamWorkflow($this->delegate)->whereKey($ticket->id)->exists());
+        $this->assertSame([], app(TicketActionRules::class)->available($ticket, $this->delegate));
+    }
+
+    public function test_a_request_delegate_sees_and_follows_the_teams_requests(): void
+    {
+        $this->give();
+        $this->fresh();
+        $ticket = $this->open();
+
+        $this->assertTrue(Ticket::query()->visibleInTeamWorkflow($this->delegate)->whereKey($ticket->id)->exists());
+        $this->assertContains(TicketActionRules::COMMENT, app(TicketActionRules::class)->available($ticket, $this->delegate));
+    }
+
+    // ── Notices ─────────────────────────────────────────────────────────
+
+    public function test_supervisor_notices_follow_the_chosen_mode(): void
+    {
+        $opened = fn (User $user): bool => Notification::sent($user, TeamTicketNotification::class)
+            ->contains(fn (TeamTicketNotification $n): bool => $n->event === TeamTicketEventEnum::Opened);
+
+        $this->open();
+        $this->assertTrue($opened($this->supervisor));
+        $this->assertFalse($opened($this->delegate));
+
+        $delegation = $this->give(['notify_mode' => DelegationService::NOTIFY_DELEGATE]);
+        $this->fresh();
+        Notification::fake();
+        $this->open();
+        $this->assertFalse($opened($this->supervisor));
+        $this->assertTrue($opened($this->delegate));
+
+        $this->delegations->revoke($delegation, $this->supervisor);
+        $this->give(['notify_mode' => DelegationService::NOTIFY_BOTH]);
+        $this->fresh();
+        Notification::fake();
+        $this->open();
+        $this->assertTrue($opened($this->supervisor));
+        $this->assertTrue($opened($this->delegate));
+    }
+
+    // ── Exemption approval ──────────────────────────────────────────────
+
+    public function test_an_approver_can_hand_over_the_approval_but_never_for_the_delegates_own_team(): void
+    {
+        [, $approver] = $this->person();
+        $approver->givePermissionTo([SlaExemptionService::PERMISSION_APPROVE, DelegationService::PERMISSION_GRANT]);
+        [$outsiderEmployee, $outsider] = $this->person();
+
+        $ticket = $this->workflow->startWork($this->workflow->assign($this->open(), $this->tech->employee, $this->supervisor), $this->tech);
+        $this->travel(150)->minutes();
+        $ticket = $this->workflow->resolve($ticket, $this->tech);
+        $exemptions = app(SlaExemptionService::class);
+        $exemption = $exemptions->request($ticket->currentCycle, $this->tech, ExemptionReasonEnum::ExternalFactor, 'Elektrik kesintisi.');
+
+        $this->delegations->grant($approver, ['delegate_employee_id' => $outsiderEmployee->id, 'rights' => [DelegationService::APPROVE_EXEMPTION], 'notify_mode' => DelegationService::NOTIFY_BOTH]);
+        $this->fresh();
+        $this->assertTrue($exemptions->canDecide($exemption, $outsider));
+        $this->assertTrue(app(SlaExemptionService::class)->approversFor($exemption)->contains('id', $outsider->id));
+
+        // The team's own delegate never decides on the team's breach.
+        $this->give(['rights' => [DelegationService::ASSIGN]]);
+        $this->delegations->grant($approver, ['delegate_employee_id' => $this->delegateEmployee->id, 'rights' => [DelegationService::APPROVE_EXEMPTION]]);
+        $this->fresh();
+        $this->assertFalse(app(SlaExemptionService::class)->canDecide($exemption, $this->delegate));
+    }
+
+    // ── Screen ──────────────────────────────────────────────────────────
+
+    public function test_supervisor_gives_a_delegation_on_the_screen(): void
+    {
+        $this->actingAs($this->supervisor);
+
+        Livewire::test(ManageDelegations::class)
+            ->callAction('create', [
+                'delegate_employee_id' => $this->delegateEmployee->id,
+                'rights' => [DelegationService::ASSIGN, DelegationService::TRANSFER],
+                'team_ids' => [$this->team->id],
+                'notify_mode' => DelegationService::NOTIFY_BOTH,
+                'starts_at' => '2026-12-15 09:00',
+            ])
+            ->assertHasNoActionErrors();
+
+        $delegation = Delegation::sole();
+        $this->assertSame([DelegationService::ASSIGN, DelegationService::TRANSFER], $delegation->rights);
+        $this->assertSame([$this->team->id], $delegation->teams->modelKeys());
+    }
+
+    public function test_without_the_permission_the_screen_offers_nothing_to_give(): void
+    {
+        $this->actingAs($this->tech);
+
+        $this->assertFalse(DelegationResource::canViewAny());
+        $this->assertFalse(DelegationResource::canCreate());
+    }
+}

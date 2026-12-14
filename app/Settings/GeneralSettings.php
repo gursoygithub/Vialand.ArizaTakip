@@ -37,6 +37,12 @@ class GeneralSettings extends Settings
     public int $sla_escalation_hours;
 
     /**
+     * How many delegations one person may have running or waiting to start
+     * at the same time (DelegationService).
+     */
+    public int $max_active_delegations;
+
+    /**
      * Company e-mail domains mail may be sent to (lower case, no "@").
      *
      * @var array<int, string>

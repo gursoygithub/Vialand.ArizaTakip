@@ -40,8 +40,10 @@ class NotificationPreferences extends Page implements HasForms
         ];
 
         $employeeIds = auth()->user()?->employeeIds() ?? [];
+        $managesTeams = $employeeIds !== [] && (Team::query()->whereIn('supervisor_employee_id', $employeeIds)->exists()
+            || app(\App\Services\DelegationService::class)->delegatedTeamIds(auth()->user()) !== []);
 
-        if ($employeeIds !== [] && Team::query()->whereIn('supervisor_employee_id', $employeeIds)->exists()) {
+        if ($managesTeams) {
             $rows[TeamTicketNotifier::PREFERENCE_TEAM_HOLD] = ['label' => __('ui.pref_team_hold'), 'channels' => ['database', 'mail']];
             $rows[TeamTicketNotifier::PREFERENCE_TEAM_HOLD_OVERDUE] = ['label' => __('ui.pref_team_hold_overdue'), 'channels' => ['database', 'mail']];
         }
