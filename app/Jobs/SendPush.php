@@ -8,8 +8,10 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
 /**
- * One push to one device. Temporary Firebase errors are retried with
- * growing pauses; everything else is settled in FcmService::deliver().
+ * One push to one device. Temporary Firebase or Kafka errors are retried
+ * with growing pauses; everything else is settled in FcmService::deliver().
+ * The message id is fixed when queued, so a retry is never a second push
+ * for GYS.
  */
 class SendPush implements ShouldQueue
 {
@@ -20,7 +22,7 @@ class SendPush implements ShouldQueue
     /**
      * @param  array{title: string, body: string, data: array<string, string>}  $payload
      */
-    public function __construct(public int $tokenId, public array $payload) {}
+    public function __construct(public int $tokenId, public array $payload, public string $messageId = '') {}
 
     /**
      * @return array<int, int>
@@ -35,7 +37,7 @@ class SendPush implements ShouldQueue
         $token = FcmToken::query()->where('is_active', true)->find($this->tokenId);
 
         if ($token !== null) {
-            $fcm->deliver($token, $this->payload);
+            $fcm->deliver($token, $this->payload, $this->messageId);
         }
     }
 }

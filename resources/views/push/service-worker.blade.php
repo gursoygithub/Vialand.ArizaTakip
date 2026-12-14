@@ -1,26 +1,18 @@
-// SW Version: 2 — BroadcastChannel dedup + visibilityState guard.
-// Bump this comment whenever you change SW behavior; browsers cache the
-// previous SW aggressively and only re-fetch / re-install when the byte
-// content of this file changes. A version comment is the cheapest way
-// to force that.
-//
-// Firebase Cloud Messaging — background service worker.
-// Loaded by /firebase-messaging-sw.js, registered from
-// resources/views/filament/fcm-init.blade.php after permission grant.
-// Service-worker context can't read Laravel config, so the public web
-// values from the Firebase console are inlined here. The private
-// service-account credentials live in storage/ on the server only.
+// SW Version: 3 — config from the server, Firebase-shown notifications not repeated.
+// Served by the route /firebase-messaging-sw.js from config('services.firebase')
+// (the public web values of the Firebase console; no secret here), so a
+// site uses whatever project its .env names.
 
 importScripts('https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/10.7.1/firebase-messaging-compat.js');
 
 firebase.initializeApp({
-    apiKey: 'AIzaSyBbOpRe9dujYbwHz31pGbd4OLqeVq07ngA',
-    authDomain: 'gursoy-ailem-rezervasyon.firebaseapp.com',
-    projectId: 'gursoy-ailem-rezervasyon',
-    storageBucket: 'gursoy-ailem-rezervasyon.firebasestorage.app',
-    messagingSenderId: '880306329585',
-    appId: '1:880306329585:web:88d838ba3c666637b59650',
+    apiKey: @json(config('services.firebase.api_key')),
+    authDomain: @json(config('services.firebase.auth_domain')),
+    projectId: @json(config('services.firebase.project_id')),
+    storageBucket: @json(config('services.firebase.storage_bucket')),
+    messagingSenderId: @json(config('services.firebase.messaging_sender_id')),
+    appId: @json(config('services.firebase.app_id')),
 });
 
 const messaging = firebase.messaging();
@@ -45,6 +37,12 @@ try {
 }
 
 messaging.onBackgroundMessage(function (payload) {
+    // A message with a notification block (GYS Notification service) is
+    // already shown by Firebase itself.
+    if (payload.notification) {
+        return;
+    }
+
     const title = (payload.data && payload.data.title)
         || (payload.notification && payload.notification.title)
         || 'Arıza Takip';

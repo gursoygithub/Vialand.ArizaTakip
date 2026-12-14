@@ -32,6 +32,9 @@ use Throwable;
  * mobile app) are separate Firebase projects with their own service
  * account file (services.firebase); without the file nothing is sent.
  *
+ * With services.gys_push.enabled the push is handed to GYS's Notification
+ * service over Kafka instead (GysPushPublisher); no key file is needed.
+ *
  * With services.firebase.push_only_to set (test sites), phone pushes meant
  * for anybody go to the people named there instead, like mail.always_to.
  */
@@ -85,7 +88,7 @@ class FcmService
      *
      * @param  array{title: string, body: string, data: array<string, string>}  $payload
      */
-    public function deliver(FcmToken $token, array $payload): void
+    public function deliver(FcmToken $token, array $payload, string $messageId = ''): void
     {
         $mobile = $token->channel === FcmToken::MOBILE;
 
@@ -97,6 +100,12 @@ class FcmService
 
         if (FcmToken::isForeign($token->token)) {
             $token->update(['is_active' => false]);
+
+            return;
+        }
+
+        if (GysPushPublisher::enabled()) {
+            app(GysPushPublisher::class)->publish($token, $payload, $messageId !== '' ? $messageId : (string) Str::uuid());
 
             return;
         }
@@ -164,6 +173,14 @@ class FcmService
     }
 
     /**
+     * Pushes go out: through GYS, or with the channel's Firebase key.
+     */
+    public static function canSend(string $channel): bool
+    {
+        return GysPushPublisher::enabled() || self::credentials($channel) !== null;
+    }
+
+    /**
      * Absolute path of the channel's service account file, null when there
      * is none.
      */
@@ -197,7 +214,7 @@ class FcmService
      */
     private function queue(string $channel, array $userIds, array $payload): void
     {
-        if (self::credentials($channel) === null) {
+        if (! self::canSend($channel)) {
             return;
         }
 
@@ -207,7 +224,7 @@ class FcmService
             ->where('is_active', true)
             ->pluck('id')
             // A push must never break the step that caused it.
-            ->each(fn (int $id) => rescue(fn () => Bus::dispatch(new SendPush($id, $payload))));
+            ->each(fn (int $id) => rescue(fn () => Bus::dispatch(new SendPush($id, $payload, (string) Str::uuid()))));
     }
 
     /**

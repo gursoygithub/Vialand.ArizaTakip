@@ -10,6 +10,7 @@ use App\Models\Holiday;
 use App\Models\User;
 use App\Services\EmployeeService;
 use App\Services\FcmService;
+use App\Services\GysPushPublisher;
 use App\Settings\GeneralSettings;
 use App\Support\CompanyEmail;
 use App\Support\HrKafka;
@@ -785,6 +786,10 @@ class SystemDeployCommand extends Command
             if (FcmService::onlyRecipients()->count() < count($names)) {
                 return [self::WARN, 'PUSH_ONLY_TO: '.implode(', ', $names).' · bazıları tek bir aktif personel ve hesapla eşleşmedi; eşleşmeyene gitmez'];
             }
+        }
+
+        if (GysPushPublisher::enabled()) {
+            return 'GYS Notification (Kafka · '.config('services.gys_push.topic').') · '.$who;
         }
 
         $file = FcmService::credentials(FcmToken::MOBILE);

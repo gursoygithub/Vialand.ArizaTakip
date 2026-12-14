@@ -66,6 +66,12 @@ cd ~/ticket/gg-ticket-prod && ./deploy.sh --fresh
 
 Bir adım başarısız olursa sistem bakım modunda kalır. Sorunu giderip aynı komutu yeniden çalıştırın.
 
+Ardından talep tiplerini, ekipleri (amirleri ve İK birimleriyle) ve Tema Park lokasyonlarını kurun. Tekrar çalıştırmak güvenlidir; panelde değiştirilenlere dokunmaz, yalnızca eksikleri ekler. Çıktıda "kurulmadı" satırı varsa o ekibin amiri İK'da bulunamamıştır; ekibi panelden açın.
+
+```bash
+docker exec gg-ticket-prod-app-1 php artisan definitions:install
+```
+
 ## 6. Alan adını bağla (yeni sunucu)
 
 Çalışan arizatakip ayarından kopyalanır; `nginx -t` hata verirse yenileme yapılmaz.
