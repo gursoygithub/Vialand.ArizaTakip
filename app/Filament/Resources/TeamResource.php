@@ -8,8 +8,10 @@ use App\Filament\Resources\TeamResource\Pages;
 use App\Models\Employee;
 use App\Models\OrgUnit;
 use App\Models\Team;
+use App\Models\Ticket;
 use App\Services\OrgUnitService;
 use App\Support\CompanyEmail;
+use Closure;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
@@ -195,7 +197,16 @@ class TeamResource extends Resource
                         Forms\Components\Toggle::make('is_active')
                             ->label(__('ui.active'))
                             ->default(true)
-                            ->inline(false),
+                            ->inline(false)
+                            // A switched-off team takes no new requests; the unfinished
+                            // ones would be left with nobody to see them through.
+                            ->rule(fn (?Team $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
+                                $unfinished = $record && ! $value ? $record->tickets()->whereIn('status', Ticket::unfinishedStatuses())->count() : 0;
+
+                                if ($unfinished > 0) {
+                                    $fail(__('ui.team_has_unfinished_requests', ['count' => $unfinished]));
+                                }
+                            }),
                     ]),
 
                 Forms\Components\Section::make(__('ui.team_units'))

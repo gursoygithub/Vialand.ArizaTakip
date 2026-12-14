@@ -76,6 +76,7 @@ class SlaSummary
             'on_time' => 'success',
             'breached' => 'danger',
             'running' => match (true) {
+                (bool) $this->cycle->exempted => 'gray',
                 $this->isBreached() => 'danger',
                 $this->workflow->elapsedRatio($this->cycle) >= $this->workflow->warningRatio() => 'warning',
                 default => 'success',
@@ -86,6 +87,10 @@ class SlaSummary
 
     public function isBreached(): bool
     {
+        if ($this->cycle?->exempted) {
+            return false;
+        }
+
         return match ($this->state()) {
             'breached' => true,
             'running' => $this->cycle->resolution_breached || $this->cycle->resolution_due_at->isPast(),
@@ -147,7 +152,7 @@ class SlaSummary
 
         if ($this->cycle->responded_at !== null) {
             return $this->cycle->response_breached
-                ? ['state' => 'late', 'label' => __('ui.sla_response_late'), 'tone' => 'danger']
+                ? ['state' => 'late', 'label' => __('ui.sla_response_late'), 'tone' => $this->cycle->exempted ? 'gray' : 'danger']
                 : ['state' => 'met', 'label' => __('ui.sla_response_met'), 'tone' => 'success'];
         }
 
@@ -161,7 +166,11 @@ class SlaSummary
         return [
             'state' => $late ? 'overdue' : 'waiting',
             'label' => TeamTicketResource::remainingLabel($minutes),
-            'tone' => $late ? 'danger' : 'success',
+            'tone' => match (true) {
+                (bool) $this->cycle->exempted => 'gray',
+                $late => 'danger',
+                default => 'success',
+            },
         ];
     }
 

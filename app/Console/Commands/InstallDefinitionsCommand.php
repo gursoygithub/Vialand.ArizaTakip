@@ -11,6 +11,7 @@ use App\Models\Employee;
 use App\Models\OrgUnit;
 use App\Models\SubArea;
 use App\Models\Team;
+use App\Models\Ticket;
 use App\Models\TicketType;
 use App\Models\User;
 use App\Services\OrgUnitService;
@@ -295,7 +296,14 @@ class InstallDefinitionsCommand extends Command
 
     private function retireOthers(): void
     {
-        $teams = Team::query()->where('is_active', true)->whereNotIn('name', array_keys(self::TEAMS))->update(['is_active' => false]);
+        $others = Team::query()->where('is_active', true)->whereNotIn('name', array_keys(self::TEAMS));
+        $busy = (clone $others)->whereHas('tickets', fn ($query) => $query->whereIn('status', Ticket::unfinishedStatuses()))->pluck('name');
+        $teams = $others->whereNotIn('name', $busy)->update(['is_active' => false]);
+
+        foreach ($busy as $name) {
+            $this->problems[] = "{$name} pasife alınmadı: bitmemiş talepleri var; önce aktarın ya da kapatın.";
+        }
+
         $types = TicketType::query()->where('is_active', true)->whereNotIn('name', array_keys(self::TYPES))->update(['is_active' => false]);
 
         $this->components->twoColumnDetail('Pasife alınan', "{$teams} ekip · {$types} talep tipi");

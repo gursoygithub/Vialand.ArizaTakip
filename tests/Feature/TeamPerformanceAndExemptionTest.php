@@ -11,6 +11,7 @@ use App\Enums\UserStatusEnum;
 use App\Exceptions\TicketWorkflowException;
 use App\Filament\Pages\TeamPerformanceReport;
 use App\Filament\Resources\SlaExemptionResource\Pages\ListSlaExemptions;
+use App\Filament\Resources\TeamTicketResource\Pages\ViewTeamTicket;
 use App\Models\Employee;
 use App\Models\Team;
 use App\Models\Ticket;
@@ -19,6 +20,7 @@ use App\Notifications\TeamTicketNotification;
 use App\Services\SlaExemptionService;
 use App\Services\TeamPerformanceService;
 use App\Services\TicketWorkflowService;
+use App\Support\SlaSummary;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -206,6 +208,27 @@ class TeamPerformanceAndExemptionTest extends TestCase
         $report = $this->report();
         $this->assertSame(0, $report['summary']['total']);
         $this->assertSame(1, $report['summary']['exempted']);
+    }
+
+    public function test_an_exempted_delay_is_no_longer_shown_as_a_breach(): void
+    {
+        $ticket = $this->breachedByTech1();
+        $service = app(SlaExemptionService::class);
+        $service->approve($service->request($ticket->currentCycle, $this->tech1, ExemptionReasonEnum::ExternalFactor, 'Elektrik kesintisi.'), $this->approver);
+        $ticket->refresh();
+
+        $summary = SlaSummary::for($ticket);
+        $this->assertFalse($summary->isBreached());
+        $this->assertSame('gray', $summary->tone());
+
+        $admin = User::factory()->create();
+        $admin->assignRole('super_admin');
+        $this->actingAs($admin);
+
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertSee(__('ui.sla_exempted'))
+            ->assertSee(__('ui.sla_exempted_hint'))
+            ->assertDontSee(__('ui.sla_breached'));
     }
 
     public function test_rejection_needs_a_reason_and_keeps_the_breach(): void

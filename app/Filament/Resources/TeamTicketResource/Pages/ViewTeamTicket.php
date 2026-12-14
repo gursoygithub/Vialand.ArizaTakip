@@ -511,7 +511,12 @@ class ViewTeamTicket extends ViewRecord
                     ? __('ui.sla_responded_at', ['time' => $cycle->responded_at->translatedFormat('d M H:i')])
                     : ($running ? __('ui.sla_due_at', ['time' => $cycle->response_due_at->translatedFormat('d M H:i')]) : '—'))
                 ->badge()
-                ->color($cycle->response_breached ? 'danger' : ($cycle->responded_at ? 'success' : 'gray')),
+                ->color(match (true) {
+                    $cycle->exempted => 'gray',
+                    $cycle->response_breached => 'danger',
+                    $cycle->responded_at !== null => 'success',
+                    default => 'gray',
+                }),
 
             // The one number the assignee must notice: working time left.
             Infolists\Components\TextEntry::make('sla_resolution')
@@ -540,24 +545,30 @@ class ViewTeamTicket extends ViewRecord
                     default => TeamTicketResource::remainingLabel($own),
                 })
                 ->badge()
-                ->color(($own ?? 0) < 0 ? 'danger' : 'success')
+                ->color(match (true) {
+                    $cycle->exempted => 'gray',
+                    ($own ?? 0) < 0 => 'danger',
+                    default => 'success',
+                })
                 ->helperText(__('ui.sla_personal_hint')),
 
             Infolists\Components\TextEntry::make('sla_state')
                 ->label(__('ui.status'))
                 ->state(match (true) {
+                    $cycle->exempted => __('ui.sla_exempted'),
                     $cycle->outcome !== null => $cycle->outcome->getLabel(),
                     $cycle->isPaused() => __('ui.sla_paused'),
                     $cycle->resolution_breached => __('ui.sla_breached'),
                     default => __('ui.sla_running_plain'),
                 })
-                ->helperText($cycle->resolution_breached && $cycle->breach_attribution
+                ->helperText($cycle->exempted ? __('ui.sla_exempted_hint') : ($cycle->resolution_breached && $cycle->breach_attribution
                     ? __('ui.sla_breach_owner', [
                         'owner' => $cycle->breach_attribution->getLabel()
                             .($cycle->breachEmployee ? ': '.$cycle->breachEmployee->name : ''),
                     ])
-                    : null)
-                ->badge(),
+                    : null))
+                ->badge()
+                ->color($cycle->exempted ? 'gray' : null),
 
             Infolists\Components\TextEntry::make('sla_meta')
                 ->label(__('ui.sla_targets'))
@@ -603,6 +614,11 @@ class ViewTeamTicket extends ViewRecord
      */
     private function slaTone(TicketSlaCycle $cycle, ?float $ratio, int $remaining): string
     {
+        // An approved exemption: the delay no longer counts, so it is not red.
+        if ($cycle->exempted) {
+            return 'gray';
+        }
+
         if ($cycle->outcome !== null) {
             return $cycle->resolution_breached ? 'danger' : 'success';
         }

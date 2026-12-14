@@ -2,12 +2,20 @@
 
 namespace App\Models;
 
+use App\Enums\HoldReasonEnum;
+use App\Enums\TaskPriorityEnum;
 use App\Enums\TaskStatusEnum;
+use App\Enums\TaskTypeEnum;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 use Spatie\MediaLibrary\HasMedia;
@@ -15,7 +23,7 @@ use Spatie\MediaLibrary\InteractsWithMedia;
 
 class Ticket extends Model implements HasMedia
 {
-    use HasFactory, Notifiable, SoftDeletes, InteractsWithMedia, LogsActivity;
+    use HasFactory, InteractsWithMedia, LogsActivity, Notifiable, SoftDeletes;
 
     protected $table = 'tickets';
 
@@ -57,32 +65,32 @@ class Ticket extends Model implements HasMedia
     ];
 
     protected $casts = [
-        'task_date'    => 'date',
+        'task_date' => 'date',
         'sla_deadline' => 'datetime',
-        'assigned_at'  => 'datetime',
-        'resolved_at'  => 'datetime',
-        'closed_at'    => 'datetime',
+        'assigned_at' => 'datetime',
+        'resolved_at' => 'datetime',
+        'closed_at' => 'datetime',
         'on_hold_since' => 'datetime',
         'total_on_hold_minutes' => 'integer',
-        'reopened_at'  => 'datetime',
+        'reopened_at' => 'datetime',
         'sla_breached' => 'boolean',
         'custom_fields' => 'array',
-        'hold_reason'  => \App\Enums\HoldReasonEnum::class,
+        'hold_reason' => HoldReasonEnum::class,
         'auto_close_at' => 'datetime',
         'reopen_until' => 'datetime',
-        'type_id'      => \App\Enums\TaskTypeEnum::class,
-        'status'       => \App\Enums\TaskStatusEnum::class,
-        'priority'     => \App\Enums\TaskPriorityEnum::class,
+        'type_id' => TaskTypeEnum::class,
+        'status' => TaskStatusEnum::class,
+        'priority' => TaskPriorityEnum::class,
     ];
 
     // --- Relationships ---
 
-    public function ticketType(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    public function ticketType(): BelongsTo
     {
         return $this->belongsTo(TicketType::class);
     }
 
-    public function team(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    public function team(): BelongsTo
     {
         return $this->belongsTo(Team::class);
     }
@@ -90,9 +98,20 @@ class Ticket extends Model implements HasMedia
     /**
      * Picked when resolving; kept even after the type removes the topic.
      */
-    public function topic(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    public function topic(): BelongsTo
     {
         return $this->belongsTo(TicketTopic::class, 'topic_id')->withTrashed();
+    }
+
+    /**
+     * Not finished yet: still worked on, or solved and waiting for the
+     * requester (who may send it back).
+     *
+     * @return array<int, TaskStatusEnum>
+     */
+    public static function unfinishedStatuses(): array
+    {
+        return [TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD, TaskStatusEnum::RESOLVED];
     }
 
     /**
@@ -112,9 +131,9 @@ class Ticket extends Model implements HasMedia
      * Past the deadline in a way that counts: not on cancelled, rejected or
      * exempted requests.
      */
-    public function scopeSlaBreached(\Illuminate\Database\Eloquent\Builder $query, bool $breached = true): \Illuminate\Database\Eloquent\Builder
+    public function scopeSlaBreached(Builder $query, bool $breached = true): Builder
     {
-        $late = fn (\Illuminate\Database\Eloquent\Builder $q) => $q
+        $late = fn (Builder $q) => $q
             ->where('sla_breached', true)
             ->whereNotIn('status', [TaskStatusEnum::CANCELLED, TaskStatusEnum::REJECTED])
             ->whereDoesntHave('currentCycle', fn ($cycle) => $cycle->where('exempted', true));
@@ -122,17 +141,17 @@ class Ticket extends Model implements HasMedia
         return $breached ? $query->where($late) : $query->whereNot($late);
     }
 
-    public function slaCycles(): \Illuminate\Database\Eloquent\Relations\HasMany
+    public function slaCycles(): HasMany
     {
         return $this->hasMany(TicketSlaCycle::class)->orderBy('cycle_no');
     }
 
-    public function currentCycle(): \Illuminate\Database\Eloquent\Relations\HasOne
+    public function currentCycle(): HasOne
     {
         return $this->hasOne(TicketSlaCycle::class)->ofMany('cycle_no', 'max');
     }
 
-    public function assignments(): \Illuminate\Database\Eloquent\Relations\HasMany
+    public function assignments(): HasMany
     {
         return $this->hasMany(TicketAssignment::class)->orderBy('started_at');
     }
@@ -140,7 +159,7 @@ class Ticket extends Model implements HasMedia
     /**
      * People kept informed on the request (CC).
      */
-    public function watchers(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    public function watchers(): BelongsToMany
     {
         return $this->belongsToMany(Employee::class, 'ticket_watchers')
             ->withPivot('added_by')
@@ -154,7 +173,7 @@ class Ticket extends Model implements HasMedia
         return $employeeIds !== [] && $this->watchers()->whereKey($employeeIds)->exists();
     }
 
-    public function currentAssignment(): \Illuminate\Database\Eloquent\Relations\HasOne
+    public function currentAssignment(): HasOne
     {
         return $this->hasOne(TicketAssignment::class)->ofMany(['id' => 'max'], fn ($query) => $query->whereNull('ended_at'));
     }
@@ -172,7 +191,6 @@ class Ticket extends Model implements HasMedia
      * Created through the type/team model. Rows from the old system (no
      * team) stay in the table as an archive but are never shown or changed.
      */
-
     public function usesTeamWorkflow(): bool
     {
         return $this->team_id !== null;
@@ -283,8 +301,8 @@ class Ticket extends Model implements HasMedia
             if ($employeeIds !== []) {
                 $q->orWhereIn('employee_id', $employeeIds)
                     ->orWhereHas('assignments', fn (Builder $a) => $a->whereIn('employee_id', $employeeIds))
-                    ->orWhereIn('id', \Illuminate\Support\Facades\DB::table('ticket_watchers')->whereIn('employee_id', $employeeIds)->select('ticket_id'))
-                    ->orWhereIn('team_id', \Illuminate\Support\Facades\DB::table('team_members')->whereIn('employee_id', $employeeIds)->select('team_id'))
+                    ->orWhereIn('id', DB::table('ticket_watchers')->whereIn('employee_id', $employeeIds)->select('ticket_id'))
+                    ->orWhereIn('team_id', DB::table('team_members')->whereIn('employee_id', $employeeIds)->select('team_id'))
                     ->orWhereIn('team_id', Team::query()->whereIn('supervisor_employee_id', $employeeIds)->select('id'));
             }
 
@@ -310,9 +328,9 @@ class Ticket extends Model implements HasMedia
             }
 
             if (empty($ticket->ticket_no)) {
-                $year  = now()->year;
+                $year = now()->year;
                 $count = static::withTrashed()->whereYear('created_at', $year)->count() + 1;
-                $ticket->ticket_no = 'TKT-' . $year . '-' . str_pad($count, 5, '0', STR_PAD_LEFT);
+                $ticket->ticket_no = 'TKT-'.$year.'-'.str_pad($count, 5, '0', STR_PAD_LEFT);
             }
 
             if (empty($ticket->status)) {

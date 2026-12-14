@@ -4,12 +4,14 @@ namespace Tests\Feature;
 
 use App\Enums\ActiveStatusEnum;
 use App\Enums\LocationRequirementEnum;
+use App\Enums\TaskStatusEnum;
 use App\Models\Area;
 use App\Models\Company;
 use App\Models\Employee;
 use App\Models\OrgUnit;
 use App\Models\SubArea;
 use App\Models\Team;
+use App\Models\Ticket;
 use App\Models\TicketType;
 use App\Models\User;
 use App\Support\CompanyEmail;
@@ -129,5 +131,17 @@ class InstallDefinitionsTest extends TestCase
         $this->assertFalse($example->fresh()->is_active);
         $this->assertFalse($example->ticketType->fresh()->is_active);
         $this->assertTrue(Team::firstWhere('name', 'BT Sistem Destek')->is_active);
+    }
+
+    public function test_an_example_with_unfinished_requests_stays_on_and_is_reported(): void
+    {
+        $example = Team::factory()->create(['name' => 'Örnek Ekip']);
+        Ticket::factory()->create(['team_id' => $example->id, 'status' => TaskStatusEnum::OPEN]);
+
+        $this->artisan('definitions:install --retire-others')
+            ->expectsOutputToContain('Örnek Ekip pasife alınmadı')
+            ->assertSuccessful();
+
+        $this->assertTrue($example->fresh()->is_active);
     }
 }

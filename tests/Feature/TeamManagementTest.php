@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\TaskPriorityEnum;
+use App\Enums\TaskStatusEnum;
 use App\Filament\Resources\TeamResource;
 use App\Filament\Resources\TeamResource\Pages\CreateTeam;
 use App\Filament\Resources\TeamResource\Pages\EditTeam;
@@ -227,6 +228,26 @@ class TeamManagementTest extends TestCase
         Livewire::test(CreateTeam::class)
             ->fillForm(['supervisor_employee_id' => $withoutEmail->id])
             ->assertSee(__('ui.team_people_without_email_named', ['names' => 'MAİLSİZ AMİR']), false);
+    }
+
+    public function test_a_team_with_unfinished_requests_cannot_be_switched_off(): void
+    {
+        $team = Team::factory()->create(['ticket_type_id' => $this->type->id]);
+        $ticket = Ticket::factory()->create(['team_id' => $team->id, 'status' => TaskStatusEnum::ON_HOLD]);
+
+        Livewire::test(EditTeam::class, ['record' => $team->getRouteKey()])
+            ->fillForm(['is_active' => false])
+            ->call('save')
+            ->assertHasFormErrors(['is_active']);
+        $this->assertTrue($team->fresh()->is_active);
+
+        $ticket->forceFill(['status' => TaskStatusEnum::CLOSED])->saveQuietly();
+
+        Livewire::test(EditTeam::class, ['record' => $team->getRouteKey()])
+            ->fillForm(['is_active' => false])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertFalse($team->fresh()->is_active);
     }
 
     public function test_team_list_warns_about_people_without_email(): void
