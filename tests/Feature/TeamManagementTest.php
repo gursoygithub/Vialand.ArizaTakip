@@ -250,6 +250,18 @@ class TeamManagementTest extends TestCase
         $this->assertFalse($team->fresh()->is_active);
     }
 
+    public function test_switching_a_team_off_takes_the_supervisor_role_away(): void
+    {
+        $supervisor = Employee::factory()->create();
+        $user = User::factory()->create(['email' => $supervisor->email, 'username' => 'amir1', 'status' => \App\Enums\UserStatusEnum::ACTIVE]);
+        $team = Team::factory()->create(['ticket_type_id' => $this->type->id, 'supervisor_employee_id' => $supervisor->id]);
+        $this->assertTrue($user->fresh()->hasRole(\App\Services\SupervisorRoleService::ROLE));
+
+        $team->update(['is_active' => false]);
+
+        $this->assertFalse($user->fresh()->hasRole(\App\Services\SupervisorRoleService::ROLE));
+    }
+
     public function test_team_list_warns_about_people_without_email(): void
     {
         $team = Team::factory()->create(['ticket_type_id' => $this->type->id]);

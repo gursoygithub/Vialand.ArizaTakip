@@ -15,7 +15,7 @@ class TicketStatusHistory extends Model
         'to_status',
         'changed_by',
         'note',
-        'on_behalf_of_user_id',
+        'on_behalf_of_employee_id',
         'created_at',
         'updated_at',
     ];
@@ -37,9 +37,12 @@ class TicketStatusHistory extends Model
         return $this->belongsTo(User::class, 'changed_by');
     }
 
+    /**
+     * The supervisor a delegate acted for.
+     */
     public function onBehalfOf()
     {
-        return $this->belongsTo(User::class, 'on_behalf_of_user_id');
+        return $this->belongsTo(Employee::class, 'on_behalf_of_employee_id');
     }
 
     /**
@@ -47,11 +50,10 @@ class TicketStatusHistory extends Model
      */
     public function byLabel(): ?string
     {
-        $name = fn (?User $user): ?string => $user?->employee?->name ?? $user?->name;
-        $by = $name($this->changedBy);
+        $by = $this->changedBy?->employee?->name ?? $this->changedBy?->name;
 
         return $by !== null && $this->onBehalfOf !== null
-            ? __('ui.history_on_behalf', ['name' => $by, 'for' => $name($this->onBehalfOf)])
+            ? __('ui.history_on_behalf', ['name' => $by, 'for' => $this->onBehalfOf->name])
             : $by;
     }
 
@@ -63,10 +65,10 @@ class TicketStatusHistory extends Model
             }
 
             // A delegate's step is recorded in the name of the supervisor.
-            if ($history->changed_by !== null && $history->on_behalf_of_user_id === null
+            if ($history->changed_by !== null && $history->on_behalf_of_employee_id === null
                 && ($actor = User::find($history->changed_by)) !== null
                 && ($team = Ticket::query()->find($history->ticket_id)?->team) !== null) {
-                $history->on_behalf_of_user_id = app(\App\Services\DelegationService::class)->actingFor($actor, $team)?->id;
+                $history->on_behalf_of_employee_id = app(\App\Services\DelegationService::class)->actingFor($actor, $team)?->id;
             }
         });
     }

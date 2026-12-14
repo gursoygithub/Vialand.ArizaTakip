@@ -173,7 +173,7 @@ class TicketController extends Controller
     {
         return $ticket->load([
             'ticketType', 'team', 'employee', 'createdBy.employee', 'area', 'subArea', 'topic',
-            'currentCycle.workCalendar', 'watchers', 'assignments.employee', 'statusHistories.changedBy.employee', 'statusHistories.onBehalfOf.employee', 'media',
+            'currentCycle.workCalendar', 'watchers', 'assignments.employee', 'statusHistories.changedBy.employee', 'statusHistories.onBehalfOf', 'media',
         ]);
     }
 }

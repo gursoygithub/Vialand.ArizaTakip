@@ -14,6 +14,7 @@ use Filament\Notifications\Notification;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Spatie\Permission\Models\Permission;
 
 /**
  * Delegations, and the one place that answers "may this person manage this
@@ -21,9 +22,12 @@ use Illuminate\Validation\ValidationException;
  * grantor's teams and with those rights the grantor gave, while it runs.
  *
  * Rules:
- *  - Only people holding PERMISSION_GRANT may delegate, and only what they
- *    have themselves: rights on teams they supervise, and the exemption
- *    approval if they hold it.
+ *  - A grantor is a person (HR record), so a supervisor who never logged in
+ *    can be acted for too. People holding PERMISSION_GRANT delegate for
+ *    themselves; administrators and team managers (canManageAll) may record
+ *    a delegation for anybody. Either way only what the grantor has can be
+ *    given: rights on teams they supervise, and the exemption approval if
+ *    their account holds it.
  *  - What is delegated cannot be delegated again.
  *  - A delegation holds only while the grantor still has what they gave
  *    (still supervises the team, still holds the approval, account active):
@@ -179,8 +183,8 @@ class DelegationService
     {
         return $this->receivedBy($user)
             ->filter(fn (Delegation $delegation): bool => in_array(self::APPROVE_EXEMPTION, $delegation->rights, true)
-                && $this->holdsApproval($delegation->grantor))
-            ->map(fn (Delegation $delegation): User => $delegation->grantor)
+                && $this->holdsApproval($delegation->grantor?->panelUser()))
+            ->map(fn (Delegation $delegation): User => $delegation->grantor->panelUser())
             ->unique('id')
             ->values();
     }
@@ -222,7 +226,7 @@ class DelegationService
      * The supervisor the user acts for on this team, when they act as a
      * delegate (recorded on the request's history).
      */
-    public function actingFor(User $user, Team $team): ?User
+    public function actingFor(User $user, Team $team): ?Employee
     {
         if ($user->hasRole('super_admin') || $this->supervises($user, $team)) {
             return null;
@@ -235,9 +239,42 @@ class DelegationService
 
     // ── Giving ──────────────────────────────────────────────────────────
 
+    /**
+     * May give a delegation of their own now.
+     */
     public function canGrant(User $user): bool
     {
-        return $user->can(self::PERMISSION_GRANT) && $this->grantableRights($user) !== [];
+        return $user->can(self::PERMISSION_GRANT) && $user->employee !== null && $this->grantableRights($user->employee) !== [];
+    }
+
+    /**
+     * May open the giving form: for themselves, or for others as a manager.
+     */
+    public function canRecord(User $user): bool
+    {
+        return $this->canGrant($user) || $this->canManageAll($user);
+    }
+
+    /**
+     * People a manager may record a delegation for: those with something to
+     * give (supervisors of active teams, holders of the approval).
+     *
+     * @return \Illuminate\Database\Eloquent\Collection<int, Employee>
+     */
+    public function possibleGrantors(): \Illuminate\Database\Eloquent\Collection
+    {
+        $supervisorIds = Team::query()->active()->whereNotNull('supervisor_employee_id')->pluck('supervisor_employee_id');
+        $approverIds = Permission::query()->where('name', SlaExemptionService::PERMISSION_APPROVE)->exists()
+            ? User::permission(SlaExemptionService::PERMISSION_APPROVE)->where('status', UserStatusEnum::ACTIVE)->get()
+                ->map(fn (User $user): ?int => $user->employee?->id)->filter()
+            : collect();
+
+        return Employee::query()
+            ->with('company')
+            ->whereKey($supervisorIds->merge($approverIds)->unique()->all())
+            ->where('status', ActiveStatusEnum::ACTIVE)
+            ->orderBy('name')
+            ->get();
     }
 
     /**
@@ -249,13 +286,13 @@ class DelegationService
     }
 
     /**
-     * Active teams the user supervises.
+     * Active teams the person supervises.
      *
      * @return \Illuminate\Database\Eloquent\Collection<int, Team>
      */
-    public function grantableTeams(User $user): \Illuminate\Database\Eloquent\Collection
+    public function grantableTeams(?Employee $person): \Illuminate\Database\Eloquent\Collection
     {
-        $employeeIds = $user->employeeIds();
+        $employeeIds = $person?->personIds() ?? [];
 
         return Team::query()
             ->active()
@@ -265,26 +302,31 @@ class DelegationService
     }
 
     /**
-     * What the user has to give: the team rights when they supervise a team,
-     * the approval when they hold it themselves (not through a delegation).
+     * What the person has to give: the team rights when they supervise a
+     * team, the approval when their account holds it (not through a
+     * delegation).
      *
      * @return array<int, string>
      */
-    public function grantableRights(User $user): array
+    public function grantableRights(?Employee $person): array
     {
         return [
-            ...($this->grantableTeams($user)->isNotEmpty() ? self::TEAM_RIGHTS : []),
-            ...($this->holdsApproval($user) ? [self::APPROVE_EXEMPTION] : []),
+            ...($this->grantableTeams($person)->isNotEmpty() ? self::TEAM_RIGHTS : []),
+            ...($this->holdsApproval($person?->panelUser()) ? [self::APPROVE_EXEMPTION] : []),
         ];
     }
 
     /**
-     * @param  array{delegate_employee_id: int, team_ids?: array<int, int>, rights: array<int, string>, notify_mode?: string, starts_at?: mixed, ends_at?: mixed, note?: ?string}  $data
+     * @param  array{grantor_employee_id?: int|null, delegate_employee_id: int, team_ids?: array<int, int>, rights: array<int, string>, notify_mode?: string, starts_at?: mixed, ends_at?: mixed, note?: ?string}  $data
      *
      * @throws ValidationException
      */
-    public function grant(User $grantor, array $data): Delegation
+    public function grant(User $actor, array $data): Delegation
     {
+        $own = $actor->employee;
+        $grantor = filled($data['grantor_employee_id'] ?? null) ? Employee::query()->find($data['grantor_employee_id']) : $own;
+        $forSomebodyElse = $grantor !== null && ! in_array((int) $grantor->id, $actor->employeeIds(), true);
+
         $rights = array_values(array_unique($data['rights'] ?? []));
         $teamIds = array_values(array_unique(array_map('intval', $data['team_ids'] ?? [])));
         $startsAt = filled($data['starts_at'] ?? null) ? CarbonImmutable::parse($data['starts_at']) : CarbonImmutable::now();
@@ -293,13 +335,19 @@ class DelegationService
         $notify = $data['notify_mode'] ?? self::NOTIFY_GRANTOR;
         $errors = [];
 
-        if (! $grantor->can(self::PERMISSION_GRANT)) {
+        if ($grantor === null || $grantor->status !== ActiveStatusEnum::ACTIVE) {
+            $errors['grantor_employee_id'] = __('ui.delegation_error_grantor');
+        } elseif ($forSomebodyElse ? ! $this->canManageAll($actor) : ! $actor->can(self::PERMISSION_GRANT)) {
             $errors['rights'] = __('ui.delegation_error_no_permission');
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
         }
 
         if ($delegate === null || $delegate->status !== ActiveStatusEnum::ACTIVE) {
             $errors['delegate_employee_id'] = __('ui.delegation_error_delegate');
-        } elseif (in_array((int) $delegate->id, $grantor->employeeIds(), true)) {
+        } elseif (in_array((int) $delegate->id, $grantor->personIds(), true)) {
             $errors['delegate_employee_id'] = __('ui.delegation_error_self');
         }
 
@@ -330,7 +378,7 @@ class DelegationService
         $limit = max(1, app(GeneralSettings::class)->max_active_delegations);
 
         // Somebody who left no longer takes up a place.
-        $running = Delegation::query()->notOver()->where('grantor_user_id', $grantor->id)
+        $running = Delegation::query()->notOver()->whereIn('grantor_employee_id', $grantor->personIds())
             ->whereHas('delegate', fn ($query) => $query->where('status', ActiveStatusEnum::ACTIVE))
             ->count();
 
@@ -342,9 +390,10 @@ class DelegationService
             throw ValidationException::withMessages($errors);
         }
 
-        $delegation = DB::transaction(function () use ($grantor, $delegate, $rights, $teamIds, $teamRights, $notify, $startsAt, $endsAt, $data): Delegation {
+        $delegation = DB::transaction(function () use ($actor, $grantor, $delegate, $rights, $teamIds, $teamRights, $notify, $startsAt, $endsAt, $data): Delegation {
             $delegation = Delegation::query()->create([
-                'grantor_user_id' => $grantor->id,
+                'grantor_employee_id' => $grantor->id,
+                'created_by_user_id' => $actor->id,
                 'delegate_employee_id' => $delegate->id,
                 'rights' => $rights,
                 // Notices go to somebody who acts: on requests or on exemptions.
@@ -360,6 +409,12 @@ class DelegationService
         });
 
         $this->tellDelegate($delegation, 'ui.delegation_given_title', 'ui.delegation_given_body');
+
+        // Given in their name by somebody else: they must know.
+        if ($forSomebodyElse) {
+            $this->tell($grantor->panelUser(), $delegation, 'ui.delegation_given_for_you_title', 'ui.delegation_given_body', $actor);
+        }
+
         $this->received = [];
 
         return $delegation;
@@ -369,7 +424,7 @@ class DelegationService
     {
         return $delegation->revoked_at === null
             && ! in_array($delegation->state(), ['ended', 'revoked'], true)
-            && ((int) $delegation->grantor_user_id === (int) $user->id || $this->canManageAll($user));
+            && (in_array((int) $delegation->grantor_employee_id, $user->employeeIds(), true) || $this->canManageAll($user));
     }
 
     public function revoke(Delegation $delegation, User $by): Delegation
@@ -414,7 +469,7 @@ class DelegationService
      */
     private function holds(Delegation $delegation): bool
     {
-        return $delegation->grantor !== null && $delegation->grantor->status === UserStatusEnum::ACTIVE;
+        return $delegation->grantor !== null && $delegation->grantor->status === ActiveStatusEnum::ACTIVE;
     }
 
     /**
@@ -424,7 +479,7 @@ class DelegationService
      */
     private function heldTeamIds(Delegation $delegation): array
     {
-        $grantorIds = $delegation->grantor?->employeeIds() ?? [];
+        $grantorIds = $delegation->grantor?->personIds() ?? [];
 
         return $delegation->teams
             ->filter(fn (Team $team): bool => $team->supervisor_employee_id !== null && in_array((int) $team->supervisor_employee_id, $grantorIds, true))
@@ -444,15 +499,22 @@ class DelegationService
 
     private function tellDelegate(Delegation $delegation, string $title, string $body): void
     {
-        $user = $delegation->delegate?->panelUser();
+        $this->tell($delegation->delegate?->panelUser(), $delegation, $title, $body);
+    }
 
+    private function tell(?User $user, Delegation $delegation, string $title, string $body, ?User $actor = null): void
+    {
         if ($user === null) {
             return;
         }
 
         Notification::make()
             ->info()
-            ->title(__($title, ['name' => $delegation->grantor?->employee?->name ?? $delegation->grantor?->name]))
+            ->title(__($title, [
+                'name' => $delegation->grantor?->name,
+                'by' => $actor?->employee?->name ?? $actor?->name,
+                'delegate' => $delegation->delegate?->name,
+            ]))
             ->body(__($body, [
                 'rights' => collect($delegation->rights)->map(fn (string $right): string => self::rightLabels()[$right] ?? $right)->implode(', '),
                 'teams' => $delegation->teams()->pluck('name')->implode(', ') ?: '—',

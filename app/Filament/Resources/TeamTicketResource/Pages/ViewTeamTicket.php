@@ -488,7 +488,7 @@ class ViewTeamTicket extends ViewRecord
                         Infolists\Components\ViewEntry::make('timeline')
                             ->hiddenLabel()
                             ->view('filament.partials.team-ticket-timeline', [
-                                'histories' => $ticket->statusHistories()->with(['changedBy.employee', 'onBehalfOf.employee'])->get()->reverse()->values(),
+                                'histories' => $ticket->statusHistories()->with(['changedBy.employee', 'onBehalfOf'])->get()->reverse()->values(),
                             ]),
                     ]),
             ]);

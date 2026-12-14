@@ -20,7 +20,8 @@ class Delegation extends Model
     use LogsActivity;
 
     protected $fillable = [
-        'grantor_user_id',
+        'grantor_employee_id',
+        'created_by_user_id',
         'delegate_employee_id',
         'rights',
         'notify_mode',
@@ -41,9 +42,21 @@ class Delegation extends Model
         ];
     }
 
+    /**
+     * The person whose rights are lent (an HR record, so also somebody who
+     * never logged in).
+     */
     public function grantor(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'grantor_user_id');
+        return $this->belongsTo(Employee::class, 'grantor_employee_id');
+    }
+
+    /**
+     * Who entered it: the grantor, or a manager acting for them.
+     */
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by_user_id');
     }
 
     public function delegate(): BelongsTo

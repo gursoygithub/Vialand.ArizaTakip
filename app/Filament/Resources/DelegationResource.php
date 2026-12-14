@@ -62,15 +62,17 @@ class DelegationResource extends Resource
 
         $employeeIds = $user->employeeIds();
 
-        return self::service()->canGrant($user)
+        // Holding the permission shows the screen even with nothing to give
+        // yet, so the person can read why.
+        return $user->can(DelegationService::PERMISSION_GRANT)
             || self::service()->canManageAll($user)
-            || Delegation::query()->where('grantor_user_id', $user->id)->exists()
-            || ($employeeIds !== [] && Delegation::query()->whereIn('delegate_employee_id', $employeeIds)->exists());
+            || ($employeeIds !== [] && Delegation::query()->where(fn (Builder $q) => $q
+                ->whereIn('grantor_employee_id', $employeeIds)->orWhereIn('delegate_employee_id', $employeeIds))->exists());
     }
 
     public static function canCreate(): bool
     {
-        return auth()->user() !== null && self::service()->canGrant(auth()->user());
+        return auth()->user() !== null && self::service()->canRecord(auth()->user());
     }
 
     public static function canEdit(Model $record): bool
@@ -86,7 +88,7 @@ class DelegationResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         $user = auth()->user();
-        $query = parent::getEloquentQuery()->with(['grantor.employee', 'delegate.company', 'teams', 'revokedBy']);
+        $query = parent::getEloquentQuery()->with(['grantor.company', 'createdBy.employee', 'delegate.company', 'teams', 'revokedBy']);
 
         if ($user === null || self::service()->canManageAll($user)) {
             return $query;
@@ -94,30 +96,53 @@ class DelegationResource extends Resource
 
         $employeeIds = $user->employeeIds();
 
-        return $query->where(fn (Builder $q) => $q
-            ->where('grantor_user_id', $user->id)
-            ->when($employeeIds !== [], fn (Builder $w) => $w->orWhereIn('delegate_employee_id', $employeeIds)));
+        return $employeeIds === []
+            ? $query->whereRaw('1 = 0')
+            : $query->where(fn (Builder $q) => $q->whereIn('grantor_employee_id', $employeeIds)->orWhereIn('delegate_employee_id', $employeeIds));
     }
 
     public static function form(Form $form): Form
     {
         $user = auth()->user();
         $service = self::service();
-        $rights = $user ? array_intersect_key(DelegationService::rightLabels(), array_flip($service->grantableRights($user))) : [];
-        $teams = $user ? $service->grantableTeams($user)->pluck('name', 'id')->all() : [];
+        $manager = $user !== null && $service->canManageAll($user);
+        // Whose rights are lent: the user, or (for managers) anybody chosen.
+        $grantor = fn (Get $get): ?Employee => filled($get('grantor_employee_id')) ? Employee::query()->find($get('grantor_employee_id')) : null;
         $requestRight = fn (Get $get): bool => array_intersect((array) $get('rights'), DelegationService::NOTIFIED_RIGHTS) !== [];
         $teamRight = fn (Get $get): bool => array_intersect((array) $get('rights'), DelegationService::TEAM_RIGHTS) !== [];
 
         return $form->columns(2)->schema([
+            Forms\Components\Select::make('grantor_employee_id')
+                ->label(__('ui.delegation_grantor'))
+                ->helperText(__('ui.delegation_grantor_help'))
+                ->options(fn (): array => $manager
+                    ? $service->possibleGrantors()->mapWithKeys(fn (Employee $employee): array => [$employee->id => TeamResource::employeeLabel($employee)])->all()
+                    : [])
+                ->default($user !== null && $service->canGrant($user) ? $user->employee?->id : null)
+                ->searchable()
+                ->required()
+                ->visible($manager)
+                ->dehydratedWhenHidden()
+                ->live()
+                ->afterStateUpdated(function (Forms\Set $set): void {
+                    $set('rights', []);
+                    $set('team_ids', []);
+                })
+                ->columnSpanFull(),
+
+            Forms\Components\Hidden::make('grantor_employee_id')
+                ->default($user?->employee?->id)
+                ->visible(! $manager),
+
             Forms\Components\Select::make('delegate_employee_id')
                 ->label(__('ui.delegation_delegate'))
                 ->helperText(__('ui.delegation_delegate_help'))
                 ->searchable()
-                ->getSearchResultsUsing(fn (string $search): array => Employee::query()
+                ->getSearchResultsUsing(fn (string $search, Get $get): array => Employee::query()
                     ->with('company')
                     ->where('status', ActiveStatusEnum::ACTIVE)
                     ->onePerPerson()
-                    ->whereKeyNot($user?->employeeIds() ?: [0])
+                    ->whereKeyNot($grantor($get)?->personIds() ?: [0])
                     ->where('name', 'like', '%'.$search.'%')
                     ->orderBy('name')
                     ->limit(30)
@@ -131,14 +156,14 @@ class DelegationResource extends Resource
             Forms\Components\CheckboxList::make('rights')
                 ->label(__('ui.delegation_rights'))
                 ->helperText(__('ui.delegation_rights_help'))
-                ->options($rights)
+                ->options(fn (Get $get): array => array_intersect_key(DelegationService::rightLabels(), array_flip($service->grantableRights($grantor($get)))))
                 ->required()
                 ->live()
                 ->columnSpanFull(),
 
             Forms\Components\CheckboxList::make('team_ids')
                 ->label(__('ui.delegation_teams'))
-                ->options($teams)
+                ->options(fn (Get $get): array => $service->grantableTeams($grantor($get))->pluck('name', 'id')->all())
                 ->visible($teamRight)
                 ->required($teamRight)
                 ->columnSpanFull(),
@@ -177,9 +202,12 @@ class DelegationResource extends Resource
         return $table
             ->defaultSort('starts_at', 'desc')
             ->columns([
-                Tables\Columns\TextColumn::make('grantor')
+                Tables\Columns\TextColumn::make('grantor.name')
                     ->label(__('ui.delegation_grantor'))
-                    ->state(fn (Delegation $record): ?string => $record->grantor?->employee?->name ?? $record->grantor?->name),
+                    ->description(fn (Delegation $record): ?string => $record->created_by_user_id !== null
+                        && ! in_array((int) $record->grantor_employee_id, $record->createdBy?->employeeIds() ?? [], true)
+                        ? __('ui.delegation_recorded_by', ['name' => $record->createdBy?->employee?->name ?? $record->createdBy?->name])
+                        : null),
 
                 Tables\Columns\TextColumn::make('delegate.name')
                     ->label(__('ui.delegation_delegate'))

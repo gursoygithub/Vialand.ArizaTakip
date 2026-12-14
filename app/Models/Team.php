@@ -85,7 +85,7 @@ class Team extends Model
     protected static function booted(): void
     {
         static::saved(function (Team $team): void {
-            if (! $team->wasRecentlyCreated && ! $team->wasChanged('supervisor_employee_id')) {
+            if (! $team->wasRecentlyCreated && ! $team->wasChanged(['supervisor_employee_id', 'is_active'])) {
                 return;
             }
 

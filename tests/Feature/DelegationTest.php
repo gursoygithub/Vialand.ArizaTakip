@@ -157,7 +157,7 @@ class DelegationTest extends TestCase
         $this->delegate->givePermissionTo(DelegationService::PERMISSION_GRANT);
         $this->fresh();
 
-        $this->assertSame([], $this->delegations->grantableRights($this->delegate));
+        $this->assertSame([], $this->delegations->grantableRights($this->delegate->employee));
         $this->assertFalse($this->delegations->canGrant($this->delegate));
     }
 
@@ -179,7 +179,7 @@ class DelegationTest extends TestCase
         $this->assertSame($this->tech->employee->id, $ticket->employee_id);
 
         $history = $ticket->statusHistories()->latest('id')->first();
-        $this->assertSame($this->supervisor->id, $history->on_behalf_of_user_id);
+        $this->assertSame($this->supervisor->employee->id, $history->on_behalf_of_employee_id);
         $this->assertStringContainsString('adına', (string) $history->byLabel());
 
         $this->expectException(TicketWorkflowException::class);
@@ -291,6 +291,40 @@ class DelegationTest extends TestCase
         $this->assertFalse(app(SlaExemptionService::class)->canDecide($exemption, $this->delegate));
     }
 
+    // ── For somebody else ───────────────────────────────────────────────
+
+    public function test_a_manager_records_a_delegation_for_a_supervisor_who_never_logged_in(): void
+    {
+        $absent = Employee::factory()->create(['status' => ActiveStatusEnum::ACTIVE]);
+        $team = Team::factory()->create(['name' => 'Peyzaj', 'supervisor_employee_id' => $absent->id]);
+        $admin = User::factory()->create(['username' => 'yonetici']);
+        $admin->assignRole('super_admin');
+
+        $delegation = $this->delegations->grant($admin, [
+            'grantor_employee_id' => $absent->id,
+            'delegate_employee_id' => $this->delegateEmployee->id,
+            'rights' => [DelegationService::ASSIGN],
+            'team_ids' => [$team->id],
+        ]);
+        $this->fresh();
+
+        $this->assertSame($admin->id, $delegation->created_by_user_id);
+        $this->assertTrue($this->delegations->may($this->delegate, $team, DelegationService::ASSIGN));
+        $this->assertFalse($this->delegations->may($this->delegate, $this->team, DelegationService::ASSIGN));
+    }
+
+    public function test_only_managers_record_for_somebody_else_and_only_what_that_person_has(): void
+    {
+        $this->assertRefused(['grantor_employee_id' => $this->tech->employee->id, 'team_ids' => []], 'rights');
+
+        $admin = User::factory()->create(['username' => 'yonetici']);
+        $admin->assignRole('super_admin');
+        $this->assertRefused(['grantor_employee_id' => $this->tech->employee->id], 'rights', $admin);
+
+        $this->give(['grantor_employee_id' => $this->supervisor->employee->id], $admin);
+        Notification::assertSentTo($this->supervisor, \Filament\Notifications\DatabaseNotification::class);
+    }
+
     // ── Screen ──────────────────────────────────────────────────────────
 
     public function test_supervisor_gives_a_delegation_on_the_screen(): void
@@ -310,6 +344,17 @@ class DelegationTest extends TestCase
         $delegation = Delegation::sole();
         $this->assertSame([DelegationService::ASSIGN, DelegationService::TRANSFER], $delegation->rights);
         $this->assertSame([$this->team->id], $delegation->teams->modelKeys());
+    }
+
+    public function test_with_the_permission_but_nothing_to_give_the_screen_says_why(): void
+    {
+        [, $user] = $this->person();
+        $user->givePermissionTo(DelegationService::PERMISSION_GRANT);
+        $this->actingAs($user);
+
+        $this->assertTrue(\App\Filament\Resources\DelegationResource::canViewAny());
+        $this->assertFalse(\App\Filament\Resources\DelegationResource::canCreate());
+        Livewire::test(ManageDelegations::class)->assertSee(__('ui.delegation_nothing_to_give'));
     }
 
     public function test_without_the_permission_the_screen_offers_nothing_to_give(): void

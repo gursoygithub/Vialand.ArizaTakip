@@ -9,7 +9,7 @@ use Spatie\Permission\Models\Role;
 
 /**
  * Keeps the "Ekip Amiri" role in step with the Ekipler screen: whoever
- * supervises at least one team holds it, nobody else does. The role only
+ * supervises at least one active team holds it, nobody else does. The role only
  * decides what supervisors see on the panel (dashboard charts …); what
  * they may do on a request still comes from the team itself.
  *
@@ -33,7 +33,8 @@ class SupervisorRoleService
             Employee::query()->where('email', $user->email)->pluck('id')->map(fn ($id): int => (int) $id)->all(),
         ));
 
-        $supervises = $employeeIds !== [] && Team::query()->whereIn('supervisor_employee_id', $employeeIds)->exists();
+        // Only an active team makes a supervisor; a switched-off one no longer does.
+        $supervises = $employeeIds !== [] && Team::query()->active()->whereIn('supervisor_employee_id', $employeeIds)->exists();
 
         if ($supervises && ! $user->hasRole($role)) {
             $user->assignRole($role);

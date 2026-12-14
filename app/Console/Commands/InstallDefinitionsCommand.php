@@ -15,6 +15,7 @@ use App\Models\Ticket;
 use App\Models\TicketType;
 use App\Models\User;
 use App\Services\OrgUnitService;
+use App\Services\SupervisorRoleService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -307,5 +308,8 @@ class InstallDefinitionsCommand extends Command
         $types = TicketType::query()->where('is_active', true)->whereNotIn('name', array_keys(self::TYPES))->update(['is_active' => false]);
 
         $this->components->twoColumnDetail('Pasife alınan', "{$teams} ekip · {$types} talep tipi");
+
+        // Supervisors of switched-off teams lose the "Ekip Amiri" role.
+        app(SupervisorRoleService::class)->syncAll();
     }
 }

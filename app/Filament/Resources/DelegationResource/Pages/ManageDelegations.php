@@ -14,6 +14,20 @@ class ManageDelegations extends ManageRecords
 {
     protected static string $resource = DelegationResource::class;
 
+    /**
+     * Allowed to delegate but holding nothing to give: say why the button
+     * is missing.
+     */
+    public function getSubheading(): ?string
+    {
+        $user = auth()->user();
+        $service = app(DelegationService::class);
+
+        return $user !== null && $user->can(DelegationService::PERMISSION_GRANT) && ! $service->canRecord($user)
+            ? __('ui.delegation_nothing_to_give')
+            : null;
+    }
+
     protected function getHeaderActions(): array
     {
         return [

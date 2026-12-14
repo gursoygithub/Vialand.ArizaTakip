@@ -153,13 +153,18 @@ class SlaExemptionService
 
         // A holder may have handed the approval over: the delegate is told
         // too, and the holder no longer when they asked for that.
+        // Holders by their HR record (a delegation's grantor is a person).
+        $holderByPerson = $holders->filter(fn (User $user): bool => $user->employee !== null)
+            ->mapWithKeys(fn (User $user): array => [$user->employee->id => $user->id]);
         $delegations = Delegation::query()
             ->active()
-            ->whereIn('grantor_user_id', $holders->modelKeys())
+            ->whereIn('grantor_employee_id', $holderByPerson->keys())
             ->whereJsonContains('rights', DelegationService::APPROVE_EXEMPTION)
             ->with('delegate')
             ->get();
-        $silenced = $delegations->where('notify_mode', DelegationService::NOTIFY_DELEGATE)->pluck('grantor_user_id')->all();
+        $silenced = $delegations->where('notify_mode', DelegationService::NOTIFY_DELEGATE)
+            ->map(fn (Delegation $delegation): ?int => $holderByPerson[$delegation->grantor_employee_id] ?? null)
+            ->filter()->all();
         $delegates = $delegations->where('notify_mode', '!=', DelegationService::NOTIFY_GRANTOR)
             ->map(fn (Delegation $delegation): ?User => $delegation->delegate?->panelUser())
             ->filter();
