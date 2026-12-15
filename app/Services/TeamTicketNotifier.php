@@ -57,8 +57,10 @@ class TeamTicketNotifier
         $requester = $ticket->createdBy;
         $assignee = $this->userOf($ticket->employee);
         // The supervisor and/or whoever manages the team for them.
-        $supervisor = fn (string $level, bool $push, ?string $preference = null): array => $this->delegations
-            ->supervisorRecipients($ticket->team)
+        // $critical: breaches reach the supervisor even when a delegation
+        // keeps the other notices for the delegate only.
+        $supervisor = fn (string $level, bool $push, ?string $preference = null, bool $critical = false): array => $this->delegations
+            ->supervisorRecipients($ticket->team, $critical)
             ->map(fn (User $user): array => [$user, $level, $push, $preference])
             ->all();
 
@@ -113,7 +115,7 @@ class TeamTicketNotifier
                 : [...$supervisor('bell', true), ...$this->poolRows($ticket)],
             TeamTicketEventEnum::ResponseBreached => [
                 [$assignee, 'bell', true],
-                ...$supervisor('bell', true),
+                ...$supervisor('bell', true, critical: true),
                 ...($assignee ? [] : $this->poolRows($ticket)),
             ],
             TeamTicketEventEnum::SlaWarning => $assignee
@@ -121,7 +123,7 @@ class TeamTicketNotifier
                 : [...$supervisor('important', true), ...$this->poolRows($ticket)],
             TeamTicketEventEnum::SlaBreached => [
                 [$assignee, 'important', true],
-                ...$supervisor('important', true),
+                ...$supervisor('important', true, critical: true),
                 ...($assignee ? [] : $this->poolRows($ticket)),
             ],
             TeamTicketEventEnum::SlaEscalated => $this->escalationRecipients()

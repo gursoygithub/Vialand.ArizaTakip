@@ -363,7 +363,7 @@ class ViewTeamTicket extends ViewRecord
     private function assignableEmployees(): array
     {
         return app(TicketActionRules::class)->assignableEmployees($this->ticket())
-            ->mapWithKeys(fn (Employee $employee): array => [$employee->id => TeamResource::employeeLabel($employee)])
+            ->mapWithKeys(fn (Employee $employee): array => [$employee->id => TicketActionRules::assigneeLabel($employee)])
             ->all();
     }
 

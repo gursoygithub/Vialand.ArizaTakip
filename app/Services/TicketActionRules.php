@@ -125,6 +125,17 @@ class TicketActionRules
     }
 
     /**
+     * "Ad (Şirket)", marked when the person never signed in (panel or app):
+     * work given to them waits until they do, while the clock runs.
+     */
+    public static function assigneeLabel(Employee $employee): string
+    {
+        $label = \App\Filament\Resources\TeamResource::employeeLabel($employee);
+
+        return $employee->panelUser() === null ? $label.' ⚠ '.__('ui.never_signed_in') : $label;
+    }
+
+    /**
      * Teams the ticket can be moved to: every other active team.
      *
      * @return \Illuminate\Database\Eloquent\Collection<int, Team>

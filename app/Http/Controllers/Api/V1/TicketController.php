@@ -129,7 +129,12 @@ class TicketController extends Controller
 
         if ($this->rules->allows(TicketActionRules::ASSIGN, $ticket, $user)) {
             $data['assignees'] = $this->rules->assignableEmployees($ticket)
-                ->map(fn (Employee $employee): array => ['id' => $employee->id, 'name' => $employee->name, 'label' => TeamResource::employeeLabel($employee)])
+                ->map(fn (Employee $employee): array => [
+                    'id' => $employee->id,
+                    'name' => $employee->name,
+                    'label' => TicketActionRules::assigneeLabel($employee),
+                    'signed_in' => $employee->panelUser() !== null,
+                ])
                 ->values();
         }
 

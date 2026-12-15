@@ -28,10 +28,9 @@ class MyRequestQueue extends TableWidget
 
     public static function canView(): bool
     {
-        $user = auth()->user();
-
-        // Somebody managing a team for its supervisor needs the queue too.
-        return $user !== null && ($user->can('widget_MyRequestQueue') || app(DelegationService::class)->delegatedTeamIds($user) !== []);
+        // Everybody: it only lists the person's own work, so there is
+        // nothing to hide (not a Roller box, see filament-shield exclude).
+        return auth()->check();
     }
 
     public function table(Table $table): Table

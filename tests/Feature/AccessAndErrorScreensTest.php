@@ -92,19 +92,19 @@ class AccessAndErrorScreensTest extends TestCase
         $user = $this->person()[1];
         $this->actingAs($user);
 
+        // The queue lists only the person's own work: open to everybody.
         foreach (self::WIDGETS as $widget) {
-            $this->assertFalse($widget::canView(), $widget);
+            $this->assertSame($widget === MyRequestQueue::class, $widget::canView(), $widget);
         }
-        $this->get('/')->assertOk()->assertDontSeeLivewire(MyRequestQueue::class);
+        $this->get('/')->assertOk()->assertSeeLivewire(MyRequestQueue::class);
 
         foreach (self::WIDGETS as $widget) {
             Permission::findOrCreate('widget_'.class_basename($widget), 'web');
         }
-        $user->givePermissionTo('widget_MyRequestQueue');
+        $user->givePermissionTo('widget_RequestOverviewStats');
 
-        $this->assertTrue(MyRequestQueue::canView());
-        $this->assertFalse(RequestOverviewStats::canView());
-        $this->get('/')->assertOk()->assertSeeLivewire(MyRequestQueue::class);
+        $this->assertTrue(RequestOverviewStats::canView());
+        $this->assertFalse(\App\Filament\Widgets\RequestsByStatusChart::canView());
     }
 
     public function test_super_admin_sees_every_widget_even_before_its_permission_exists(): void

@@ -322,7 +322,7 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 ```json
 {
   "data": {
-    "assignees": [ { "id": 120, "name": "Ayşe Kaya", "label": "Ayşe Kaya (VİALAND)" } ],
+    "assignees": [ { "id": 120, "name": "Ayşe Kaya", "label": "Ayşe Kaya (VİALAND)", "signed_in": true } ],
     "transfer_teams": [ { "id": 5, "name": "Teknik Ekip", "ticket_type": "Arıza" } ],
     "resolve": {
       "topics": [ { "id": 2, "name": "Yazıcı" } ],
@@ -342,7 +342,7 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 | action | Buton | Gövde |
 |---|---|---|
 | `self_assign` | Üzerime Al | – |
-| `assign` | Ata | `employee_id` ✔ (`options.assignees`), `note` |
+| `assign` | Ata | `employee_id` ✔ (`options.assignees`; `signed_in: false` olan kişi sisteme hiç girmemiştir, `label` bunu "⚠ henüz giriş yapmadı" diye gösterir), `note` |
 | `start_work` | İşleme Al | – |
 | `hold` | Beklet | `reason` ✔ (`hold_reasons`), `note` (`awaiting_approval` ise ✔) |
 | `resume` | Devam Et | – |

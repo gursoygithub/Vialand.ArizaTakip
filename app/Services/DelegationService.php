@@ -192,11 +192,12 @@ class DelegationService
     /**
      * Who gets the notices meant for the team's supervisor: the supervisor
      * unless a running delegation keeps them for the delegate only, plus
-     * delegates who asked to receive them.
+     * delegates who asked to receive them. Breaches always reach the
+     * supervisor too ($always), whatever was chosen.
      *
      * @return Collection<int, User>
      */
-    public function supervisorRecipients(?Team $team): Collection
+    public function supervisorRecipients(?Team $team, bool $always = false): Collection
     {
         if ($team === null) {
             return collect();
@@ -211,7 +212,7 @@ class DelegationService
                 && in_array((int) $team->id, $this->heldTeamIds($delegation), true)
                 && array_intersect(self::REQUEST_RIGHTS, $delegation->rights) !== []);
 
-        $keepSupervisor = $delegations->doesntContain(fn (Delegation $delegation): bool => $delegation->notify_mode === self::NOTIFY_DELEGATE);
+        $keepSupervisor = $always || $delegations->doesntContain(fn (Delegation $delegation): bool => $delegation->notify_mode === self::NOTIFY_DELEGATE);
 
         return collect([$keepSupervisor ? $team->supervisor?->panelUser() : null])
             ->merge($delegations

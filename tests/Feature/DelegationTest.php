@@ -265,6 +265,32 @@ class DelegationTest extends TestCase
         $this->assertTrue($opened($this->delegate));
     }
 
+    public function test_a_breach_reaches_the_supervisor_even_with_delegate_only_notices(): void
+    {
+        $this->give(['notify_mode' => DelegationService::NOTIFY_DELEGATE]);
+        $this->fresh();
+        $ticket = $this->open();
+        Notification::fake();
+
+        app(\App\Services\TeamTicketNotifier::class)->dispatch(TeamTicketEventEnum::SlaBreached, $ticket, null);
+
+        foreach ([$this->supervisor, $this->delegate] as $user) {
+            Notification::assertSentTo($user, TeamTicketNotification::class, fn (TeamTicketNotification $n): bool => $n->event === TeamTicketEventEnum::SlaBreached);
+        }
+    }
+
+    public function test_assignees_who_never_signed_in_are_marked(): void
+    {
+        $fieldWorker = Employee::factory()->create(['name' => 'SAHA PERSONELI', 'status' => ActiveStatusEnum::ACTIVE, 'email' => '']);
+        $this->team->members()->attach($fieldWorker->id);
+
+        $labels = app(TicketActionRules::class)->assignableEmployees($this->open())
+            ->mapWithKeys(fn (Employee $employee): array => [$employee->name => TicketActionRules::assigneeLabel($employee)]);
+
+        $this->assertStringContainsString(__('ui.never_signed_in'), $labels['SAHA PERSONELI']);
+        $this->assertStringNotContainsString(__('ui.never_signed_in'), $labels[$this->tech->employee->name]);
+    }
+
     // ── Exemption approval ──────────────────────────────────────────────
 
     public function test_an_approver_can_hand_over_the_approval_but_never_for_the_delegates_own_team(): void
