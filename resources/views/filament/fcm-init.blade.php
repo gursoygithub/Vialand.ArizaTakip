@@ -128,7 +128,7 @@
             const body = (payload.data && payload.data.body)
                 || (payload.notification && payload.notification.body)
                 || '';
-            const url = (payload.data && payload.data.url) || '/tickets';
+            const url = (payload.data && payload.data.url) || '/requests';
 
             console.log('[FCM] Foreground message:', title);
 
