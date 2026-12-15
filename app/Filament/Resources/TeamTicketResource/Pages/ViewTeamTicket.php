@@ -14,6 +14,7 @@ use App\Models\Employee;
 use App\Models\Team;
 use App\Models\Ticket;
 use App\Models\TicketSlaCycle;
+use App\Services\DelegationService;
 use App\Services\SlaExemptionService;
 use App\Services\TicketActionRules;
 use App\Services\TicketCommentService;
@@ -432,29 +433,9 @@ class ViewTeamTicket extends ViewRecord
                     ->icon('heroicon-o-users')
                     ->columnSpan(1)
                     ->schema([
-                        // Name stands out, company sits underneath in small print.
-                        $this->personEntry('requester', __('ui.requester'), 'heroicon-o-user',
-                            $ticket->createdBy?->employee?->name ?? $ticket->createdBy?->name,
-                            $this->companyOf($ticket->createdBy?->employee)),
-                        $this->personEntry('team_name', __('ui.team'), 'heroicon-o-user-group',
-                            $ticket->team?->name,
-                            $ticket->ticketType?->name),
-                        $this->personEntry('supervisor', __('ui.supervisor'), 'heroicon-o-shield-check',
-                            $ticket->team?->supervisor?->name,
-                            $this->companyOf($ticket->team?->supervisor)),
-                        $this->personEntry('assignee', __('ui.assigned_employee'), 'heroicon-o-wrench-screwdriver',
-                            $ticket->employee?->name,
-                            $this->companyOf($ticket->employee))
-                            ->placeholder($ticket->isLive() ? __('ui.request_in_pool') : '—')
-                            ->color($ticket->employee ? 'primary' : ($ticket->isLive() ? 'warning' : 'gray')),
-                        Infolists\Components\TextEntry::make('watcher_names')
-                            ->label(__('ui.watchers'))
-                            ->icon('heroicon-o-eye')
-                            ->state($ticket->watchers()->with('company')->orderBy('name')->get()
-                                ->map(fn (Employee $employee): string => TeamResource::employeeLabel($employee))
-                                ->all())
-                            ->listWithLineBreaks()
-                            ->visible($ticket->watchers()->exists()),
+                        Infolists\Components\ViewEntry::make('people')
+                            ->hiddenLabel()
+                            ->view('filament.partials.team-ticket-people', ['rows' => $this->peopleRows($ticket)]),
                     ]),
 
                 Infolists\Components\Section::make(__('ui.sla'))
@@ -488,7 +469,7 @@ class ViewTeamTicket extends ViewRecord
                         Infolists\Components\ViewEntry::make('timeline')
                             ->hiddenLabel()
                             ->view('filament.partials.team-ticket-timeline', [
-                                'histories' => $ticket->statusHistories()->with(['changedBy.employee', 'onBehalfOf'])->get()->reverse()->values(),
+                                'items' => $this->historyItems($ticket),
                             ]),
                     ]),
             ]);
@@ -596,7 +577,7 @@ class ViewTeamTicket extends ViewRecord
 
             Infolists\Components\TextEntry::make('sla_exemption')
                 ->label(__('ui.exemption'))
-                ->visible($cycle->exemptions()->exists())
+                ->visible($cycle->exemptions()->exists() && auth()->user() !== null && $this->workflow()->seesTeamInternals($cycle->ticket, auth()->user()))
                 ->state(fn (): ?string => $cycle->exemptions()->latest()->first()?->status->getLabel())
                 ->badge()
                 ->color(fn (): string => $cycle->exemptions()->latest()->first()?->status->getColor() ?? 'gray'),
@@ -637,14 +618,106 @@ class ViewTeamTicket extends ViewRecord
     /**
      * A person (or team) line: bold name with an icon, company underneath.
      */
-    private function personEntry(string $name, string $label, string $icon, ?string $value, ?string $sub): Infolists\Components\TextEntry
+    /**
+     * Most useful first: who has it now, the team and who leads it (with
+     * delegates acting for the supervisor), the requester, the CC people.
+     *
+     * @return array<int, array{label: string, name: ?string, sub: ?string, me: bool, tone?: string, extra?: array<int, string>}>
+     */
+    private function peopleRows(Ticket $ticket): array
     {
-        return Infolists\Components\TextEntry::make($name)
-            ->label($label)
-            ->state($value)
-            ->icon($icon)
-            ->weight('bold')
-            ->helperText($sub);
+        $mine = auth()->user()?->employeeIds() ?? [];
+        $isMe = fn (?Employee $employee): bool => $employee !== null && in_array((int) $employee->id, $mine, true);
+        $supervisor = $ticket->team?->supervisor;
+        $delegates = $ticket->team ? app(DelegationService::class)->activeDelegates($ticket->team) : collect();
+        $requester = $ticket->createdBy?->employee;
+        $watchers = $ticket->watchers()->with('company')->orderBy('name')->get();
+
+        $rows = [[
+            'label' => __('ui.assigned_employee'),
+            'name' => $ticket->employee?->name ?? ($ticket->isLive() ? __('ui.request_in_pool') : null),
+            'sub' => $this->companyOf($ticket->employee),
+            'me' => $isMe($ticket->employee),
+            ...($ticket->employee === null ? ['tone' => $ticket->isLive() ? 'warning' : 'muted'] : []),
+        ], [
+            'label' => __('ui.team'),
+            'name' => $ticket->team?->name,
+            'sub' => $ticket->ticketType?->name,
+            'me' => false,
+            'extra' => array_values(array_filter([
+                $supervisor ? __('ui.people_supervisor_line', ['name' => $supervisor->name, 'company' => $this->companyOf($supervisor) ?? '—'])
+                    .($isMe($supervisor) ? ' · '.__('ui.people_you') : '') : null,
+                $delegates->isNotEmpty() ? __('ui.people_delegates_line', ['names' => $delegates->pluck('name')->implode(', ')]) : null,
+            ])),
+        ], [
+            'label' => __('ui.requester'),
+            'name' => $requester?->name ?? $ticket->createdBy?->name,
+            'sub' => $this->companyOf($requester),
+            'me' => $isMe($requester) || (int) $ticket->created_by === (int) auth()->id(),
+        ]];
+
+        if ($watchers->isNotEmpty()) {
+            $rows[] = [
+                'label' => __('ui.watchers'),
+                'name' => null,
+                'sub' => null,
+                'me' => false,
+                'tone' => 'muted',
+                'extra' => $watchers->map(fn (Employee $employee): string => TeamResource::employeeLabel($employee)
+                    .($isMe($employee) ? ' · '.__('ui.people_you') : ''))->all(),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Status steps, notes and SLA exemption requests and decisions, newest
+     * first.
+     *
+     * @return array<int, array{title: string, by: ?string, at: ?\Carbon\CarbonInterface, note: ?string, color: string}>
+     */
+    private function historyItems(Ticket $ticket): array
+    {
+        $steps = $ticket->statusHistories()->with(['changedBy.employee', 'onBehalfOf'])->get()
+            ->map(fn (\App\Models\TicketStatusHistory $history): array => [
+                'title' => match (true) {
+                    $history->from_status === null => __('ui.history_created'),
+                    $history->to_status !== null && $history->from_status !== $history->to_status => $history->from_status->getLabel().' → '.$history->to_status->getLabel(),
+                    default => __('ui.history_note'),
+                },
+                'by' => $history->byLabel(),
+                'at' => $history->created_at,
+                'note' => $history->note,
+                'color' => '#3b82f6',
+                'order' => $history->id,
+            ]);
+
+        // SLA matters stay inside the team.
+        $exemptions = ! (auth()->user() && $this->workflow()->seesTeamInternals($ticket, auth()->user())) ? collect() : \App\Models\SlaExemption::query()->where('ticket_id', $ticket->id)->with(['requestedBy.employee', 'decidedBy.employee'])->get()
+            ->flatMap(fn (\App\Models\SlaExemption $exemption): array => array_values(array_filter([
+                [
+                    'title' => __('ui.history_exemption_requested', ['reason' => $exemption->reason->getLabel()]),
+                    'by' => $exemption->requestedBy?->employee?->name ?? $exemption->requestedBy?->name,
+                    'at' => $exemption->created_at,
+                    'note' => $exemption->note,
+                    'color' => '#7c3aed',
+                    'order' => 0,
+                ],
+                $exemption->decided_at === null ? null : [
+                    'title' => __('ui.history_exemption_decided', ['status' => $exemption->status->getLabel()]),
+                    'by' => $exemption->decidedBy?->employee?->name ?? $exemption->decidedBy?->name,
+                    'at' => $exemption->decided_at,
+                    'note' => $exemption->decision_note,
+                    'color' => $exemption->status === \App\Enums\ExemptionStatusEnum::Approved ? '#16a34a' : '#dc2626',
+                    'order' => 0,
+                ],
+            ])));
+
+        return $steps->merge($exemptions)
+            ->sortByDesc(fn (array $item): string => ($item['at']?->format('Y-m-d H:i:s.u') ?? '').sprintf('%012d', $item['order']))
+            ->values()
+            ->all();
     }
 
     private function companyOf(?Employee $employee): ?string

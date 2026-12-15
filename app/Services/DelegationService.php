@@ -223,6 +223,27 @@ class DelegationService
     }
 
     /**
+     * People managing the team for its supervisor right now (request rights).
+     *
+     * @return Collection<int, Employee>
+     */
+    public function activeDelegates(Team $team): Collection
+    {
+        return Delegation::query()
+            ->active()
+            ->whereHas('teams', fn ($query) => $query->whereKey($team->id))
+            ->with(['grantor', 'delegate', 'teams'])
+            ->get()
+            ->filter(fn (Delegation $delegation): bool => $this->holds($delegation)
+                && in_array((int) $team->id, $this->heldTeamIds($delegation), true)
+                && array_intersect(self::REQUEST_RIGHTS, $delegation->rights) !== [])
+            ->map(fn (Delegation $delegation): ?Employee => $delegation->delegate)
+            ->filter()
+            ->unique('id')
+            ->values();
+    }
+
+    /**
      * The supervisor the user acts for on this team, when they act as a
      * delegate (recorded on the request's history).
      */

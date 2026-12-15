@@ -1202,6 +1202,22 @@ class TicketWorkflowService
         return $ticket->team !== null && app(DelegationService::class)->managesTeam($user, $ticket->team);
     }
 
+    /**
+     * SLA and exemption matters stay inside the team: its supervisor and
+     * delegates, its members, the assignee, exemption approvers and people
+     * who see every request. Not the requester or CC people as such.
+     */
+    public function seesTeamInternals(Ticket $ticket, User $user): bool
+    {
+        return $user->hasRole('super_admin')
+            || $user->can('ticket.view.all')
+            || $user->can(SlaExemptionService::PERMISSION_APPROVE)
+            || $this->isAssignee($ticket, $user)
+            || $this->managesTeam($ticket, $user)
+            || ($ticket->team !== null && $user->employee !== null && $this->canWorkInTeam($ticket->team, $user->employee))
+            || app(DelegationService::class)->approvalGrantors($user)->isNotEmpty();
+    }
+
     public function isSupervisor(Ticket $ticket, User $user): bool
     {
         if ($user->hasRole('super_admin')) {

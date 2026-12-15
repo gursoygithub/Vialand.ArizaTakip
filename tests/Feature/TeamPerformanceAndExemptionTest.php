@@ -231,6 +231,24 @@ class TeamPerformanceAndExemptionTest extends TestCase
             ->assertDontSee(__('ui.sla_breached'));
     }
 
+    public function test_exemption_steps_show_in_the_history_inside_the_team_only(): void
+    {
+        $ticket = $this->breachedByTech1();
+        $service = app(SlaExemptionService::class);
+        $service->approve($service->request($ticket->currentCycle, $this->tech1, ExemptionReasonEnum::PowerOutage, 'Trafo arızası.'), $this->approver, 'Uygun.');
+
+        $this->actingAs($this->supervisor);
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertSee(__('ui.history_exemption_requested', ['reason' => ExemptionReasonEnum::PowerOutage->getLabel()]))
+            ->assertSee('Trafo arızası.')
+            ->assertSee(__('ui.history_exemption_decided', ['status' => ExemptionStatusEnum::Approved->getLabel()]));
+
+        $this->actingAs($this->requester);
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertDontSee('Trafo arızası.');
+        $this->assertSame([], (new \App\Http\Resources\TicketDetailResource($ticket->fresh()))->toArray(request()->setUserResolver(fn () => $this->requester))['exemptions']);
+    }
+
     public function test_rejection_needs_a_reason_and_keeps_the_breach(): void
     {
         $cycle = $this->breachedByTech1()->currentCycle;

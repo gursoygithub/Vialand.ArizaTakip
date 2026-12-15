@@ -6,6 +6,7 @@ use App\Filament\Resources\TeamTicketResource;
 use App\Models\Employee;
 use App\Models\Ticket;
 use App\Models\TicketAssignment;
+use App\Models\SlaExemption;
 use App\Models\TicketStatusHistory;
 use App\Models\User;
 use App\Services\TicketActionRules;
@@ -75,6 +76,20 @@ class TicketDetailResource extends TicketListResource
                 'is_comment' => $history->from_status !== null && $history->from_status === $history->to_status,
                 'at' => $history->created_at?->toIso8601String(),
             ])->values(),
+            // SLA exemptions stay inside the team (seesTeamInternals).
+            'exemptions' => $request->user() && app(TicketWorkflowService::class)->seesTeamInternals($this->resource, $request->user())
+                ? SlaExemption::query()->where('ticket_id', $this->id)->with(['requestedBy.employee', 'decidedBy.employee'])->oldest()->get()
+                    ->map(fn (SlaExemption $exemption): array => [
+                        'status' => ApiEnum::of($exemption->status),
+                        'reason' => ApiEnum::of($exemption->reason),
+                        'note' => $exemption->note,
+                        'requested_by' => $exemption->requestedBy?->employee?->name ?? $exemption->requestedBy?->name,
+                        'requested_at' => $exemption->created_at?->toIso8601String(),
+                        'decided_by' => $exemption->decidedBy?->employee?->name ?? $exemption->decidedBy?->name,
+                        'decided_at' => $exemption->decided_at?->toIso8601String(),
+                        'decision_note' => $exemption->decision_note,
+                    ])->values()
+                : [],
             'attachments' => $this->getMedia('task_attachments')->map(fn (Media $media): array => [
                 'id' => $media->id,
                 'name' => $media->file_name,

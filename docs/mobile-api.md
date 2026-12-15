@@ -290,6 +290,7 @@ Liste alanlarına ek olarak:
 | `watchers` | Bilgi verilen kişiler (CC) |
 | `history` | Durum geçmişi ve yorumlar: `{ from_status, to_status, by, note, is_comment, at }` (eskiden yeniye). Vekil yaptıysa `by` "Ad Soyad (Amir Adı adına)" biçimindedir. `is_comment` true ise yorum balonu; değilse durum değişikliğidir ve `note` o adımın gerekçesidir (ör. iptal nedeni) |
 | `attachments` | `{ id, name, mime_type, size, url }`. `url` 15 dakika geçerlidir, ekran açılınca yeniden alın |
+| `exemptions` | SLA muafiyet talepleri (eskiden yeniye): `{ status, reason, note, requested_by, requested_at, decided_by, decided_at, decision_note }`. Yalnızca ekip, amir/vekil, atanan kişi ve onaylayıcılar için dolu; talep sahibi ve bilgi verilecek kişiler için boş liste. Geçmişte "SLA muafiyeti istendi / onaylandı / reddedildi" satırı olarak gösterin |
 | `actions` | **Kişinin şu an yapabileceği adımlar.** Sadece bunlar için buton gösterin. Not kutusunu da yalnızca `comment` varsa gösterin: iptal ve ret sonrası not eklenemez |
 
 Kişinin göremediği bir talep `404` döner.
