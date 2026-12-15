@@ -60,8 +60,47 @@ class FcmService
         $restricted = self::isRestricted();
         $recipients = $restricted ? self::onlyRecipients()->pluck('id')->all() : [$user->id];
         $text = $restricted ? '[→ '.($user->employee?->name ?? $user->name).'] '.$mobile->body : $mobile->body;
+        $payload = ['title' => $mobile->title, 'body' => $text, 'data' => $mobile->data()];
 
-        $this->queue(FcmToken::MOBILE, $recipients, ['title' => $mobile->title, 'body' => $text, 'data' => $mobile->data()]);
+        // Inside the GYS app the phone is registered with GYS under the
+        // person's Keycloak id: send to the person, not to a token of ours.
+        if (GysPushPublisher::sendsPhonesByPerson()) {
+            User::query()->whereKey($recipients)->get()
+                ->each(function (User $recipient) use ($payload): void {
+                    if (($sub = self::keycloakId($recipient)) !== null) {
+                        rescue(fn () => Bus::dispatch(new SendPush(0, $payload, (string) Str::uuid(), $sub)));
+                    }
+                });
+
+            return;
+        }
+
+        $this->queue(FcmToken::MOBILE, $recipients, $payload);
+    }
+
+    /**
+     * The person's Keycloak id (HR's userId), the key GYS registers phones under.
+     */
+    public static function keycloakId(User $user): ?string
+    {
+        $sub = $user->employee?->keycloak_sub ?: $user->keycloak_sub;
+
+        return filled($sub) ? (string) $sub : null;
+    }
+
+    /**
+     * A phone push to a person through GYS (SendPush with a Keycloak id).
+     *
+     * @param  array{title: string, body: string, data: array<string, string>}  $payload
+     */
+    public function deliverToPerson(string $keycloakId, array $payload, string $messageId): void
+    {
+        // Last gate: a restricted site never reaches anybody else's phone.
+        if (self::isRestricted() && ! self::onlyRecipients()->contains(fn (User $user): bool => self::keycloakId($user) === $keycloakId)) {
+            return;
+        }
+
+        app(GysPushPublisher::class)->publishTo(['type' => 'UserId', 'value' => $keycloakId], $payload, $messageId);
     }
 
     /**

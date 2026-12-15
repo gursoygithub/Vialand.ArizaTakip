@@ -789,7 +789,13 @@ class SystemDeployCommand extends Command
         }
 
         if (GysPushPublisher::enabled()) {
-            return 'GYS Notification (Kafka · '.config('services.gys_push.topic').') · '.$who;
+            // Phones go to the person's GYS registration: without a Keycloak id nobody is reached.
+            if (GysPushPublisher::sendsPhonesByPerson() && FcmService::isRestricted()
+                && ($missing = FcmService::onlyRecipients()->filter(fn (User $user): bool => FcmService::keycloakId($user) === null))->isNotEmpty()) {
+                return [self::WARN, 'Keycloak kimliği olmadığı için telefona gitmez: '.$missing->map(fn (User $user): string => $user->employee?->name ?? $user->name)->implode(', ')];
+            }
+
+            return 'GYS Notification (Kafka) · telefon: '.(GysPushPublisher::sendsPhonesByPerson() ? 'kişi kimliğiyle (GYS uygulama kaydı)' : 'cihaz token\'ıyla').' · '.$who;
         }
 
         $file = FcmService::credentials(FcmToken::MOBILE);

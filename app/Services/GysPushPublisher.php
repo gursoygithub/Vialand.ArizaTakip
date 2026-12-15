@@ -9,10 +9,12 @@ use RuntimeException;
 
 /**
  * Hands a push to GYS's Notification service (Kafka topic
- * erp.notification.requested.v1), which sends it with Firebase. The device
- * is named by its FCM token (recipient type DeviceToken): the apps register
- * their tokens with us, not with GYS. Title and body travel in data and
- * fill GYS's single template (services.gys_push.template).
+ * erp.notification.requested.v1), which sends it with Firebase. Browsers
+ * are named by the FCM token they registered with us (DeviceToken). Phones
+ * are reached through the person: our screens live inside the GYS app, which
+ * registers the phone with GYS under the person's Keycloak id (UserId).
+ * Title and body travel in data and fill GYS's single template
+ * (services.gys_push.template).
  *
  * The same broker account as the HR feed (config hr.kafka) writes here.
  */
@@ -24,11 +26,29 @@ class GysPushPublisher
     }
 
     /**
+     * Phones are reached through the person's GYS registration (UserId),
+     * browsers through their own token.
+     */
+    public static function sendsPhonesByPerson(): bool
+    {
+        return self::enabled() && (bool) config('services.gys_push.phones_by_person');
+    }
+
+    /**
      * Throws when Kafka cannot take the message, so the job tries again.
      *
      * @param  array{title: string, body: string, data: array<string, string>}  $payload
      */
     public function publish(FcmToken $token, array $payload, string $messageId): void
+    {
+        $this->publishTo(['type' => 'DeviceToken', 'value' => $token->token], $payload, $messageId);
+    }
+
+    /**
+     * @param  array{type: string, value: string}  $recipient  DeviceToken or UserId (Keycloak id)
+     * @param  array{title: string, body: string, data: array<string, string>}  $payload
+     */
+    public function publishTo(array $recipient, array $payload, string $messageId): void
     {
         $kafka = config('hr.kafka');
         $push = config('services.gys_push');
@@ -42,7 +62,7 @@ class GysPushPublisher
             'channel' => 'Push',
             'templateCode' => $push['template'],
             'culture' => 'tr-TR',
-            'recipients' => [['type' => 'DeviceToken', 'value' => $token->token]],
+            'recipients' => [$recipient],
             'data' => self::data($payload),
             'priority' => 'Normal',
             'correlationId' => isset($payload['data']['ticket_id']) ? 'ticket-'.$payload['data']['ticket_id'] : null,

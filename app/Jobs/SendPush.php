@@ -22,7 +22,7 @@ class SendPush implements ShouldQueue
     /**
      * @param  array{title: string, body: string, data: array<string, string>}  $payload
      */
-    public function __construct(public int $tokenId, public array $payload, public string $messageId = '') {}
+    public function __construct(public int $tokenId, public array $payload, public string $messageId = '', public ?string $keycloakId = null) {}
 
     /**
      * @return array<int, int>
@@ -34,6 +34,13 @@ class SendPush implements ShouldQueue
 
     public function handle(FcmService $fcm): void
     {
+        // To a person's phones registered with GYS (no token of ours).
+        if ($this->keycloakId !== null) {
+            $fcm->deliverToPerson($this->keycloakId, $this->payload, $this->messageId);
+
+            return;
+        }
+
         $token = FcmToken::query()->where('is_active', true)->find($this->tokenId);
 
         if ($token !== null) {

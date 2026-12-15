@@ -47,7 +47,7 @@ class GysPushTest extends TestCase
     private function user(string $name): User
     {
         $email = fake()->unique()->safeEmail();
-        Employee::factory()->create(['name' => $name, 'email' => $email, 'status' => ActiveStatusEnum::ACTIVE]);
+        Employee::factory()->create(['name' => $name, 'email' => $email, 'status' => ActiveStatusEnum::ACTIVE, 'keycloak_sub' => (string) \Illuminate\Support\Str::uuid()]);
 
         return User::factory()->create(['name' => $name, 'email' => $email, 'username' => 'u'.fake()->unique()->numerify('#######'), 'status' => UserStatusEnum::ACTIVE]);
     }
@@ -72,6 +72,39 @@ class GysPushTest extends TestCase
         app(TicketWorkflowService::class)->open($this->user('TALEP SAHIBI'), $team, TaskPriorityEnum::Urgent, 'Açıklama');
 
         Bus::assertDispatched(SendPush::class, fn (SendPush $job): bool => $job->messageId !== '');
+    }
+
+    public function test_a_phone_push_goes_to_the_persons_gys_registration(): void
+    {
+        Bus::fake([SendPush::class]);
+        $person = $this->user('EKIP UYESI');
+        $sub = $person->employee->keycloak_sub;
+        $ticket = \App\Models\Ticket::factory()->create();
+        app(FcmService::class)->sendToUser($person, 'Başlık', 'Metin', 'https://x.test', \App\Support\MobilePush::comment($ticket));
+
+        Bus::assertDispatched(SendPush::class, fn (SendPush $job): bool => $job->keycloakId === $sub && $job->payload['data']['type'] === 'comment');
+
+        app(FcmService::class)->deliverToPerson($sub, ['title' => 'Yeni not: TKT-1', 'body' => 'Açın', 'data' => ['source' => 'ticket', 'type' => 'comment', 'ticket_id' => '7', 'ticket_no' => 'TKT-1']], 'id-person');
+
+        Kafka::assertPublishedOn(self::TOPIC, null, fn (ProducerMessage $message): bool => $this->body($message)['recipients'] === [['type' => 'UserId', 'value' => $sub]]
+            && $this->body($message)['data']['ticket_id'] === '7');
+    }
+
+    public function test_a_person_without_a_keycloak_id_gets_no_phone_push_and_a_test_site_reaches_only_the_named(): void
+    {
+        Bus::fake([SendPush::class]);
+        $nobody = $this->user('KIMLIKSIZ');
+        $nobody->employee->update(['keycloak_sub' => null]);
+        $ticket = \App\Models\Ticket::factory()->create();
+
+        app(FcmService::class)->sendToUser($nobody, 'Başlık', 'Metin', 'https://x.test', \App\Support\MobilePush::comment($ticket));
+        Bus::assertNotDispatched(SendPush::class, fn (SendPush $job): bool => $job->keycloakId !== null);
+
+        config(['services.firebase.push_only_to' => 'KEMAL MURAT DERVENT']);
+        $this->user('KEMAL MURAT DERVENT');
+        app(FcmService::class)->deliverToPerson($this->user('BASKA BIRI')->employee->keycloak_sub, ['title' => 'A', 'body' => 'B', 'data' => []], 'id-x');
+
+        Kafka::assertNothingPublished();
     }
 
     public function test_a_phone_push_becomes_one_gys_message_for_that_device(): void

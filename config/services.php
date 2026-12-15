@@ -43,6 +43,9 @@ return [
         'tenant_id' => env('PUSH_GYS_TENANT_ID', 'fdd50a99-b157-4222-933c-760f69ea3b1a'),
         'template' => env('PUSH_GYS_TEMPLATE', 'ticket.push'),
         'source' => 'gys-ticketmanagement',
+        // Phones: to the person's devices registered by the GYS app (UserId =
+        // Keycloak id). Off: to the tokens the app sent us.
+        'phones_by_person' => (bool) env('PUSH_GYS_PHONES_BY_PERSON', true),
     ],
 
     'firebase' => [

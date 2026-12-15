@@ -370,9 +370,11 @@ Yanıt:
 { "token": "<FCM registration token>", "platform": "ios" }
 ```
 
-- `token`: `notification-f1ad2` Firebase projesinin **FCM** token'ı olmalı. Expo token'ı (`ExponentPushToken[…]`) kaydedilmez.
+> **Telefon bildirimleri bu kayda bağlı değildir.** Talep ekranları GYS uygulamasının içinde çalıştığı için bildirim, GYS bildirim servisine kişinin Keycloak kimliğiyle (`UserId`) gönderilir. Telefonu GYS'ye GYS uygulaması kaydeder (`/api/devices/mobile/register`). Kişi GYS uygulamasına giriş yapmış olduğu sürece bildirim telefonuna düşer; bu uç yalnızca geriye dönük uyumluluk için durur.
+
+- `token`: GYS Firebase projesinin (`gys-notification-c34e3`) **FCM** token'ı. Expo token'ı (`ExponentPushToken[…]`) kaydedilmez.
 - `platform` (isteğe bağlı): `ios` ya da `android`.
-- Girişte ve her açılışta `POST`, çıkışta `DELETE` gönderin. 60 gün yenilenmeyen cihaz pasife alınır.
+- Girişte ve her açılışta `POST`, çıkışta `DELETE`. 60 gün yenilenmeyen cihaz pasife alınır.
 
 Gelen bildirimin `data` alanı (tüm değerler metindir):
 
