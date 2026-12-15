@@ -24,6 +24,11 @@ class TicketAssignment extends Model
     /** The assignee left the company; the ticket went back to the team pool. */
     public const END_LEFT = 'left';
 
+    /**
+     * Given back to the pool by the holder or the team's manager (e.g. leave).
+     */
+    public const END_RELEASED = 'released';
+
     protected $fillable = [
         'ticket_id',
         'ticket_sla_cycle_id',

@@ -566,12 +566,12 @@ class TicketWorkflowService
      * and a deadline missed while they held it stays on them; anything
      * after this moment is never charged to them.
      */
-    public function returnToPool(Ticket $ticket, string $note): Ticket
+    public function returnToPool(Ticket $ticket, string $note, ?User $actor = null, string $endReason = TicketAssignment::END_LEFT, bool $notify = true): Ticket
     {
         $this->ensureTeamTicket($ticket);
         $this->ensureStatus($ticket, [TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD]);
 
-        return DB::transaction(function () use ($ticket, $note): Ticket {
+        return DB::transaction(function () use ($ticket, $note, $actor, $endReason, $notify): Ticket {
             $now = CarbonImmutable::now();
             $cycle = $this->cycle($ticket);
 
@@ -585,14 +585,97 @@ class TicketWorkflowService
                 $ticket->total_on_hold_minutes = (int) $ticket->total_on_hold_minutes + $paused;
             }
 
-            $this->closeAssignment($ticket, $cycle, TicketAssignment::END_LEFT, $now);
+            $this->closeAssignment($ticket, $cycle, $endReason, $now);
 
             $ticket->employee_id = null;
             $ticket->assigned_at = null;
 
-            return $this->moveTo($ticket, TaskStatusEnum::OPEN, null, $note, $cycle,
-                TeamTicketEventEnum::ReturnedToPool, ['note' => $note]);
+            return $this->moveTo($ticket, TaskStatusEnum::OPEN, $actor, $note, $cycle,
+                $notify ? TeamTicketEventEnum::ReturnedToPool : null, ['note' => $note]);
         });
+    }
+
+    /**
+     * The holder, or somebody managing the team, gives a request back to
+     * the pool (e.g. leave): the holder's own time stops, the team's goes
+     * on. Only work in hand: on hold or awaiting the requester nobody's
+     * clock runs, so those stay as they are.
+     */
+    public function release(Ticket $ticket, User $actor, string $reason, bool $notify = true): Ticket
+    {
+        $this->ensureTeamTicket($ticket);
+        $this->ensureReason($reason);
+        $this->ensureStatus($ticket, [TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS]);
+
+        if (! $this->isAssignee($ticket, $actor) && ! $this->mayManage($ticket, $actor, DelegationService::ASSIGN)) {
+            throw TicketWorkflowException::notAllowed();
+        }
+
+        return $this->returnToPool($ticket, $reason, $actor, TicketAssignment::END_RELEASED, $notify);
+    }
+
+    /**
+     * Everything a person has in hand, handed to somebody else or back to
+     * the pool in one go (leave). The person may give their own back to the
+     * pool; handing to somebody needs the team's assign right. What cannot
+     * be done is listed with the reason; the supervisors get one summary
+     * instead of a notice per request.
+     *
+     * @return array{done: array<int, string>, skipped: array<string, string>}
+     */
+    public function handOverAll(Employee $from, User $actor, ?Employee $to, string $reason): array
+    {
+        $this->ensureReason($reason);
+
+        $tickets = Ticket::query()
+            ->whereNotNull('team_id')
+            ->whereIn('employee_id', $from->personIds())
+            ->whereIn('status', [TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD, TaskStatusEnum::RESOLVED])
+            ->with('team')
+            ->orderBy('id')
+            ->get();
+
+        $done = [];
+        $skipped = [];
+        $byTeam = [];
+
+        foreach ($tickets as $ticket) {
+            if (in_array($ticket->status, [TaskStatusEnum::ON_HOLD, TaskStatusEnum::RESOLVED], true)) {
+                $skipped[$ticket->ticket_no] = __('ui.handover_skip_paused');
+
+                continue;
+            }
+
+            try {
+                if ($to !== null) {
+                    $this->assign($ticket, $to, $actor, $reason);
+                } else {
+                    $this->release($ticket, $actor, $reason, notify: false);
+                    $byTeam[$ticket->team_id][] = $ticket->ticket_no;
+                }
+
+                $done[] = $ticket->ticket_no;
+            } catch (TicketWorkflowException $exception) {
+                $skipped[$ticket->ticket_no] = $to !== null && ! $this->canWorkInTeam($ticket->team, $to)
+                    ? __('ui.handover_skip_not_member', ['name' => $to->name, 'team' => $ticket->team->name])
+                    : __('ui.handover_skip_not_allowed');
+            }
+        }
+
+        foreach ($byTeam as $teamId => $numbers) {
+            $team = $tickets->firstWhere('team_id', $teamId)->team;
+            $recipients = app(DelegationService::class)->supervisorRecipients($team)->reject(fn (User $user): bool => $user->is($actor));
+
+            if ($recipients->isNotEmpty()) {
+                \Filament\Notifications\Notification::make()
+                    ->warning()
+                    ->title(__('ui.handover_summary_title', ['name' => $from->name, 'count' => count($numbers)]))
+                    ->body(__('ui.handover_summary_body', ['team' => $team->name, 'tickets' => implode(', ', $numbers), 'reason' => $reason]))
+                    ->sendToDatabase($recipients);
+            }
+        }
+
+        return ['done' => $done, 'skipped' => $skipped];
     }
 
     // ── Scheduler entry points ──────────────────────────────────────────

@@ -291,6 +291,73 @@ class DelegationTest extends TestCase
         $this->assertStringNotContainsString(__('ui.never_signed_in'), $labels[$this->tech->employee->name]);
     }
 
+    // ── Leave: handing work over ────────────────────────────────────────
+
+    public function test_the_holder_gives_back_work_in_hand_but_leaves_paused_work_alone(): void
+    {
+        $working = $this->workflow->startWork($this->workflow->assign($this->open(), $this->tech->employee, $this->supervisor), $this->tech);
+        $held = $this->workflow->hold($this->workflow->startWork($this->workflow->assign($this->open(), $this->tech->employee, $this->supervisor), $this->tech),
+            $this->tech, \App\Enums\HoldReasonEnum::AwaitingParts, 'Parça bekleniyor');
+        Notification::fake();
+
+        $result = $this->workflow->handOverAll($this->tech->employee, $this->tech, null, 'İzin');
+
+        $this->assertSame([$working->ticket_no], $result['done']);
+        $this->assertArrayHasKey($held->ticket_no, $result['skipped']);
+        $this->assertSame(\App\Enums\TaskStatusEnum::OPEN, $working->fresh()->status);
+        $this->assertNull($working->fresh()->employee_id);
+        $this->assertSame(\App\Enums\TaskStatusEnum::ON_HOLD, $held->fresh()->status);
+        $this->assertSame(\App\Models\TicketAssignment::END_RELEASED, $working->assignments()->latest('id')->first()->end_reason);
+        $this->assertSame($this->tech->id, $working->statusHistories()->latest('id')->first()->changed_by);
+
+        // One summary to the supervisor, not a notice per request.
+        Notification::assertSentTo($this->supervisor, \Filament\Notifications\DatabaseNotification::class);
+        Notification::assertNotSentTo($this->supervisor, TeamTicketNotification::class);
+    }
+
+    public function test_a_manager_hands_a_persons_work_to_a_member_and_skips_what_does_not_fit(): void
+    {
+        [$otherEmployee] = $this->person();
+        $this->team->members()->attach($otherEmployee->id);
+        $mine = $this->workflow->assign($this->open(), $this->tech->employee, $this->supervisor);
+        [$outsideSupervisor] = $this->person();
+        $outside = Team::factory()->create(['supervisor_employee_id' => $outsideSupervisor->id]);
+        $outside->members()->attach($this->tech->employee->id);
+        $foreign = $this->workflow->assign($this->open($outside), $this->tech->employee, User::factory()->create()->assignRole('super_admin'));
+
+        $result = $this->workflow->handOverAll($this->tech->employee, $this->supervisor, $otherEmployee, 'İzin');
+
+        $this->assertSame([$mine->ticket_no], $result['done']);
+        $this->assertSame($otherEmployee->id, $mine->fresh()->employee_id);
+        $this->assertArrayHasKey($foreign->ticket_no, $result['skipped']);
+        $this->assertSame($this->tech->employee->id, $foreign->fresh()->employee_id);
+    }
+
+    public function test_a_delegate_with_the_assign_right_hands_work_over_too(): void
+    {
+        $ticket = $this->workflow->assign($this->open(), $this->tech->employee, $this->supervisor);
+        $this->give();
+        $this->fresh();
+
+        $result = app(TicketWorkflowService::class)->handOverAll($this->tech->employee, $this->delegate, null, 'İzin');
+
+        $this->assertSame([$ticket->ticket_no], $result['done']);
+    }
+
+    public function test_release_mine_on_the_list(): void
+    {
+        $ticket = $this->workflow->assign($this->open(), $this->tech->employee, $this->supervisor);
+        $this->tech->assignRole('default');
+        $this->actingAs($this->tech);
+
+        Livewire::test(\App\Filament\Resources\TeamTicketResource\Pages\ListTeamTickets::class)
+            ->assertActionVisible('releaseMine')
+            ->assertActionHidden('handOverAll')
+            ->callAction('releaseMine', ['reason' => 'Yıllık izin']);
+
+        $this->assertSame(\App\Enums\TaskStatusEnum::OPEN, $ticket->fresh()->status);
+    }
+
     // ── Exemption approval ──────────────────────────────────────────────
 
     public function test_an_approver_can_hand_over_the_approval_but_never_for_the_delegates_own_team(): void
