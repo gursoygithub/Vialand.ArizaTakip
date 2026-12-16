@@ -2,7 +2,15 @@
 
 GYS Notification, Firebase ve mobil uygulama sorumluları için.
 
-## Durum
+## Güncel durum (16.12.2026): çözüldü
+
+- Tek Firebase projesi kullanılıyor: `gys-notification-e1e3a` (Sender ID `382598387388`). `notification-f1ad2` ve `gys-notification-c34e3` artık kullanılmıyor.
+- Web bildirimi tarayıcıya, telefon bildirimi GYS uygulamasına (alıcı `UserId` = Keycloak kimliği) düşüyor.
+- **Açık iş (GYS mobil):** Bildirime dokununca uygulama yalnızca açılıyor. `data.source = "ticket"` olan bildirimde talep ekranı `data.ticket_id` ile açılmalı (bkz. `docs/mobile-api.md`).
+
+Aşağısı sorunun ilk tespitidir; tarihçe olarak duruyor.
+
+## Önceki durum
 
 | Kanal | Sonuç |
 |---|---|

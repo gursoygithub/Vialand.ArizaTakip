@@ -24,8 +24,7 @@ Talep Yönetim Sistemi · 14 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 
 | İş | Kimde | Not |
 |---|---|---|
-| Mobil uygulamanın yeni Firebase projesiyle (`gys-notification-c34e3`) derlenmesi | Mobil uygulama ekibi | `google-services.json` ve `GoogleService-Info.plist` iletilecek |
-| Apple bildirim anahtarının (Team ID, Key ID, `.p8`) Firebase konsoluna yüklenmesi | GYS (Firebase projesinin sahibi) | Yalnızca iPhone için |
+| Bildirime dokununca talebin açılması (`data.source = "ticket"` → `data.ticket_id`) | GYS mobil ekibi | Telefon bildirimi 16.12.2026'da çalıştı; dokununca yalnızca uygulama açılıyor |
 | Vardiya belgesindeki 5 sorunun cevabı | GYS | `docs/vardiya-entegrasyonu.md` |
 | `talep.gursoygrup.com.tr` DNS kaydı | IT | Production için |
 | Keycloak'a production dönüş adresi (`https://talep.gursoygrup.com.tr/auth/callback`) | GYS | Production için |

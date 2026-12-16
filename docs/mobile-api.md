@@ -372,7 +372,7 @@ Yanıt:
 
 > **Telefon bildirimleri bu kayda bağlı değildir.** Talep ekranları GYS uygulamasının içinde çalıştığı için bildirim, GYS bildirim servisine kişinin Keycloak kimliğiyle (`UserId`) gönderilir. Telefonu GYS'ye GYS uygulaması kaydeder (`/api/devices/mobile/register`). Kişi GYS uygulamasına giriş yapmış olduğu sürece bildirim telefonuna düşer; bu uç yalnızca geriye dönük uyumluluk için durur.
 
-- `token`: GYS Firebase projesinin (`gys-notification-c34e3`) **FCM** token'ı. Expo token'ı (`ExponentPushToken[…]`) kaydedilmez.
+- `token`: GYS Firebase projesinin (`gys-notification-e1e3a`) **FCM** token'ı. Expo token'ı (`ExponentPushToken[…]`) kaydedilmez.
 - `platform` (isteğe bağlı): `ios` ya da `android`.
 - Girişte ve her açılışta `POST`, çıkışta `DELETE`. 60 gün yenilenmeyen cihaz pasife alınır.
 
@@ -395,6 +395,8 @@ Gelen bildirimin `data` alanı (tüm değerler metindir):
 Uyarı eşiği panelden ayarlanır (varsayılan %80); uygulamada sabit yazmayın, `sla.tone` = `warning` aynı eşiği izler.
 
 Listede olmayan bir `type` gelirse de bildirimi gösterin ve `ticket_id` ile talebi açın.
+
+**Bildirime dokununca:** `data.source` `"ticket"` ise uygulama doğrudan talep detayını `data.ticket_id` ile açmalı (`GET /api/v1/tickets/{ticket_id}`); yalnızca uygulamayı açmak yetmez. Uygulama kapalıyken gelen bildirimde de aynı yönlendirme yapılmalı (iOS: açılış bildirimi, Android: açılış intent'i). Talebi görme yetkisi yoksa (403/404) talep listesine dönülür.
 
 ## 4. Hatalar
 
