@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Exceptions\InvalidPersonnelMessageException;
 use App\Services\PersonnelEventHandler;
 use App\Support\HrKafka;
+use App\Support\HrPayloadMask;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -167,7 +168,7 @@ class ConsumePersonnelCommand extends Command
                 'offset' => $message->getOffset(),
                 'message_key' => is_scalar($message->getKey()) ? (string) $message->getKey() : null,
                 'event_id' => $headers['message-id'] ?? null,
-                'payload' => is_string($message->getBody()) ? $message->getBody() : null,
+                'payload' => HrPayloadMask::mask(is_string($message->getBody()) ? $message->getBody() : null),
                 'error' => $exception->getMessage(),
                 'created_at' => now(),
                 'updated_at' => now(),
