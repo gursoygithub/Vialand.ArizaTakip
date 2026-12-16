@@ -6,7 +6,6 @@ Talep Yönetim Sistemi · 16 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 
 | # | İş | Neden | Durum |
 |---|---|---|---|
-| 1 | **İşlem geçmişini temizle:** TC ve parola özetlerini kaynağında kayda almamak; mevcut kayıtları silmek; İK güncellemelerinin gereksiz kayıtlarını durdurmak | 1.577 kayıtta TC, 5 kayıtta parola özeti var; her İK güncellemesi binlerce boş kayıt üretiyor. Production'a taşınmamalı | Bekliyor |
 | 2 | **Test sitesini temizle:** pasif demo ekiplerdeki 9 bitmemiş test talebini iptal et (TKT-2026-00001, 02, 03, 07, 12, 14, 15, 16, 18) | Raporlar ve bildirimler karışmasın | Bekliyor |
 | 3 | **Production hazırlığı:** `PUSH_VIA_GYS` ve Firebase web değerlerinin production ayarlarına geçtiğini kontrol et; kurulum belgesini son haline getir | Production test sitesinin ayarlarından üretiliyor | Bekliyor |
 | 4 | **Yayındaki iki sayfa:** kullanım kılavuzu ve 17 Kasım mutabakatı herkese açık ve eski kuralları anlatıyor; güncelle ya da kapat | Yanlış bilgi yayılmasın | Karar bekliyor |
@@ -40,6 +39,7 @@ Talep Yönetim Sistemi · 16 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 - Ekipler İK birimlerine bağlandı; üyeler İK'dan otomatik geliyor.
 - 3 talep tipi, 15 ekip ve Tema Park lokasyonları kuruldu.
 - Kurumsal e-postası olmayanlar ekibe eklenebiliyor; seçerken uyarı çıkıyor.
+- İşlem geçmişinde ve kenara alınan İK mesajlarında TC/parola özeti yok; kaynağında durduruldu, eskiler temizlendi (16.12, test sitesinde 0 doğrulandı). Boş İK güncelleme kayıtları da artık oluşmuyor.
 - Web ve telefon bildirimleri GYS üzerinden çalışıyor (tek Firebase projesi `gys-notification-e1e3a`); dokununca talep açılıyor (16.12, Murat ile denendi). Her gönderim `message_id` ile log'da.
 - İK çalışma takvimi test sitesinde okunuyor; SLA kişinin vardiyasına göre sayılıyor, atama listesinde vardiya/izin, personel sayfasında 7 günlük plan, ekip sayfasında bugünkü durum.
 - Vekalet sistemi, kişi kartı, gece temizliği (`system:prune`) hazır.
