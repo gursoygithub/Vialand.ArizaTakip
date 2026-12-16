@@ -33,6 +33,7 @@ class StoreTicketRequest extends FormRequest
             'sub_area_id' => ['nullable', 'integer', Rule::exists('sub_areas', 'id')],
             'watchers' => ['nullable', 'array', 'max:20'],
             'watchers.*' => ['integer', 'distinct'],
+            'notify_manager' => ['nullable', 'boolean'],
             'custom_fields' => ['nullable', 'array'],
             'attachments' => ['nullable', 'array', 'max:5'],
             'attachments.*' => ['file', 'max:10240', 'mimetypes:image/jpeg,image/png,image/webp,application/pdf'],

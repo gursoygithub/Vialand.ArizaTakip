@@ -8,6 +8,7 @@ use App\Enums\TaskStatusEnum;
 use App\Enums\UserStatusEnum;
 use App\Models\Employee;
 use App\Models\FcmToken;
+use App\Models\OrgUnit;
 use App\Models\Team;
 use App\Models\Ticket;
 use App\Models\User;
@@ -20,6 +21,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Mockery\MockInterface;
 use Spatie\Permission\Models\Permission;
@@ -438,5 +440,28 @@ class MobileApiTest extends TestCase
             ->expectsOutputToContain('11*******10')
             ->doesntExpectOutputToContain('11111111110')
             ->assertExitCode(0);
+    }
+
+    public function test_me_lists_the_hr_managers_and_opening_can_inform_them(): void
+    {
+        $unit = OrgUnit::create(['node_id' => (string) Str::uuid(), 'name' => 'BİLGİ İŞLEM', 'hr_event_at' => '2026-12-01 10:00:00.000000']);
+        $assignment = fn (bool $manager): array => [['organizationNodeId' => $unit->node_id, 'isManager' => $manager, 'startDate' => '2020-01-01', 'endDate' => '']];
+        $this->requesterPerson->update(['organization_assignments' => $assignment(false)]);
+        [$managerPerson] = $this->person('77777777770');
+        $managerPerson->update(['name' => 'AYŞE ŞEF', 'organization_assignments' => $assignment(true)]);
+
+        $this->api('GET', 'me', '11111111110')
+            ->assertOk()
+            ->assertJsonPath('data.managers', [['id' => $managerPerson->id, 'name' => 'AYŞE ŞEF']]);
+        $this->api('GET', 'me', '77777777770')->assertOk()->assertJsonPath('data.managers', []);
+
+        $this->api('POST', 'tickets', '11111111110', [
+            'team_id' => $this->team->id,
+            'priority' => TaskPriorityEnum::High->value,
+            'description' => 'Yazıcı kağıt sıkıştırıyor, bakılması lazım.',
+            'notify_manager' => true,
+        ])->assertCreated();
+
+        $this->assertSame([$managerPerson->id], Ticket::query()->latest('id')->first()->watchers()->pluck('employees.id')->all());
     }
 }

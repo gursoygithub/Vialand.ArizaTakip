@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\Employee;
 use App\Models\Ticket;
+use App\Support\RequesterManagers;
 use App\Support\TicketListTabs;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -41,6 +43,9 @@ class MeController extends Controller
                 ])
                 ->values() : [],
             'default_tab' => TicketListTabs::defaultKey($user),
+            'managers' => RequesterManagers::reachable($user)
+                ->map(fn (Employee $manager): array => ['id' => $manager->id, 'name' => $manager->name])
+                ->values(),
         ]]);
     }
 }

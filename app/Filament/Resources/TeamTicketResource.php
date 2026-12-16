@@ -8,15 +8,15 @@ use App\Enums\LocationRequirementEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TaskStatusEnum;
 use App\Filament\Resources\TeamTicketResource\Pages;
-use App\Models\Area;
 use App\Models\Employee;
 use App\Models\SubArea;
 use App\Models\Team;
-use App\Models\TicketTopic;
 use App\Models\Ticket;
+use App\Models\TicketTopic;
 use App\Models\TicketType;
 use App\Models\User;
 use App\Services\TicketWorkflowService;
+use App\Services\WorkCalendarService;
 use App\Support\AreaOptions;
 use App\Support\CompanyEmail;
 use App\Support\RichText;
@@ -33,7 +33,9 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
+use Livewire\Component;
 
 /**
  * "Talepler": requests of the type/team model. Rows left from the old
@@ -256,8 +258,16 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                             ->getOptionLabelsUsing(fn (array $values): array => Employee::with('company')->whereKey($values)->get()
                                 ->mapWithKeys(fn (Employee $employee): array => [$employee->id => TeamResource::employeeLabel($employee)])
                                 ->all())
-                            ->required(fn (Get $get): bool => (bool) TicketType::find($get('ticket_type_id'))?->requiresWatchers((array) $get('custom_fields')))
+                            ->required(fn (Get $get, Component $livewire): bool => ! ($get('notify_manager') && self::requesterManagers($livewire)['reachable']->isNotEmpty())
+                                && (bool) TicketType::find($get('ticket_type_id'))?->requiresWatchers((array) $get('custom_fields')))
                             ->validationMessages(['required' => __('ui.workflow_watchers_required')])
+                            ->columnSpanFull(),
+
+                        Forms\Components\Checkbox::make('notify_manager')
+                            ->label(__('ui.notify_manager'))
+                            ->helperText(fn (Component $livewire): string => self::notifyManagerHint(self::requesterManagers($livewire)))
+                            ->visible(fn (Component $livewire): bool => self::requesterManagers($livewire)['reachable']->isNotEmpty())
+                            ->live()
                             ->columnSpanFull(),
 
                         Forms\Components\SpatieMediaLibraryFileUpload::make('task_attachments')
@@ -339,6 +349,33 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
      * People who can be kept informed: active and reachable by e-mail,
      * never the requester themself.
      */
+    /**
+     * The requester's HR managers, worked out once per request on the
+     * create page.
+     *
+     * @return array{reachable: Collection<int, Employee>, unreachable: Collection<int, Employee>}
+     */
+    public static function requesterManagers(Component $livewire): array
+    {
+        return $livewire instanceof Pages\CreateTeamTicket
+            ? $livewire->requesterManagers
+            : ['reachable' => collect(), 'unreachable' => collect()];
+    }
+
+    /**
+     * @param  array{reachable: Collection<int, Employee>, unreachable: Collection<int, Employee>}  $managers
+     */
+    public static function notifyManagerHint(array $managers): string
+    {
+        $hint = __('ui.notify_manager_help', ['names' => $managers['reachable']->pluck('name')->implode(', ')]);
+
+        if ($managers['unreachable']->isNotEmpty()) {
+            $hint .= ' '.__('ui.notify_manager_unreachable', ['names' => $managers['unreachable']->pluck('name')->implode(', ')]);
+        }
+
+        return $hint;
+    }
+
     public static function watcherCandidates(): Builder
     {
         return Employee::query()
@@ -375,10 +412,10 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
 
         // Known to be nobody at work now (HR's work calendar): the request is
         // still taken, the requester just knows when it will be seen.
-        $calendar = app(\App\Services\WorkCalendarService::class);
+        $calendar = app(WorkCalendarService::class);
         $statuses = $team->members->push($team->supervisor)->filter()
             ->map(fn (Employee $employee): ?string => $calendar->statusAt($employee));
-        $nobodyAtWork = $statuses->isNotEmpty() && $statuses->every(fn (?string $status): bool => in_array($status, [\App\Services\WorkCalendarService::OFF, \App\Services\WorkCalendarService::LEAVE], true));
+        $nobodyAtWork = $statuses->isNotEmpty() && $statuses->every(fn (?string $status): bool => in_array($status, [WorkCalendarService::OFF, WorkCalendarService::LEAVE], true));
 
         return __('ui.request_team_hint', ['name' => TeamResource::employeeLabel($team->supervisor)])
             .($nobodyAtWork ? ' · '.__('ui.request_team_nobody_at_work') : '');

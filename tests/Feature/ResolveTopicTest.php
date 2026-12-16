@@ -264,6 +264,7 @@ class ResolveTopicTest extends TestCase
         Livewire::test(CreateTeamTicket::class)
             ->fillForm($fill + ['description' => '<p>Yazıcı <strong>çalışmıyor</strong></p><script>alert(1)</script>'])
             ->call('create')
+            ->callMountedAction()
             ->assertHasNoFormErrors();
 
         $ticket = Ticket::query()->latest('id')->first();

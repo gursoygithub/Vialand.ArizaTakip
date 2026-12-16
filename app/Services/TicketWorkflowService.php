@@ -21,11 +21,14 @@ use App\Models\Ticket;
 use App\Models\TicketAssignment;
 use App\Models\TicketHold;
 use App\Models\TicketSlaCycle;
+use App\Models\TicketSlaPause;
 use App\Models\TicketStatusHistory;
 use App\Models\User;
 use App\Settings\GeneralSettings;
 use App\Support\CompanyEmail;
+use App\Support\RequesterManagers;
 use Carbon\CarbonImmutable;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -62,6 +65,7 @@ class TicketWorkflowService
      * @param  array<string, mixed>  $customFields  values keyed by the type's form field keys
      * @param  array<string, mixed>  $attributes  extra ticket columns (area_id, sub_area_id, title, ...)
      * @param  array<int, int|string>  $watcherEmployeeIds  people kept informed (CC)
+     * @param  bool  $notifyManager  "Yöneticimi bilgilendir": the requester's HR managers join the CC
      */
     public function open(
         User $requester,
@@ -71,8 +75,13 @@ class TicketWorkflowService
         array $customFields = [],
         array $attributes = [],
         array $watcherEmployeeIds = [],
+        bool $notifyManager = false,
     ): Ticket {
         $team->loadMissing('ticketType', 'slaPolicies', 'workCalendar');
+
+        if ($notifyManager) {
+            $watcherEmployeeIds = [...$watcherEmployeeIds, ...RequesterManagers::reachable($requester)->pluck('id')->all()];
+        }
 
         if (! $team->is_active || ! $team->ticketType?->is_active) {
             throw TicketWorkflowException::inactiveTeam();
@@ -132,7 +141,9 @@ class TicketWorkflowService
         $watchers = Employee::query()
             ->whereKey(array_unique(array_map('intval', $employeeIds)))
             ->when($requester->employeeIds(), fn ($query, array $ownIds) => $query->whereKeyNot($ownIds))
-            ->get();
+            ->get()
+            ->unique(fn (Employee $employee): string => $employee->personKey())
+            ->values();
 
         $withoutEmail = $watchers->reject(fn (Employee $employee): bool => CompanyEmail::isCorporate($employee->email));
 
@@ -676,7 +687,7 @@ class TicketWorkflowService
             $recipients = app(DelegationService::class)->supervisorRecipients($team)->reject(fn (User $user): bool => $user->is($actor));
 
             if ($recipients->isNotEmpty()) {
-                \Filament\Notifications\Notification::make()
+                Notification::make()
                     ->warning()
                     ->title(__('ui.handover_summary_title', ['name' => $from->name, 'count' => count($numbers)]))
                     ->body(__('ui.handover_summary_body', ['team' => $team->name, 'tickets' => implode(', ', $numbers), 'reason' => $reason]))
@@ -1004,7 +1015,7 @@ class TicketWorkflowService
             return $team();
         }
 
-        $paused = $pauses->sum(function (\App\Models\TicketSlaPause $pause) use ($calendar, $person, $assignment, $until, $cycle): int {
+        $paused = $pauses->sum(function (TicketSlaPause $pause) use ($calendar, $person, $assignment, $until, $cycle): int {
             $start = $pause->started_at->max($assignment->started_at);
             $end = ($pause->ended_at ?? $until)->min($until);
 

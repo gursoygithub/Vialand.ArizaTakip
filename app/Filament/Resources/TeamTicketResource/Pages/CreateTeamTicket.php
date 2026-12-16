@@ -5,13 +5,19 @@ namespace App\Filament\Resources\TeamTicketResource\Pages;
 use App\Enums\TaskPriorityEnum;
 use App\Exceptions\TicketWorkflowException;
 use App\Filament\Resources\TeamTicketResource;
+use App\Models\Employee;
 use App\Models\Team;
 use App\Models\TicketType;
 use App\Services\TicketWorkflowService;
+use App\Support\RequesterManagers;
 use App\Support\RichText;
+use Filament\Actions\Action;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Computed;
 
 class CreateTeamTicket extends CreateRecord
 {
@@ -33,6 +39,84 @@ class CreateTeamTicket extends CreateRecord
         if ($type && TicketType::active()->whereKey($type)->exists()) {
             $this->form->fill(['ticket_type_id' => $type]);
         }
+    }
+
+    /**
+     * The requester's HR managers for "Yöneticimi bilgilendir", worked out
+     * once per request.
+     *
+     * @return array{reachable: Collection<int, Employee>, unreachable: Collection<int, Employee>}
+     */
+    #[Computed]
+    public function requesterManagers(): array
+    {
+        return RequesterManagers::for(auth()->user());
+    }
+
+    /**
+     * The button (and Enter) first checks the form, then asks for a last
+     * look: the SLA clock starts the moment the request is opened, so a
+     * wrong team or priority should be caught here.
+     */
+    public function create(bool $another = false): void
+    {
+        $this->form->validate();
+
+        $this->mountAction('confirmCreate');
+    }
+
+    public function confirmCreateAction(): Action
+    {
+        return Action::make('confirmCreate')
+            ->requiresConfirmation()
+            ->modalIcon('heroicon-o-paper-airplane')
+            ->modalIconColor('primary')
+            ->modalHeading(__('ui.request_confirm_heading'))
+            ->modalDescription(fn (): HtmlString => $this->confirmationSummary())
+            ->modalSubmitActionLabel(__('ui.request_confirm_submit'))
+            ->modalCancelActionLabel(__('ui.request_confirm_back'))
+            ->action(fn () => $this->openConfirmed());
+    }
+
+    /**
+     * A rule the server finds only now (e.g. a CC without a company e-mail)
+     * closes the modal, so the message shows under its field.
+     */
+    private function openConfirmed(): void
+    {
+        try {
+            parent::create();
+        } catch (ValidationException $exception) {
+            $this->unmountAction();
+
+            throw $exception;
+        }
+    }
+
+    private function confirmationSummary(): HtmlString
+    {
+        $data = $this->data ?? [];
+        $team = Team::query()->with('ticketType')->find($data['team_id'] ?? null);
+        $priority = ($data['priority'] ?? null) instanceof TaskPriorityEnum
+            ? $data['priority']
+            : TaskPriorityEnum::tryFrom((int) ($data['priority'] ?? 0));
+
+        $informed = Employee::query()->whereKey((array) ($data['watchers'] ?? []))->orderBy('name')->pluck('name');
+
+        if (! empty($data['notify_manager'])) {
+            $informed = $informed->merge($this->requesterManagers['reachable']->pluck('name'));
+        }
+
+        $rows = [
+            __('ui.ticket_type') => $team?->ticketType?->name,
+            __('ui.team') => $team?->name,
+            __('ui.priority') => $priority?->getLabel(),
+            __('ui.request_confirm_informed') => $informed->unique()->implode(', ') ?: __('ui.request_confirm_nobody'),
+        ];
+
+        $lines = collect($rows)->map(fn (?string $value, string $label): string => '<strong>'.e($label).':</strong> '.e($value ?? '—'))->implode('<br>');
+
+        return new HtmlString($lines.'<br><br>'.e(__('ui.request_confirm_note')));
     }
 
     /**
@@ -67,6 +151,7 @@ class CreateTeamTicket extends CreateRecord
                     'sub_area_id' => $data['sub_area_id'] ?? null,
                 ]),
                 $data['watchers'] ?? [],
+                (bool) ($data['notify_manager'] ?? false),
             );
         } catch (TicketWorkflowException $exception) {
             throw ValidationException::withMessages(['data.'.($exception->field ?? 'team_id') => $exception->getMessage()]);

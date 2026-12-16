@@ -121,6 +121,7 @@ class TeamTicketScreensTest extends TestCase
                 'description' => 'Yazıcı kağıt sıkıştırıyor ve çıktı vermiyor.',
             ])
             ->call('create')
+            ->callMountedAction()
             ->assertHasNoFormErrors()
             ->assertRedirect();
 
@@ -165,6 +166,7 @@ class TeamTicketScreensTest extends TestCase
             ->set('data.custom_fields.asset_no', 'PC01')
             ->set('data.description', 'merhaba bu bir testtir.')
             ->call('create')
+            ->callMountedAction()
             ->assertHasNoFormErrors()
             ->assertRedirect();
 
@@ -187,6 +189,7 @@ class TeamTicketScreensTest extends TestCase
                 'description' => 'Açıklama yeterince uzun.',
             ])
             ->call('create')
+            ->callMountedAction()
             ->assertHasFormErrors(['team_id']);
 
         $this->assertSame(0, Ticket::whereNotNull('team_id')->count());

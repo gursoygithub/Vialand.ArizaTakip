@@ -84,7 +84,7 @@ footer{font-size:14px;color:var(--mute)}
       <div><b>Yeniden Aç</b> · Kapandıktan sonra 7 gün içinde talep sahibi açabilir.</div>
       <div><b>İptal Edildi / Reddedildi</b> · Talep yapılmadan sonlanır.</div>
     </div>
-    <p class="clock">Süreler ekibin çalışma takvimine göre işler: mesai dışı saatler ve resmi tatiller sayılmaz (7/24 ekipler hariç).</p>
+    <p class="clock">Ekibin süresi ekibin çalışma takvimine göre işler: mesai dışı saatler ve resmi tatiller sayılmaz (7/24 ekipler hariç). Talep birine atanınca o kişinin süresi İK'daki vardiyasına göre işler.</p>
   </div>
 </div>
 
@@ -105,7 +105,7 @@ footer{font-size:14px;color:var(--mute)}
     <h2>Giriş</h2>
     <ol class="steps">
       <li>Tarayıcıdan sistemin adresini açın. <i>(Adres canlıya geçişte duyurulacak.)</i></li>
-      <li><span class="btn">Kurumsal Giriş</span> düğmesine basın ve şirket hesabınızla (bilgisayarınıza girdiğiniz kullanıcı adı ve parola) oturum açın.</li>
+      <li><span class="btn">Kurumsal Hesapla Giriş Yap</span> düğmesine basın ve Gürsoy Ailem uygulamasına girdiğiniz şirket hesabınızla oturum açın.</li>
       <li>İlk girişte hesabınız kendiliğinden oluşur. Her çalışan talep açabilir ve kendi taleplerini görebilir; diğer yetkileri sistem yöneticisi verir.</li>
     </ol>
     <p>Aynı işlemleri <b>Gürsoy Ailem</b> mobil uygulamasındaki Talepler bölümünden de yapabilirsiniz; yetkileriniz iki yerde de aynıdır.</p>
@@ -125,7 +125,7 @@ footer{font-size:14px;color:var(--mute)}
         <tr><td data-l="Kavram"><b>Yanıt süresi</b></td><td data-l="Anlamı">Talebin ekibe ulaşmasından ilk kez <span class="btn">İşleme Al</span> denmesine kadar geçen süre.</td></tr>
         <tr><td data-l="Kavram"><b>Çözüm süresi</b></td><td data-l="Anlamı">Talebin ekibe ulaşmasından <span class="btn">Çözüldü Yap</span> denmesine kadar geçen süre. Bekletilen süre sayılmaz.</td></tr>
         <tr><td data-l="Kavram"><b>SLA ihlali</b></td><td data-l="Anlamı">Sürenin aşılması. Kişi yalnızca talep kendisindeyken geçen süreden sorumludur; süresi, talep ona atandığında tam olarak başlar. Amirin beklettiği süre ekibe yazılır.</td></tr>
-        <tr><td data-l="Kavram"><b>Bilgi verilecek kişiler</b></td><td data-l="Anlamı">Talebi açan kişinin eklediği kişiler (ör. yöneticisi). Talebin tamamını görür, not yazabilir, önemli adımlarda bilgilendirilir.</td></tr>
+        <tr><td data-l="Kavram"><b>Bilgi verilecek kişiler</b></td><td data-l="Anlamı">Talebi açan kişinin eklediği kişiler (CC). Talebin tamamını görür, not yazabilir, önemli adımlarda bilgilendirilir. Yalnızca kurumsal e-postası olanlar eklenebilir. <b>Yöneticimi bilgilendir</b> kutusu İK'daki yöneticinizi buraya kendiliğinden ekler.</td></tr>
       </tbody>
     </table></div>
     <h3>Varsayılan süreler</h3>
@@ -152,7 +152,9 @@ footer{font-size:14px;color:var(--mute)}
       <li><b>Önceliği</b> gerçek aciliyete göre seçin. Öncelik sonradan değiştirilemez.</li>
       <li>Tip lokasyon istiyorsa <b>bölge ve lokasyonu</b> seçin. Liste şirketlere göre gruplanır; kendi şirketiniz en üsttedir.</li>
       <li>Tipin ek alanlarını doldurun, sorunu açıklayın, gerekirse dosya ekleyin (dosya başına en çok 10 MB).</li>
-      <li>Gerekirse <b>Bilgi Verilecek Kişiler</b>'e yöneticinizi ekleyin. Bazı tiplerde en az bir kişi zorunludur.</li>
+      <li>Haberdar olması gerekenleri <b>Bilgi Verilecek Kişiler</b>'e ekleyin. Bazı tiplerde en az bir kişi zorunludur.</li>
+      <li>Yöneticiniz de bilsin istiyorsanız <b>Yöneticimi bilgilendir</b> kutusunu işaretleyin. Kutunun altında İK'daki yöneticinizin adı yazar; işaretlerseniz bilgi verilecek kişilere eklenir. Biriminizin yöneticisi sizseniz bir üst birimin yöneticisi gelir. İK'da yöneticiniz yoksa kutu görünmez.</li>
+      <li><span class="btn">Oluştur</span> düğmesine basınca kısa bir özet çıkar: talep tipi, ekip, öncelik ve kimlerin bilgilendirileceği. Doğruysa <span class="btn">Talebi aç</span>, değilse <span class="btn">Geri dön</span> deyin. Talep açıldığı anda ekibin süresi başlar.</li>
     </ol>
     <h3>Takip etmek</h3>
     <p><b>Talepler</b> ekranındaki <b>Açtıklarım</b> sekmesi açtığınız talepleri, <b>Bilgilendirildiğim</b> sekmesi size bilgi verilen talepleri gösterir. Talebi açınca durumu, kimde olduğu, süreleri ve tüm geçmişi görürsünüz. <span class="btn">Not Ekle</span> ile ekibe yazabilirsiniz.</p>
@@ -212,7 +214,7 @@ footer{font-size:14px;color:var(--mute)}
     </table></div>
     <h3>Raporlar</h3>
     <p><b>Raporlar › Ekip Performans Raporu</b> ekiplerinizin, kişilerin ve talep tiplerinin süreye uyumunu, çözüm sürelerini ve memnuniyet puanlarını gösterir. Her talep bir kez, çözülünce ya da geciktiği anda sayılır. Ret, süresinde iptal ya da aktarım ve onaylanmış muafiyetler oranları etkilemez. Ayrıntı: Performans nasıl hesaplanır belgesi.</p>
-    <p><b>Vardiya ve izin:</b> Çalışma takviminiz İK'dan geliyorsa sizin süreniz yalnızca vardiya saatlerinizde işler; mola, izin ve vardiya dışı saatler sayılmaz. Ata listesinde vardiya dışında olanlar işaretlidir; tam gün izinde olana iş verilemez, listede de görünmez. Ekipte o an çalışan kimse yoksa talep yine açılır, talep açana bu bilgi gösterilir; havuz bildirimleri o an çalışanlara gider. Tam gün izinde olan birinin elinde iş varsa amire (ya da vekile) günde bir kez hatırlatma gider.</p>
+    <p><b>Vardiya ve izin:</b> Çalışma takviminiz İK'dan geliyorsa sizin süreniz yalnızca vardiya saatlerinizde işler; mola, izin ve vardiya dışı saatler sayılmaz. Ekip sayfasındaki <b>Ekip Üyeleri · Bugün</b> listesi kimin bugün hangi vardiyada olduğunu ve şu an çalışıp çalışmadığını gösterir; personel sayfasındaki <b>Çalışma Planı</b> kişinin 7 günlük planını gösterir. Ata listesinde vardiya dışında olanlar sonraki vardiyalarıyla birlikte işaretlidir; tam gün izinde olana iş verilemez, listede de görünmez. Ekipte o an çalışan kimse yoksa talep yine açılır, talep açana bu bilgi gösterilir; havuz bildirimleri o an çalışanlara gider. Tam gün izinde olan birinin elinde iş varsa amire (ya da vekile) günde bir kez hatırlatma gider.</p>
     <p><b>İzne çıkarken:</b> Talepler listesindeki <span class="btn">Üzerimdekileri Havuza Bırak</span> ile elinizdeki (atanmış ya da işlemdeki) talepleri tek seferde havuza bırakırsınız; sizin süreniz durur, amire tek bir özet bildirim gider. Amir ya da vekil, <span class="btn">Personelin Taleplerini Devret</span> ile izne çıkan birinin taleplerini başka bir üyeye devredebilir ya da havuza bırakabilir. Beklemedeki ve onay bekleyen talepler değişmez; onlarda süre zaten durmuştur.</p>
     <p><b>Vekalet:</b> İzne çıkarken ya da yoğun dönemde <b>Talepler › Vekaletler › Vekalet Ver</b> ile seçtiğiniz kişiye, seçtiğiniz ekipler için, seçtiğiniz yetkileri (atama, aktarma, reddetme, iptal, muafiyet isteme, rapor) belirli bir süre için verebilirsiniz. Bildirimlerin sizde mi kalacağını, ikinize de mi gideceğini, yoksa yalnızca vekile mi gideceğini siz seçersiniz; süre ihlali bildirimleri her durumda size de gelir. Vekilin yaptığı işlemler geçmişte "(sizin adınıza)" diye görünür; vekil aldığı yetkiyi başkasına devredemez. İstediğiniz an <span class="btn">Geri Al</span> ile sonlandırabilirsiniz. Bu ekranı kullanmak için "Vekalet verebilir" yetkisi gerekir. Amir panele giremiyorsa (ör. ani hastalık) sistem yöneticisi aynı ekrandan <b>Veren</b> alanında amiri seçip onun adına vekalet verebilir; amire bildirim gider ve kaydı kimin girdiği listede görünür.</p>
     <div class="note w">Ekipten ayrılan biri olursa açık işleri kendiliğinden havuza döner ve size bildirilir. Amir ayrılırsa sistem yöneticisine bildirilir; yeni amiri yönetici seçer.</div>
@@ -254,6 +256,7 @@ footer{font-size:14px;color:var(--mute)}
         <tr><td data-l="Yetki"><code>sla.exemption.approve</code></td><td data-l="Verdiği hak">Muafiyet isteklerine karar vermek</td></tr>
         <tr><td data-l="Yetki"><code>ticket.export</code></td><td data-l="Verdiği hak">Performans raporunu dışa aktarmak</td></tr>
         <tr><td data-l="Yetki"><code>system.alerts.receive</code></td><td data-l="Verdiği hak">Yedek ve İK veri akışı hatalarında uyarı almak</td></tr>
+        <tr><td data-l="Yetki"><code>delegation.grant</code></td><td data-l="Verdiği hak">Kendi amirlik yetkilerini bir süre için başkasına vermek (vekalet)</td></tr>
       </tbody>
     </table></div>
   </div>
@@ -262,11 +265,13 @@ footer{font-size:14px;color:var(--mute)}
 <section class="band" id="bildirimler">
   <div class="wrap">
     <h2>Bildirimler</h2>
-    <p>Bildirimler sağ üstteki zil simgesine düşer; önemli olanlar e-posta ile de gelir. E-posta yalnızca kurumsal adresi olan kişilere gönderilir. <b>Sistem › Bildirim Tercihlerim</b> ekranından bilgi amaçlı bildirimleri kapatabilirsiniz; size iş düşüren bildirimler (atama, sizden bilgi bekleme gibi) kapatılamaz.</p>
+    <p>Bildirimler sağ üstteki zil simgesine düşer; önemli olanlar e-posta ile de gelir. E-posta yalnızca kurumsal adresi olan kişilere gönderilir. Ayrıca <b>Gürsoy Ailem</b> uygulamasına telefon bildirimi, tarayıcıda izin verdiyseniz masaüstü bildirimi gelir; bildirime dokununca ilgili talep açılır. Telefon bildirimi için uygulamada kendi hesabınızla oturum açık olmalıdır. <b>Sistem › Bildirim Tercihlerim</b> ekranından bilgi amaçlı bildirimleri kapatabilirsiniz; size iş düşüren bildirimler (atama, sizden bilgi bekleme gibi) kapatılamaz.</p>
     <ul>
       <li><b>Amire</b>: yeni talep, başka ekipten aktarılan talep, ayrılan çalışandan havuza dönen talep, ihlal; atanmamış talepte süre uyarısı (varsayılan %80).</li>
       <li><b>Atanan kişiye</b>: atama, yeniden açılma, çözülmedi bildirimi, süre uyarısı (varsayılan %80) ve ihlal.</li>
       <li><b>Talep sahibine</b>: talep alındı, atandı, işleme alındı, sizden bilgi bekleniyor, çözüldü, reddedildi ya da iptal edildi.</li>
+      <li><b>Bilgi verilecek kişilere</b> (yönetici dahil): talep açıldı, çözüldü, reddedildi ya da iptal edildi; yazılan notlar. Atama, işleme alma, bekletme, kapanma gibi adımlar bilgi amaçlıdır.</li>
+      <li><b>Vekile</b>: vekalette seçilen ekiplerin amir bildirimleri, verenin seçtiği şekilde.</li>
       <li><b>Üst bildirim yetkisi olanlara</b>: ihlali 4 saati geçen ve hâlâ açık talepler.</li>
     </ul>
   </div>
@@ -278,11 +283,12 @@ footer{font-size:14px;color:var(--mute)}
     <details><summary>Önceliği yanlış seçtim, değiştirebilir miyim?</summary><p>Hayır. Ekip talebi olduğu gibi yürütür; gerekirse amir "Hatalı öncelik" nedeniyle muafiyet ister.</p></details>
     <details><summary>Talebim yanlış ekibe gitti.</summary><p>Ekip amiri talebi doğru ekibe aktarır. Siz iptal edip yeniden açmak zorunda değilsiniz.</p></details>
     <details><summary>Mesai sonrası açtığım talepte süre işliyor mu?</summary><p>Hayır, ekibin çalışma takvimi dışında süre işlemez. 7/24 çalışan ekiplerde işler.</p></details>
+    <details><summary>Yöneticim talebimden haberdar olsun istiyorum.</summary><p>Talep açarken <b>Yöneticimi bilgilendir</b> kutusunu işaretleyin. Kutu görünmüyorsa İK kaydınızda yöneticiniz tanımlı değildir; yöneticinizi <b>Bilgi Verilecek Kişiler</b>'e elle ekleyebilirsiniz.</p></details>
     <details><summary>Neden e-posta almıyorum?</summary><p>İK kaydınızda kurumsal e-posta yoksa yalnızca zil bildirimi alırsınız. E-postanızın güncellenmesi için İK'ya başvurun.</p></details>
     <details><summary>Bir talebi göremiyorum.</summary><p>Yalnızca açtığınız, size atanan, ekibinize gelen ya da size bilgi verilen talepleri görürsünüz. Daha geniş görme yetkisini sistem yöneticisi verir.</p></details>
   </div>
 </section>
 
 <footer class="band zone">
-  <div class="wrap">Taslak sürüm, 9 Aralık 2026. Ekran görüntüleri ve canlı sistem adresi eklenecek. Süreler ve ayarlar kurulumdaki varsayılanlardır; ekipler kendi değerlerini kullanabilir.</div>
+  <div class="wrap">Taslak sürüm, 17 Aralık 2026. Ekran görüntüleri ve canlı sistem adresi eklenecek. Süreler ve ayarlar kurulumdaki varsayılanlardır; ekipler kendi değerlerini kullanabilir.</div>
 </footer>

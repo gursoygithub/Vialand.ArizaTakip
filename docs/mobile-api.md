@@ -178,10 +178,15 @@ Ayrı bir giriş ya da kayıt yoktur. Kişi token'daki TC ile bulunur. `401` gel
       { "key": "created", "label": "Açtıklarım", "count": 5 },
       { "key": "all", "label": "Tümü", "count": 7 }
     ],
-    "default_tab": "assigned"
+    "default_tab": "assigned",
+    "managers": [
+      { "id": 88, "name": "Ayşe Yılmaz" }
+    ]
   }
 }
 ```
+
+`managers`: kişinin İK'daki yöneticileri ("Yöneticimi bilgilendir" için). Boşsa talep formunda bu kutuyu göstermeyin; doluysa kutunun altında isimleri yazın.
 
 - `create_requests` false ise "Talep Aç" butonunu gizleyin.
 - `tabs` kişiye göre değişir: olası anahtarlar `assigned`, `team`, `supervised`, `created`, `watching`, `all`. Listede ne geldiyse onu gösterin.
@@ -306,8 +311,11 @@ Kişinin göremediği bir talep `404` döner.
 | `description` | ✔ | Düz metin, 10–10.000 karakter |
 | `area_id`, `sub_area_id` | tipe göre | `location_requirement` = `required` ise zorunlu |
 | `custom_fields[<key>]` | alana göre | `form_fields[].required` olanlar zorunlu |
-| `watchers[]` | tipe göre | CC kişileri (`/watcher-candidates`); `cc_required` ise en az bir kişi |
+| `watchers[]` | tipe göre | CC kişileri (`/watcher-candidates`); `cc_required` ise en az bir kişi (`notify_manager` ile eklenen yönetici de sayılır) |
+| `notify_manager` | – | `true`: `/me` içindeki `managers` talebe CC olarak eklenir |
 | `attachments[]` | – | En fazla 5 dosya: jpeg, png, webp, pdf; her biri en fazla 10 MB |
+
+Uygulama göndermeden önce kısa bir onay göstersin (ekip, öncelik, bilgilendirilecekler); panel de böyle yapıyor, çünkü talep açılınca ekibin süresi başlar.
 
 Başarılıysa `201` ile talebin detayı döner (`data`) ve `message` alanında "Talebiniz oluşturuldu: TKT-…" yazar.
 

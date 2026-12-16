@@ -134,6 +134,7 @@ paths:
                 area_id: { type: integer, description: "Tipin `location_requirement` değeri `required` ise zorunlu" }
                 sub_area_id: { type: integer }
                 "watchers[]": { type: array, items: { type: integer }, description: "CC kişileri (`/watcher-candidates`); tip `cc_required` ise en az bir kişi" }
+                notify_manager: { type: boolean, description: "true: `/me` içindeki `managers` talebe CC olarak eklenir" }
                 "custom_fields[<key>]": { type: string, description: "Tipin `form_fields` alanları; `required` olanlar zorunlu" }
                 "attachments[]": { type: array, maxItems: 5, items: { type: string, format: binary }, description: "jpeg/png/webp/pdf, en fazla 10 MB" }
           application/json:
@@ -338,6 +339,12 @@ components:
             type: object
             properties: { key: { type: string }, label: { type: string }, count: { type: integer } }
         default_tab: { type: string }
+        managers:
+          type: array
+          description: "İK'daki yöneticiler; `notify_manager` ile CC'ye eklenir. Boşsa kutuyu göstermeyin."
+          items:
+            type: object
+            properties: { id: { type: integer }, name: { type: string } }
     Lookups:
       type: object
       properties:

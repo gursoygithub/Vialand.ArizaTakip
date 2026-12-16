@@ -215,6 +215,45 @@ class OrgUnitService
         return $found->unique(fn (Employee $employee): string => $employee->personKey())->values();
     }
 
+    /**
+     * The person's own managers in HR: the managers of the units they work
+     * in today. Where they manage the unit themselves, or it has no manager,
+     * those of the nearest unit above. Never the person themselves.
+     *
+     * @param  array<int, int>  $employeeIds  the person's HR records
+     * @return Collection<int, Employee>
+     */
+    public function managersOfPerson(array $employeeIds): Collection
+    {
+        $self = $this->people()->whereIn('id', $employeeIds);
+        $selfKeys = $self->map(fn (Employee $employee): string => $employee->personKey())->unique()->all();
+        $units = $this->units();
+        $found = collect();
+
+        foreach ($self as $employee) {
+            foreach (array_keys($this->currentNodes($employee)) as $node) {
+                $unit = $units->get($node);
+                $seen = [];
+
+                while ($unit !== null && ! isset($seen[$unit->node_id])) {
+                    $seen[$unit->node_id] = true;
+                    $managers = $this->people()->filter(fn (Employee $candidate): bool => ($this->currentNodes($candidate)[$unit->node_id] ?? false)
+                        && ! in_array($candidate->personKey(), $selfKeys, true));
+
+                    if ($managers->isNotEmpty()) {
+                        $found = $found->merge($managers);
+
+                        break;
+                    }
+
+                    $unit = $unit->parent_node_id !== null ? $units->get($unit->parent_node_id) : null;
+                }
+            }
+        }
+
+        return $found->unique(fn (Employee $employee): string => $employee->personKey())->sortBy('name')->values();
+    }
+
     // ── Teams ───────────────────────────────────────────────────────────
 
     /**

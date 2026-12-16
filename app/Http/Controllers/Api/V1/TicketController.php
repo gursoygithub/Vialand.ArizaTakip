@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api\V1;
 use App\Enums\LocationRequirementEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Exceptions\TicketWorkflowException;
-use App\Filament\Resources\TeamResource;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\StoreTicketRequest;
 use App\Http\Resources\ApiEnum;
@@ -100,6 +99,7 @@ class TicketController extends Controller
                     'sub_area_id' => $data['sub_area_id'] ?? null,
                 ]),
                 $data['watchers'] ?? [],
+                (bool) ($data['notify_manager'] ?? false),
             );
         } catch (TicketWorkflowException $exception) {
             throw ValidationException::withMessages([$exception->field ?? 'team_id' => $exception->getMessage()]);
