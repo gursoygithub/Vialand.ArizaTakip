@@ -104,6 +104,39 @@ class WorkCalendarService
     }
 
     /**
+     * When the person's next working time begins, within a week: "bugün
+     * 16:00", "yarın 08:30" or "18 Ara 08:30". Null without a plan or when
+     * none is known.
+     */
+    public function nextShiftLabel(Employee $employee, ?CarbonInterface $after = null): ?string
+    {
+        if (($state = $this->state($employee)) === null) {
+            return null;
+        }
+
+        $after = CarbonImmutable::instance($after ?? now());
+        $next = DB::table('work_calendar_intervals')->where($this->key($employee))
+            ->where('type', 'WORK')
+            ->where('starts_at', '>', $after->utc()->format('Y-m-d H:i:s'))
+            ->where('starts_at', '<', $after->addDays(7)->utc()->format('Y-m-d H:i:s'))
+            ->orderBy('starts_at')
+            ->value('starts_at');
+
+        if ($next === null) {
+            return null;
+        }
+
+        $local = CarbonImmutable::parse($next, 'UTC')->setTimezone($state->time_zone);
+        $today = $after->setTimezone($state->time_zone)->startOfDay();
+
+        return match (true) {
+            $local->isSameDay($today) => __('ui.next_shift_today', ['time' => $local->format('H:i')]),
+            $local->isSameDay($today->addDay()) => __('ui.next_shift_tomorrow', ['time' => $local->format('H:i')]),
+            default => __('ui.next_shift_on', ['date' => $local->translatedFormat('d M'), 'time' => $local->format('H:i')]),
+        };
+    }
+
+    /**
      * A whole day of approved leave today (not an hour or half a day).
      */
     public function onLeaveToday(Employee $employee): bool

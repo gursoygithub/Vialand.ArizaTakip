@@ -142,7 +142,8 @@ class TicketActionRules
             $calendar->onLeaveToday($employee) => ' · '.__('ui.availability_leave_day'),
             default => match ($calendar->statusAt($employee)) {
                 WorkCalendarService::LEAVE => ' · '.__('ui.availability_leave'),
-                WorkCalendarService::OFF => ' · '.__('ui.availability_off'),
+                WorkCalendarService::OFF => ' · '.__('ui.availability_off')
+                    .(($next = $calendar->nextShiftLabel($employee)) !== null ? ' · '.$next : ''),
                 default => '',
             },
         };

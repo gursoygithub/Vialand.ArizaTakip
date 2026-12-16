@@ -265,6 +265,8 @@ class WorkCalendarTest extends TestCase
         $this->assertNotContains($onLeave->id, $assignable);
         $this->assertContains($offShift->id, $assignable);
 
+        $this->assertStringContainsString(__('ui.next_shift_today', ['time' => '08:30']), TicketActionRules::assigneeLabel($offShift));
+
         // 07:00 is before the shift: off shift may still be given work.
         $this->assertSame($offShift->id, $workflow->assign($ticket, $offShift, $supervisor)->employee_id);
 
