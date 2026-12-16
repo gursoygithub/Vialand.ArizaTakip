@@ -47,10 +47,18 @@ class MailRedirectTest extends TestCase
         $this->assertSame(['demo@example.com'], $this->addresses($email->getTo()));
         $this->assertSame([], $email->getCc());
         $this->assertSame([], $email->getBcc());
-        $this->assertSame(
-            '[→ amir@example.com, teknisyen@example.com, gizli@example.com] TKT-2026-00001 — Yeni talep',
-            $email->getSubject(),
-        );
+        $this->assertSame('TKT-2026-00001 — Yeni talep', $email->getSubject());
+        $this->assertStringEndsWith(__('ui.mail_redirect_note', ['recipients' => 'amir@example.com, teknisyen@example.com, gizli@example.com']), (string) $email->getTextBody());
+    }
+
+    public function test_an_html_mail_gets_the_note_before_its_end(): void
+    {
+        config(['mail.always_to' => 'demo@example.com']);
+
+        Mail::html('<html><body><p>Merhaba</p></body></html>', fn (Message $message) => $message->to('amir@example.com')->subject('Konu'));
+        $html = (string) app('mailer')->getSymfonyTransport()->messages()->last()->getOriginalMessage()->getHtmlBody();
+
+        $this->assertStringContainsString(e(__('ui.mail_redirect_note', ['recipients' => 'amir@example.com'])).'</p></body>', $html);
     }
 
     public function test_mail_is_untouched_without_a_redirect_address(): void

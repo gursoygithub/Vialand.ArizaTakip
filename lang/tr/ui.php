@@ -332,6 +332,7 @@ return [
     'next_shift_today' => 'sonraki vardiya bugün :time',
     'next_shift_tomorrow' => 'sonraki vardiya yarın :time',
     'next_shift_on' => 'sonraki vardiya :date :time',
+    'mail_redirect_note' => 'Test sitesi: bu e-posta aslında şu adreslere gidecekti: :recipients',
     'shift_day_unknown' => 'Plan gelmedi (ekip takvimi geçerli)',
     'shift_day_leave' => 'İzinde',
     'shift_day_holiday' => 'Resmi tatil',

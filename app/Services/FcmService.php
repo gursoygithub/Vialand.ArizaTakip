@@ -59,8 +59,7 @@ class FcmService
 
         $restricted = self::isRestricted();
         $recipients = $restricted ? self::onlyRecipients()->pluck('id')->all() : [$user->id];
-        $text = $restricted ? '[→ '.($user->employee?->name ?? $user->name).'] '.$mobile->body : $mobile->body;
-        $payload = ['title' => $mobile->title, 'body' => $text, 'data' => $mobile->data()];
+        $payload = ['title' => $mobile->title, 'body' => $mobile->body, 'data' => $mobile->data()];
 
         // Inside the GYS app the phone is registered with GYS under the
         // person's Keycloak id: send to the person, not to a token of ours.
@@ -118,6 +117,9 @@ class FcmService
         foreach ($users as $user) {
             if ($excludeUserId === null || (int) $user->id !== $excludeUserId) {
                 $this->sendToUser($user, $title, $body, $url, $mobile);
+
+                // A test site sends every phone push to the same people: once is enough.
+                $mobile = self::isRestricted() ? null : $mobile;
             }
         }
     }

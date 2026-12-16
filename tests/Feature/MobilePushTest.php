@@ -170,7 +170,10 @@ class MobilePushTest extends TestCase
 
         $this->assertNotEmpty($this->queued());
         Bus::assertNotDispatched(SendPush::class, fn (SendPush $job): bool => FcmToken::find($job->tokenId)->user_id !== $only->id);
-        Bus::assertDispatched(SendPush::class, fn (SendPush $job): bool => $job->payload['body'] === '[→ EKIP UYESI] '.TeamTicketEventEnum::Assigned->description());
+        Bus::assertDispatched(SendPush::class, fn (SendPush $job): bool => $job->payload['body'] === TeamTicketEventEnum::Assigned->description());
+        Bus::assertNotDispatched(SendPush::class, fn (SendPush $job): bool => str_contains($job->payload['body'], '→'));
+        // One push per event (opened, assigned, note), not one per intended recipient.
+        Bus::assertDispatchedTimes(SendPush::class, 3);
     }
 
     public function test_several_people_can_be_named(): void

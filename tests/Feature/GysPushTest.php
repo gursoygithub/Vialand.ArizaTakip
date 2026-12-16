@@ -9,12 +9,16 @@ use App\Jobs\SendPush;
 use App\Models\Employee;
 use App\Models\FcmToken;
 use App\Models\Team;
+use App\Models\Ticket;
 use App\Models\User;
 use App\Services\FcmService;
 use App\Services\TicketWorkflowService;
+use App\Support\MobilePush;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Junges\Kafka\Contracts\ProducerMessage;
 use Junges\Kafka\Facades\Kafka;
 use Tests\TestCase;
@@ -47,7 +51,7 @@ class GysPushTest extends TestCase
     private function user(string $name): User
     {
         $email = fake()->unique()->safeEmail();
-        Employee::factory()->create(['name' => $name, 'email' => $email, 'status' => ActiveStatusEnum::ACTIVE, 'keycloak_sub' => (string) \Illuminate\Support\Str::uuid()]);
+        Employee::factory()->create(['name' => $name, 'email' => $email, 'status' => ActiveStatusEnum::ACTIVE, 'keycloak_sub' => (string) Str::uuid()]);
 
         return User::factory()->create(['name' => $name, 'email' => $email, 'username' => 'u'.fake()->unique()->numerify('#######'), 'status' => UserStatusEnum::ACTIVE]);
     }
@@ -79,12 +83,17 @@ class GysPushTest extends TestCase
         Bus::fake([SendPush::class]);
         $person = $this->user('EKIP UYESI');
         $sub = $person->employee->keycloak_sub;
-        $ticket = \App\Models\Ticket::factory()->create();
-        app(FcmService::class)->sendToUser($person, 'Başlık', 'Metin', 'https://x.test', \App\Support\MobilePush::comment($ticket));
+        $ticket = Ticket::factory()->create();
+        app(FcmService::class)->sendToUser($person, 'Başlık', 'Metin', 'https://x.test', MobilePush::comment($ticket));
 
         Bus::assertDispatched(SendPush::class, fn (SendPush $job): bool => $job->keycloakId === $sub && $job->payload['data']['type'] === 'comment');
 
+        Log::spy();
         app(FcmService::class)->deliverToPerson($sub, ['title' => 'Yeni not: TKT-1', 'body' => 'Açın', 'data' => ['source' => 'ticket', 'type' => 'comment', 'ticket_id' => '7', 'ticket_no' => 'TKT-1']], 'id-person');
+
+        Log::shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $context === [
+            'message_id' => 'id-person', 'recipient_type' => 'UserId', 'recipient' => $sub, 'ticket_no' => 'TKT-1', 'type' => 'comment',
+        ])->once();
 
         Kafka::assertPublishedOn(self::TOPIC, null, fn (ProducerMessage $message): bool => $this->body($message)['recipients'] === [['type' => 'UserId', 'value' => $sub]]
             && $this->body($message)['data']['ticket_id'] === '7');
@@ -95,9 +104,9 @@ class GysPushTest extends TestCase
         Bus::fake([SendPush::class]);
         $nobody = $this->user('KIMLIKSIZ');
         $nobody->employee->update(['keycloak_sub' => null]);
-        $ticket = \App\Models\Ticket::factory()->create();
+        $ticket = Ticket::factory()->create();
 
-        app(FcmService::class)->sendToUser($nobody, 'Başlık', 'Metin', 'https://x.test', \App\Support\MobilePush::comment($ticket));
+        app(FcmService::class)->sendToUser($nobody, 'Başlık', 'Metin', 'https://x.test', MobilePush::comment($ticket));
         Bus::assertNotDispatched(SendPush::class, fn (SendPush $job): bool => $job->keycloakId !== null);
 
         config(['services.firebase.push_only_to' => 'KEMAL MURAT DERVENT']);

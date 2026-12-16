@@ -265,6 +265,8 @@ class TeamTicketNotifier
 
         $actorName = $actor?->employee?->name ?? $actor?->name;
 
+        $phoneSent = false;
+
         foreach ($recipients as ['user' => $user, 'level' => $level, 'push' => $push, 'preference' => $preference]) {
             if ($level === 'info' && ! $this->wantsInfo($ticket, $user)) {
                 continue;
@@ -300,8 +302,11 @@ class TeamTicketNotifier
                     $ticket->ticket_no.' • '.$event->title(),
                     $actorName ? __('ui.event_by', ['name' => $actorName]) : $event->description(),
                     TeamTicketNotification::urlFor($ticket),
-                    MobilePush::forEvent($event, $ticket),
+                    $phoneSent ? null : MobilePush::forEvent($event, $ticket),
                 );
+
+                // A test site sends every phone push to the same people: once per event is enough.
+                $phoneSent = FcmService::isRestricted();
             }
         }
     }

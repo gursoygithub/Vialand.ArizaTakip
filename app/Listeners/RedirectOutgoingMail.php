@@ -7,8 +7,8 @@ use Symfony\Component\Mime\Address;
 
 /**
  * Test environments share real people's data, so with `mail.always_to` set
- * every mail goes to that single inbox instead. The subject keeps the
- * intended recipients so a demo can still show who would have got it.
+ * every mail goes to that single inbox instead. A short note at the end of
+ * the mail names the intended recipients; the subject stays as it is.
  */
 class RedirectOutgoingMail
 {
@@ -28,8 +28,19 @@ class RedirectOutgoingMail
 
         $message->to($redirectTo)->cc()->bcc();
 
-        if ($intended !== '') {
-            $message->subject("[→ {$intended}] ".$message->getSubject());
+        if ($intended === '') {
+            return;
+        }
+
+        $note = __('ui.mail_redirect_note', ['recipients' => $intended]);
+
+        if (is_string($html = $message->getHtmlBody())) {
+            $line = '<p style="margin:24px 0 0;font-size:12px;color:#6b7280">'.e($note).'</p>';
+            $message->html(str_contains($html, '</body>') ? str_replace('</body>', $line.'</body>', $html) : $html.$line);
+        }
+
+        if (is_string($text = $message->getTextBody())) {
+            $message->text($text."\n\n".$note);
         }
     }
 }

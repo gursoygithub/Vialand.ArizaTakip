@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\FcmToken;
 use App\Support\HrKafka;
+use Illuminate\Support\Facades\Log;
 use Junges\Kafka\Facades\Kafka;
 use RuntimeException;
 
@@ -94,6 +95,16 @@ class GysPushPublisher
         if (! $producer->send()) {
             throw new RuntimeException('Bildirim Kafka\'ya bırakılamadı.');
         }
+
+        // What GYS needs to trace a push: the message id and who it was
+        // for. A browser token is cut short; a Keycloak id is not secret.
+        Log::info('Bildirim GYS\'ye bırakıldı.', [
+            'message_id' => $messageId,
+            'recipient_type' => $recipient['type'],
+            'recipient' => $recipient['type'] === 'UserId' ? $recipient['value'] : '…'.substr($recipient['value'], -8),
+            'ticket_no' => $payload['data']['ticket_no'] ?? null,
+            'type' => $payload['data']['type'] ?? null,
+        ]);
     }
 
     /**
