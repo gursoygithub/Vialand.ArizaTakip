@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Enums\ActiveStatusEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Filament\Resources\TeamResource\Pages;
+use App\Filament\Resources\TeamResource\RelationManagers;
 use App\Models\Employee;
 use App\Models\OrgUnit;
 use App\Models\Team;
@@ -449,6 +450,13 @@ class TeamResource extends Resource
     public static function canDelete(Model $record): bool
     {
         return parent::canDelete($record) && ! $record->tickets()->exists();
+    }
+
+    public static function getRelations(): array
+    {
+        return [
+            RelationManagers\MembersTodayRelationManager::class,
+        ];
     }
 
     public static function getPages(): array

@@ -2,12 +2,17 @@
 
 namespace App\Services;
 
+use App\Enums\TaskStatusEnum;
 use App\Models\Employee;
+use App\Models\Ticket;
 use App\Models\WorkCalendar;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Str;
 
 /**
@@ -152,24 +157,98 @@ class WorkCalendarService
     }
 
     /**
-     * "Vardiya 08:30–18:00", "İzinde", "Bugün çalışmıyor"; null without a plan.
+     * "Bugün: 08:30–18:00 · Sabah", "Bugün: İzinde"; null when HR sent no
+     * plan for today. Same wording as the plan on the person's page.
      */
     public function todayLabel(Employee $employee): ?string
+    {
+        $plan = $this->dayPlans($employee, null, 1)[0] ?? null;
+
+        return $plan === null || ! $plan['known']
+            ? null
+            : __('ui.work_plan_today').': '.$plan['label'];
+    }
+
+    /**
+     * The person's plan for $days days from $from as HR sent it: per day a
+     * label ("08:30–17:00 · Sabah", "İzinde", "Resmi tatil", "Çalışmıyor"),
+     * a colour and its intervals in local time. Null when HR has sent no
+     * plan for the person at all; a day missing from the plan says so.
+     *
+     * @return array<int, array{date: CarbonImmutable, today: bool, known: bool, label: string, tone: string, intervals: string}>|null
+     */
+    public function dayPlans(Employee $employee, ?CarbonInterface $from = null, int $days = 7): ?array
     {
         if (($state = $this->state($employee)) === null) {
             return null;
         }
 
-        $day = DB::table('work_calendar_days')->where($this->key($employee))
-            ->where('date', now()->setTimezone($state->time_zone)->toDateString())->first();
+        $key = $this->key($employee);
+        $today = CarbonImmutable::instance(now())->setTimezone($state->time_zone)->startOfDay();
+        $first = CarbonImmutable::instance($from ?? now())->setTimezone($state->time_zone)->startOfDay();
+        $last = $first->addDays($days - 1);
+        $range = [$first->toDateString(), $last->toDateString()];
 
+        $rows = DB::table('work_calendar_days')->where($key)->whereBetween('date', $range)->get()
+            ->keyBy(fn (object $day): string => substr((string) $day->date, 0, 10));
+        $intervals = DB::table('work_calendar_intervals')->where($key)->whereBetween('date', $range)->orderBy('starts_at')->get()
+            ->groupBy(fn (object $interval): string => substr((string) $interval->date, 0, 10));
+
+        $plans = [];
+
+        for ($date = $first; $date->lessThanOrEqualTo($last); $date = $date->addDay()) {
+            $day = $rows->get($date->toDateString());
+            $own = $intervals->get($date->toDateString(), collect());
+            [$label, $tone] = $this->describeDay($day, $own->contains('type', 'LEAVE'));
+
+            $plans[] = [
+                'date' => $date,
+                'today' => $date->equalTo($today),
+                'known' => $day !== null,
+                'label' => $label,
+                'tone' => $tone,
+                'intervals' => $own->map(fn (object $interval): string => (Lang::has($name = 'ui.interval_'.Str::lower($interval->type)) ? __($name) : $interval->type)
+                    .' '.$this->localSpan($interval, $state->time_zone))->implode(' · '),
+            ];
+        }
+
+        return $plans;
+    }
+
+    /**
+     * When HR's plan for the person last changed; null without a plan.
+     */
+    public function planUpdatedAt(Employee $employee): ?CarbonImmutable
+    {
+        $state = $this->state($employee);
+
+        return $state?->updated_at !== null ? CarbonImmutable::parse($state->updated_at) : null;
+    }
+
+    /**
+     * @return array{0: string, 1: string} label and colour of one day
+     */
+    private function describeDay(?object $day, bool $partialLeave): array
+    {
         return match (true) {
-            $day === null => null,
-            (bool) $day->is_on_leave => __('ui.shift_today_leave'),
-            ! $day->is_working_day && $day->is_holiday => __('ui.shift_today_holiday'),
-            ! $day->is_working_day || $day->shift_start === null => __('ui.shift_today_off'),
-            default => __('ui.shift_today', ['start' => $day->shift_start, 'end' => $day->shift_end]),
+            $day === null => [__('ui.shift_day_unknown'), 'gray'],
+            (bool) $day->is_on_leave => [__('ui.shift_day_leave'), 'warning'],
+            ! $day->is_working_day && $day->is_holiday => [__('ui.shift_day_holiday'), 'info'],
+            ! $day->is_working_day || $day->shift_start === null => [__('ui.shift_day_off'), 'gray'],
+            default => [
+                trim($day->shift_start.'–'.$day->shift_end.(filled($day->shift_name) ? ' · '.$day->shift_name : ''))
+                    .($partialLeave ? ' · '.__('ui.shift_day_partial_leave') : ''),
+                $partialLeave ? 'warning' : 'success',
+            ],
         };
+    }
+
+    private function localSpan(object $interval, string $zone): string
+    {
+        $start = CarbonImmutable::parse($interval->starts_at, 'UTC')->setTimezone($zone);
+        $end = CarbonImmutable::parse($interval->ends_at, 'UTC')->setTimezone($zone);
+
+        return $start->format('H:i').'–'.$end->format('H:i').($end->isSameDay($start) ? '' : ' (+1)');
     }
 
     /**
@@ -179,19 +258,19 @@ class WorkCalendarService
      */
     public function reportLeaveWithWork(): int
     {
-        $tickets = \App\Models\Ticket::query()
+        $tickets = Ticket::query()
             ->whereNotNull('team_id')
             ->whereNotNull('employee_id')
-            ->whereIn('status', [\App\Enums\TaskStatusEnum::ASSIGNED, \App\Enums\TaskStatusEnum::IN_PROGRESS])
+            ->whereIn('status', [TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS])
             ->with(['employee.company', 'team'])
             ->get();
         $reported = 0;
 
-        foreach ($tickets->groupBy(fn (\App\Models\Ticket $ticket): string => $ticket->employee_id.'|'.$ticket->team_id) as $group) {
+        foreach ($tickets->groupBy(fn (Ticket $ticket): string => $ticket->employee_id.'|'.$ticket->team_id) as $group) {
             $first = $group->first();
 
             if (! $this->onLeaveToday($first->employee)
-                || ! \Illuminate\Support\Facades\Cache::add('leave-with-work:'.$first->employee_id.':'.$first->team_id.':'.today()->toDateString(), true, now()->addDay())) {
+                || ! Cache::add('leave-with-work:'.$first->employee_id.':'.$first->team_id.':'.today()->toDateString(), true, now()->addDay())) {
                 continue;
             }
 
@@ -201,7 +280,7 @@ class WorkCalendarService
                 continue;
             }
 
-            \Filament\Notifications\Notification::make()
+            Notification::make()
                 ->warning()
                 ->title(__('ui.leave_with_work_title', ['name' => $first->employee->name, 'count' => $group->count()]))
                 ->body(__('ui.leave_with_work_body', ['team' => $first->team->name, 'tickets' => $group->pluck('ticket_no')->implode(', ')]))

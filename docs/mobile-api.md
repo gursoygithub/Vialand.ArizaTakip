@@ -342,7 +342,7 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 | action | Buton | Gövde |
 |---|---|---|
 | `self_assign` | Üzerime Al | – |
-| `assign` | Ata | `employee_id` ✔ (`options.assignees`; `signed_in: false` olan kişi sisteme hiç girmemiştir, `label` bunu "⚠ henüz giriş yapmadı" diye gösterir), `note` |
+| `assign` | Ata | `employee_id` ✔ (`options.assignees`; `signed_in: false` olan kişi sisteme hiç girmemiştir, `label` bunu "⚠ henüz giriş yapmadı" diye gösterir; `label` İK çalışma planına göre "· vardiya dışı · sonraki vardiya yarın 08:30" ya da "· izinde" ekini de taşır, olduğu gibi gösterin; o gün tam gün izinde olan kişi listede hiç gelmez), `note` |
 | `start_work` | İşleme Al | – |
 | `hold` | Beklet | `reason` ✔ (`hold_reasons`), `note` (`awaiting_approval` ise ✔) |
 | `resume` | Devam Et | – |

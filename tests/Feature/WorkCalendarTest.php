@@ -8,6 +8,11 @@ use App\Enums\TaskPriorityEnum;
 use App\Enums\TeamTicketEventEnum;
 use App\Enums\UserStatusEnum;
 use App\Exceptions\InvalidPersonnelMessageException;
+use App\Exceptions\TicketWorkflowException;
+use App\Filament\Resources\EmployeeResource\Pages\ViewEmployee;
+use App\Filament\Resources\TeamResource\Pages\EditTeam;
+use App\Filament\Resources\TeamResource\Pages\ViewTeam;
+use App\Filament\Resources\TeamResource\RelationManagers\MembersTodayRelationManager;
 use App\Models\Company;
 use App\Models\Employee;
 use App\Models\Team;
@@ -26,6 +31,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
+use Livewire\Livewire;
+use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
 
 /**
@@ -270,7 +277,7 @@ class WorkCalendarTest extends TestCase
         // 07:00 is before the shift: off shift may still be given work.
         $this->assertSame($offShift->id, $workflow->assign($ticket, $offShift, $supervisor)->employee_id);
 
-        $this->expectException(\App\Exceptions\TicketWorkflowException::class);
+        $this->expectException(TicketWorkflowException::class);
         $workflow->assign($ticket->fresh(), $onLeave, $supervisor);
     }
 
@@ -289,5 +296,57 @@ class WorkCalendarTest extends TestCase
         $this->assertSame(1, $this->calendar()->reportLeaveWithWork());
         $this->assertSame(0, $this->calendar()->reportLeaveWithWork());
         Notification::assertSentTo($supervisor, DatabaseNotification::class);
+    }
+
+    public function test_the_plan_shows_each_day_as_hr_sent_it(): void
+    {
+        [$employee] = $this->person();
+        [$withoutPlan] = $this->person();
+        $this->send($employee, [$this->dayShift('2026-12-15'), $this->dayShift('2026-12-16', 'LEAVE')]);
+
+        $plans = $this->calendar()->dayPlans($employee, null, 3);
+
+        $this->assertCount(3, $plans);
+        $this->assertTrue($plans[0]['today']);
+        $this->assertSame('08:30–18:00 · Gündüz', $plans[0]['label']);
+        $this->assertSame('success', $plans[0]['tone']);
+        $this->assertSame('Çalışma 08:30–12:00 · Mola 12:00–13:00 · Çalışma 13:00–18:00', $plans[0]['intervals']);
+        $this->assertSame(__('ui.shift_day_leave'), $plans[1]['label']);
+        $this->assertFalse($plans[2]['known']);
+        $this->assertSame(__('ui.shift_day_unknown'), $plans[2]['label']);
+        $this->assertSame(__('ui.work_plan_today').': 08:30–18:00 · Gündüz', $this->calendar()->todayLabel($employee));
+        $this->assertNull($this->calendar()->dayPlans($withoutPlan));
+        $this->assertNull($this->calendar()->todayLabel($withoutPlan));
+    }
+
+    public function test_the_person_and_the_team_pages_show_the_plan(): void
+    {
+        [$member, $viewer] = $this->person();
+        [$withoutPlan] = $this->person();
+        $team = Team::factory()->create();
+        $team->members()->attach([$member->id, $withoutPlan->id]);
+        $this->send($member, [$this->dayShift('2026-12-15')]);
+        foreach (['view_any_employee', 'view_employee', 'view_all_employees', 'view_any_team', 'view_team'] as $permission) {
+            Permission::findOrCreate($permission, 'web');
+        }
+        $viewer->givePermissionTo(['view_any_employee', 'view_employee', 'view_all_employees', 'view_any_team', 'view_team']);
+        $this->actingAs($viewer);
+
+        Livewire::test(ViewEmployee::class, ['record' => $member->getKey()])
+            ->assertSee(__('ui.work_plan'))
+            ->assertSee('08:30–18:00 · Gündüz')
+            ->assertSee(__('ui.availability_off'))
+            ->assertSee(__('ui.next_shift_today', ['time' => '08:30']));
+
+        Livewire::test(ViewEmployee::class, ['record' => $withoutPlan->getKey()])
+            ->assertSee(__('ui.work_plan_none'));
+
+        Livewire::test(MembersTodayRelationManager::class, ['ownerRecord' => $team, 'pageClass' => ViewTeam::class])
+            ->assertCanSeeTableRecords([$member, $withoutPlan])
+            ->assertTableColumnStateSet('today_plan', '08:30–18:00 · Gündüz', $member)
+            ->assertTableColumnStateSet('now', __('ui.availability_off'), $member)
+            ->assertTableColumnStateSet('today_plan', __('ui.availability_no_plan'), $withoutPlan);
+
+        $this->assertFalse(MembersTodayRelationManager::canViewForRecord($team, EditTeam::class));
     }
 }

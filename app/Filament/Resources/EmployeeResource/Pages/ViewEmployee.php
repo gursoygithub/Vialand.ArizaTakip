@@ -6,6 +6,7 @@ use App\Filament\Resources\EmployeeResource;
 use App\Filament\Resources\TeamTicketResource;
 use App\Models\Employee;
 use App\Services\TeamPerformanceService;
+use App\Services\WorkCalendarService;
 use Filament\Infolists;
 use Filament\Infolists\Components\Grid;
 use Filament\Infolists\Components\Section;
@@ -46,6 +47,11 @@ class ViewEmployee extends ViewRecord
             ->push($holds['overdue'] > 0 ? __('ui.employee_holds_overdue', ['count' => $holds['overdue']]) : null)
             ->filter()
             ->implode(' · ');
+        $calendar = app(WorkCalendarService::class);
+        $plans = $calendar->dayPlans($record) ?? [];
+        $planUpdated = $calendar->planUpdatedAt($record);
+        $now = $calendar->statusAt($record);
+
         $tone = fn (array $figures): string => TeamPerformanceService::tone($figures['compliance'], $figures['target'], $figures['total']);
 
         $summary = match (true) {
@@ -117,6 +123,55 @@ class ViewEmployee extends ViewRecord
                             ->columnSpanFull(),
                     ]),
 
+                Section::make(__('ui.work_plan'))
+                    ->description($planUpdated !== null
+                        ? __('ui.work_plan_hint', ['time' => $planUpdated->setTimezone(config('app.timezone'))->format('d.m.Y H:i')])
+                        : __('ui.work_plan_none'))
+                    ->icon('heroicon-o-calendar-days')
+                    ->collapsible()
+                    ->schema($plans === [] ? [] : [
+                        TextEntry::make('plan_now')
+                            ->label(__('ui.work_plan_now'))
+                            ->state(match ($now) {
+                                WorkCalendarService::WORKING => __('ui.availability_working'),
+                                WorkCalendarService::LEAVE => __('ui.shift_day_leave'),
+                                WorkCalendarService::OFF => __('ui.availability_off'),
+                                default => __('ui.availability_no_plan'),
+                            })
+                            ->helperText($now === WorkCalendarService::OFF ? $calendar->nextShiftLabel($record) : null)
+                            ->color(match ($now) {
+                                WorkCalendarService::WORKING => 'success',
+                                WorkCalendarService::LEAVE => 'warning',
+                                default => 'gray',
+                            })
+                            ->badge(),
+
+                        Infolists\Components\RepeatableEntry::make('work_plan_days')
+                            ->label('')
+                            ->state(array_map(fn (array $plan): array => [
+                                'day' => $plan['date']->translatedFormat('d M D'),
+                                'today' => $plan['today'],
+                                'label' => $plan['label'],
+                                'tone' => $plan['tone'],
+                                'intervals' => $plan['intervals'],
+                            ], $plans))
+                            ->columns(4)
+                            ->schema([
+                                TextEntry::make('day')
+                                    ->label(__('ui.work_plan_day'))
+                                    ->weight(fn (TextEntry $component): string => $row($component)['today'] ? 'bold' : 'medium')
+                                    ->helperText(fn (TextEntry $component): ?string => $row($component)['today'] ? __('ui.work_plan_today') : null),
+                                TextEntry::make('label')
+                                    ->label(__('ui.work_plan_shift'))
+                                    ->color(fn (TextEntry $component): string => $row($component)['tone'])
+                                    ->badge(),
+                                TextEntry::make('intervals')
+                                    ->label(__('ui.work_plan_intervals'))
+                                    ->placeholder('—')
+                                    ->columnSpan(2),
+                            ]),
+                    ]),
+
                 Section::make(__('ui.employee_company_history'))
                     ->description(__('ui.employee_company_history_hint'))
                     ->icon('heroicon-o-building-office-2')
@@ -153,6 +208,7 @@ class ViewEmployee extends ViewRecord
                 Section::make(__('ui.employee_sla_analysis'))
                     ->description(__('ui.report_people_hint'))
                     ->icon('heroicon-o-presentation-chart-line')
+                    ->collapsible()
                     ->schema([
                         TextEntry::make('summary_sentence')
                             ->label('')
@@ -252,6 +308,7 @@ class ViewEmployee extends ViewRecord
                     ->description(__('ui.employee_team_breakdown_hint'))
                     ->icon('heroicon-o-user-group')
                     ->visible($report['teams'] !== [])
+                    ->collapsible()
                     ->schema([
                         $breakdown('team_breakdown', $report['teams'], TextEntry::make('name')
                             ->label(__('ui.team'))
@@ -263,6 +320,7 @@ class ViewEmployee extends ViewRecord
                     ->description(__('ui.employee_priority_breakdown_hint'))
                     ->icon('heroicon-o-funnel')
                     ->visible($report['priorities'] !== [])
+                    ->collapsible()
                     ->schema([
                         $breakdown('priority_breakdown', $report['priorities'], TextEntry::make('priority')
                             ->label(__('ui.priority'))
