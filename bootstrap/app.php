@@ -22,6 +22,12 @@ return Application::configure(basePath: dirname(__DIR__))
             ->when(fn (): bool => config('hr.source') === 'kafka')
             ->withoutOverlapping();
 
+        // HR's work calendar (shifts, leave): people's own SLA time.
+        $schedule->command('hr:consume-work-calendar')
+            ->everyFiveMinutes()
+            ->when(fn (): bool => config('hr.source') === 'kafka' && filled(config('hr.kafka.work_calendar_topic')) && ! config('hr.kafka.paused'))
+            ->withoutOverlapping(30);
+
         // HR's organization units and the teams linked to them.
         $schedule->command('hr:sync-units')
             ->hourly()

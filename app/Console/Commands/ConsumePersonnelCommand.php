@@ -171,29 +171,7 @@ class ConsumePersonnelCommand extends Command
      */
     private function builder(array $assignment = []): ConsumerBuilder
     {
-        $kafka = config('hr.kafka');
-        $protocol = strtoupper((string) $kafka['security_protocol']);
-
-        $builder = Kafka::consumer([$kafka['topic']], $kafka['group_id'], $kafka['brokers'])
-            ->withManualCommit()
-            ->usingDeserializer(new RawKafkaDeserializer)
-            ->withOption('auto.offset.reset', 'earliest')
-            ->retryFailedMessages(3, 2000)
-            ->stopOnFailure();
-
-        $builder = str_starts_with($protocol, 'SASL')
-            ? $builder->withSasl((string) $kafka['username'], (string) $kafka['password'], (string) $kafka['sasl_mechanism'], $protocol)
-            : $builder->withSecurityProtocol($protocol);
-
-        if ($assignment !== []) {
-            $builder = $builder->assignPartitions($assignment);
-        }
-
-        foreach (HrKafka::sslOptions() as $name => $value) {
-            $builder = $builder->withOption($name, $value);
-        }
-
-        return $builder;
+        return HrKafka::consumer([(string) config('hr.kafka.topic')], (string) config('hr.kafka.group_id'), $assignment);
     }
 
     private function process(PersonnelEventHandler $handler, ConsumerMessage $message): string

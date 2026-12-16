@@ -30,6 +30,11 @@ return [
         // Only messages of this tenant are processed (tenant isolation).
         'tenant_id' => env('HR_KAFKA_TENANT_ID'),
 
+        // Work calendar per person (hr.work-calendar.changed.v1), read every
+        // five minutes for people's own working hours. Empty: not read.
+        'work_calendar_topic' => env('HR_KAFKA_WORK_CALENDAR_TOPIC'),
+        'work_calendar_group_id' => env('HR_KAFKA_WORK_CALENDAR_GROUP_ID', 'gys-ticket-dev.work-calendar'),
+
         // Organization units (hr.organization-node.changed.v1). Empty: not read.
         'events_topic' => env('HR_KAFKA_EVENTS_TOPIC'),
 

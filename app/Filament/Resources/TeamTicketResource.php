@@ -367,9 +367,21 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
 
     private static function teamHint(mixed $teamId): ?string
     {
-        $team = $teamId ? Team::with('supervisor.company')->find($teamId) : null;
+        $team = $teamId ? Team::with(['supervisor.company', 'members.company'])->find($teamId) : null;
 
-        return $team ? __('ui.request_team_hint', ['name' => TeamResource::employeeLabel($team->supervisor)]) : null;
+        if ($team === null) {
+            return null;
+        }
+
+        // Known to be nobody at work now (HR's work calendar): the request is
+        // still taken, the requester just knows when it will be seen.
+        $calendar = app(\App\Services\WorkCalendarService::class);
+        $statuses = $team->members->push($team->supervisor)->filter()
+            ->map(fn (Employee $employee): ?string => $calendar->statusAt($employee));
+        $nobodyAtWork = $statuses->isNotEmpty() && $statuses->every(fn (?string $status): bool => in_array($status, [\App\Services\WorkCalendarService::OFF, \App\Services\WorkCalendarService::LEAVE], true));
+
+        return __('ui.request_team_hint', ['name' => TeamResource::employeeLabel($team->supervisor)])
+            .($nobodyAtWork ? ' · '.__('ui.request_team_nobody_at_work') : '');
     }
 
     private static function slaPreview(mixed $teamId, mixed $priority): ?HtmlString

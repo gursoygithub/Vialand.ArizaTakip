@@ -101,4 +101,39 @@ class HrKafka
 
         return $conf;
     }
+
+    /**
+     * A consumer of HR's broker: manual commit, raw bodies, from the earliest
+     * message for a new group, a few retries then stop (Supervisor or the
+     * scheduler starts it again).
+     *
+     * @param  array<int, string>  $topics
+     * @param  array<int, \RdKafka\TopicPartition>  $assignment  read exactly these instead of joining the group
+     */
+    public static function consumer(array $topics, string $group, array $assignment = []): \Junges\Kafka\Contracts\ConsumerBuilder
+    {
+        $kafka = config('hr.kafka');
+        $protocol = strtoupper((string) $kafka['security_protocol']);
+
+        $builder = \Junges\Kafka\Facades\Kafka::consumer($topics, $group, $kafka['brokers'])
+            ->withManualCommit()
+            ->usingDeserializer(new RawKafkaDeserializer)
+            ->withOption('auto.offset.reset', 'earliest')
+            ->retryFailedMessages(3, 2000)
+            ->stopOnFailure();
+
+        $builder = str_starts_with($protocol, 'SASL')
+            ? $builder->withSasl((string) $kafka['username'], (string) $kafka['password'], (string) $kafka['sasl_mechanism'], $protocol)
+            : $builder->withSecurityProtocol($protocol);
+
+        if ($assignment !== []) {
+            $builder = $builder->assignPartitions($assignment);
+        }
+
+        foreach (self::sslOptions() as $name => $value) {
+            $builder = $builder->withOption($name, $value);
+        }
+
+        return $builder;
+    }
 }

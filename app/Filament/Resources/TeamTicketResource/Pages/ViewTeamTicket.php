@@ -638,6 +638,8 @@ class ViewTeamTicket extends ViewRecord
             'name' => $ticket->employee?->name ?? ($ticket->isLive() ? __('ui.request_in_pool') : null),
             'sub' => $this->companyOf($ticket->employee),
             'me' => $isMe($ticket->employee),
+            // Today's shift or leave from HR, when known.
+            'extra' => array_values(array_filter([$ticket->employee && $ticket->isLive() ? app(\App\Services\WorkCalendarService::class)->todayLabel($ticket->employee) : null])),
             ...($ticket->employee === null ? ['tone' => $ticket->isLive() ? 'warning' : 'muted'] : []),
         ], [
             'label' => __('ui.team'),

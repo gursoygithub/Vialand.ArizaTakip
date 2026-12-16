@@ -101,7 +101,8 @@ class TicketActionRules
 
     /**
      * Who the ticket can be handed to: the team's supervisor and members,
-     * active, one record per person, never the current holder.
+     * active, one record per person, never the current holder, nobody on a
+     * whole day of leave.
      *
      * @return Collection<int, Employee>
      */
@@ -118,19 +119,33 @@ class TicketActionRules
             ->push($team->supervisor)
             ->filter(fn (?Employee $employee): bool => $employee !== null
                 && $employee->status === ActiveStatusEnum::ACTIVE
-                && ! in_array((int) $employee->id, $holderIds, true))
+                && ! in_array((int) $employee->id, $holderIds, true)
+                // On a whole day of leave: cannot be given work (assign()).
+                && ! app(WorkCalendarService::class)->onLeaveToday($employee))
             ->unique(fn (Employee $employee): string => filled($employee->tc_no) ? $employee->tc_no : 'id:'.$employee->id)
             ->sortBy('name')
             ->values();
     }
 
     /**
-     * "Ad (Şirket)", marked when the person never signed in (panel or app):
-     * work given to them waits until they do, while the clock runs.
+     * "Ad (Şirket)", marked when the person is on leave or off shift now
+     * (HR's work calendar) or never signed in (panel or app): work given to
+     * them waits, while the team's clock runs.
      */
     public static function assigneeLabel(Employee $employee): string
     {
         $label = \App\Filament\Resources\TeamResource::employeeLabel($employee);
+
+        // From HR's work calendar: whether the person is at work now.
+        $calendar = app(WorkCalendarService::class);
+        $label .= match (true) {
+            $calendar->onLeaveToday($employee) => ' · '.__('ui.availability_leave_day'),
+            default => match ($calendar->statusAt($employee)) {
+                WorkCalendarService::LEAVE => ' · '.__('ui.availability_leave'),
+                WorkCalendarService::OFF => ' · '.__('ui.availability_off'),
+                default => '',
+            },
+        };
 
         return $employee->panelUser() === null ? $label.' ⚠ '.__('ui.never_signed_in') : $label;
     }

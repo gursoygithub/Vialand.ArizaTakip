@@ -36,6 +36,8 @@ class MaintainPersonnelCommand extends Command
 
         $result = $leavers->handle();
         rescue(fn () => $units->syncAllTeams());
+        // People on leave with work in hand (HR's work calendar).
+        rescue(fn () => app(\App\Services\WorkCalendarService::class)->reportLeaveWithWork());
 
         $pruned = DB::table('hr_inbox_messages')
             ->where('processed_at', '<', now()->subDays(max(1, (int) config('hr.kafka.inbox_days'))))

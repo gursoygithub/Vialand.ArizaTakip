@@ -163,6 +163,12 @@ class TicketWorkflowService
             throw TicketWorkflowException::notAllowed();
         }
 
+        // A whole day of approved leave (HR's work calendar): the work would
+        // only wait while the team's clock runs. Off shift is allowed.
+        if (app(WorkCalendarService::class)->onLeaveToday($employee)) {
+            throw TicketWorkflowException::onLeave($employee->name);
+        }
+
         return $this->handTo($ticket, $employee, $actor, selfAssigned: false, note: $note);
     }
 
@@ -539,6 +545,7 @@ class TicketWorkflowService
             $this->closeAssignment($ticket, $old, TicketAssignment::END_TRANSFERRED, $now);
             $old->outcome = $old->resolution_breached ? SlaCycleOutcomeEnum::Breached : SlaCycleOutcomeEnum::Transferred;
             $old->ended_at = $now;
+            $this->closePause($old, $now);
             $old->paused_since = null;
             $old->pause_kind = null;
             $old->save();
@@ -656,9 +663,11 @@ class TicketWorkflowService
 
                 $done[] = $ticket->ticket_no;
             } catch (TicketWorkflowException $exception) {
-                $skipped[$ticket->ticket_no] = $to !== null && ! $this->canWorkInTeam($ticket->team, $to)
-                    ? __('ui.handover_skip_not_member', ['name' => $to->name, 'team' => $ticket->team->name])
-                    : __('ui.handover_skip_not_allowed');
+                $skipped[$ticket->ticket_no] = match (true) {
+                    $to !== null && ! $this->canWorkInTeam($ticket->team, $to) => __('ui.handover_skip_not_member', ['name' => $to->name, 'team' => $ticket->team->name]),
+                    $to !== null && app(WorkCalendarService::class)->onLeaveToday($to) => __('ui.workflow_on_leave', ['name' => $to->name]),
+                    default => __('ui.handover_skip_not_allowed'),
+                };
             }
         }
 
@@ -850,6 +859,7 @@ class TicketWorkflowService
             $cycle->fill($rating);
 
             $this->closeAssignment($ticket, $cycle, TicketAssignment::END_CLOSED, $now);
+            $this->closePause($cycle, $now);
             $cycle->paused_since = null;
             $cycle->pause_kind = null;
             $cycle->outcome = $cycle->resolution_breached ? SlaCycleOutcomeEnum::Breached : SlaCycleOutcomeEnum::OnTime;
@@ -886,6 +896,7 @@ class TicketWorkflowService
             }
 
             $this->closeAssignment($ticket, $cycle, $assignmentEnd, $now);
+            $this->closePause($cycle, $now);
             $cycle->paused_since = null;
             $cycle->pause_kind = null;
             $cycle->outcome = $outcome;
@@ -973,9 +984,34 @@ class TicketWorkflowService
         }
 
         $until = $assignment->ended_at ?? $cycle->paused_since ?? ($now ?? CarbonImmutable::now());
-
-        return max(0, $this->calculator->workingMinutesBetween($assignment->started_at, $until, $cycle->workCalendar)
+        $team = fn (): int => max(0, $this->calculator->workingMinutesBetween($assignment->started_at, $until, $cycle->workCalendar)
             - max(0, $cycle->paused_minutes - $assignment->paused_minutes_at_start));
+
+        // With HR's work calendar the person's own working hours count,
+        // pauses taken out on the same hours. A cycle paused before pauses
+        // were kept as periods stays on the team's rule.
+        $person = $assignment->employee;
+        $pauses = $cycle->pauses;
+
+        if ($person === null || ($cycle->paused_minutes > 0 && $pauses->isEmpty())) {
+            return $team();
+        }
+
+        $calendar = app(WorkCalendarService::class);
+        $worked = $calendar->workMinutes($person, $assignment->started_at, $until, $cycle->workCalendar);
+
+        if ($worked === null) {
+            return $team();
+        }
+
+        $paused = $pauses->sum(function (\App\Models\TicketSlaPause $pause) use ($calendar, $person, $assignment, $until, $cycle): int {
+            $start = $pause->started_at->max($assignment->started_at);
+            $end = ($pause->ended_at ?? $until)->min($until);
+
+            return $end->greaterThan($start) ? (int) $calendar->workMinutes($person, $start, $end, $cycle->workCalendar) : 0;
+        });
+
+        return max(0, $worked - $paused);
     }
 
     /**
@@ -1062,6 +1098,14 @@ class TicketWorkflowService
         $cycle->paused_since = $at;
         $cycle->pause_kind = $kind;
         $cycle->save();
+
+        // Kept as a period too: a person's time is counted on their own hours.
+        $cycle->pauses()->create(['kind' => $kind, 'started_at' => $at]);
+    }
+
+    private function closePause(TicketSlaCycle $cycle, CarbonImmutable $at): void
+    {
+        $cycle->pauses()->whereNull('ended_at')->update(['ended_at' => $at]);
     }
 
     /**
@@ -1094,6 +1138,7 @@ class TicketWorkflowService
 
         $calendar = $cycle->workCalendar;
         $minutes = $this->calculator->workingMinutesBetween($cycle->paused_since, $at, $calendar);
+        $this->closePause($cycle, $at);
 
         if ($cycle->pause_kind === TicketSlaCycle::PAUSE_HOLD) {
             $this->endHold($cycle->ticket, $cycle, $at);

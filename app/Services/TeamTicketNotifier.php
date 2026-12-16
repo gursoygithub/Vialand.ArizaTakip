@@ -312,7 +312,8 @@ class TeamTicketNotifier
     }
 
     /**
-     * Members who could take an unassigned request themselves.
+     * Members who could take an unassigned request themselves, those at
+     * work first.
      *
      * @return array<int, array{0: ?User, 1: string, 2: bool}>
      */
@@ -322,9 +323,14 @@ class TeamTicketNotifier
             return [];
         }
 
-        return $ticket->team->members()
-            ->where('employees.status', ActiveStatusEnum::ACTIVE)
-            ->get()
+        $members = $ticket->team->members()->where('employees.status', ActiveStatusEnum::ACTIVE)->with('company')->get();
+
+        // Those at work now (HR's work calendar; no plan counts as at
+        // work). When nobody is, everybody hears, so nothing waits unseen.
+        $calendar = app(WorkCalendarService::class);
+        $atWork = $members->reject(fn (Employee $member): bool => in_array($calendar->statusAt($member), [WorkCalendarService::OFF, WorkCalendarService::LEAVE], true));
+
+        return ($atWork->isNotEmpty() ? $atWork : $members)
             ->map(fn (Employee $member): array => [$this->userOf($member), 'bell', true])
             ->all();
     }

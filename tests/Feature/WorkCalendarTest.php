@@ -1,0 +1,291 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\ActiveStatusEnum;
+use App\Enums\HoldReasonEnum;
+use App\Enums\TaskPriorityEnum;
+use App\Enums\TeamTicketEventEnum;
+use App\Enums\UserStatusEnum;
+use App\Exceptions\InvalidPersonnelMessageException;
+use App\Models\Company;
+use App\Models\Employee;
+use App\Models\Team;
+use App\Models\User;
+use App\Notifications\TeamTicketNotification;
+use App\Services\PersonnelEventHandler;
+use App\Services\TeamTicketNotifier;
+use App\Services\TicketActionRules;
+use App\Services\TicketWorkflowService;
+use App\Services\WorkCalendarEventHandler;
+use App\Services\WorkCalendarService;
+use Carbon\CarbonImmutable;
+use Database\Seeders\PermissionSeeder;
+use Filament\Notifications\DatabaseNotification;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+/**
+ * GYS.HR's work calendar (hr.work-calendar.changed.v1): stored per person
+ * and company, and a person's SLA time counted on their own working hours.
+ */
+class WorkCalendarTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const TENANT = '0b8f6a3e-1d2c-4e5f-9a8b-7c6d5e4f3a21';
+
+    private Company $company;
+
+    private int $version = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Monday 15 December 2026, 07:00 in Istanbul.
+        $this->travelTo(CarbonImmutable::parse('2026-12-15 07:00:00', 'Europe/Istanbul'));
+        config(['hr.kafka.tenant_id' => self::TENANT]);
+        $this->seed(PermissionSeeder::class);
+        $this->company = Company::factory()->create(['external_id' => (string) Str::uuid()]);
+    }
+
+    /**
+     * @return array{0: Employee, 1: User}
+     */
+    private function person(): array
+    {
+        $email = fake()->unique()->safeEmail();
+        $employee = Employee::factory()->create(['email' => $email, 'status' => ActiveStatusEnum::ACTIVE, 'company_id' => $this->company->id, 'personnel_id' => (string) Str::uuid()]);
+
+        return [$employee, User::factory()->create(['email' => $email, 'username' => 'u'.fake()->unique()->numerify('#######'), 'status' => UserStatusEnum::ACTIVE])];
+    }
+
+    /**
+     * A day shift 08:30–18:00 with a lunch break.
+     *
+     * @return array<string, mixed>
+     */
+    private function dayShift(string $date, string $type = 'WORK'): array
+    {
+        return [
+            'date' => $date, 'isWorkingDay' => true, 'isOnLeave' => $type === 'LEAVE', 'isHoliday' => false,
+            'shift' => ['name' => 'Gündüz', 'startTime' => '08:30', 'endTime' => '18:00', 'crossesMidnight' => false, 'netWorkingMinutes' => 480],
+            'intervals' => [
+                ['start' => '08:30', 'end' => '12:00', 'type' => $type],
+                ['start' => '12:00', 'end' => '13:00', 'type' => 'BREAK'],
+                ['start' => '13:00', 'end' => '18:00', 'type' => $type],
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $days
+     * @param  array<string, mixed>  $envelope
+     */
+    private function send(Employee $employee, array $days, array $envelope = [], ?int $version = null): string
+    {
+        $dates = array_column($days, 'date');
+
+        return app(WorkCalendarEventHandler::class)->handle(json_encode(array_merge([
+            'eventId' => (string) Str::uuid(),
+            'eventType' => WorkCalendarEventHandler::EVENT_TYPE,
+            'schemaVersion' => 1,
+            'occurredAt' => '2026-12-15T05:00:00Z',
+            'tenantId' => self::TENANT,
+            'companyId' => $this->company->external_id,
+            'data' => [
+                'personnelId' => $employee->personnel_id,
+                'calendarVersion' => $version ?? ++$this->version,
+                'timeZone' => 'Europe/Istanbul',
+                'effectiveFrom' => min($dates),
+                'effectiveTo' => max($dates),
+                'days' => $days,
+            ],
+        ], $envelope)));
+    }
+
+    private function calendar(): WorkCalendarService
+    {
+        $this->app->forgetScopedInstances();
+
+        return new WorkCalendarService;
+    }
+
+    private function at(string $time): CarbonImmutable
+    {
+        return CarbonImmutable::parse($time, 'Europe/Istanbul');
+    }
+
+    // ── The feed ────────────────────────────────────────────────────────
+
+    public function test_days_are_stored_with_intervals_in_utc_and_a_night_shift_crosses_midnight(): void
+    {
+        [$employee] = $this->person();
+
+        $this->assertSame(PersonnelEventHandler::PROCESSED, $this->send($employee, [
+            $this->dayShift('2026-12-15'),
+            ['date' => '2026-12-16', 'isWorkingDay' => true, 'isOnLeave' => false, 'isHoliday' => false,
+                'shift' => ['name' => 'Gece', 'startTime' => '22:00', 'endTime' => '06:00', 'crossesMidnight' => true, 'netWorkingMinutes' => 450],
+                'intervals' => [
+                    ['start' => '22:00', 'end' => '02:00', 'type' => 'WORK'],
+                    ['start' => '02:00', 'end' => '02:30', 'type' => 'BREAK'],
+                    ['start' => '02:30', 'end' => '06:00', 'type' => 'WORK'],
+                    ['start' => '06:00', 'end' => '06:30', 'type' => 'SOMETHING_NEW'],
+                ]],
+        ]));
+
+        $night = DB::table('work_calendar_intervals')->where('date', '2026-12-16')->orderBy('starts_at')->get();
+        // 22:00 Istanbul = 19:00 UTC on the 16th; 02:30–06:00 is on the 17th.
+        $this->assertSame('2026-12-16 19:00:00', $night[0]->starts_at);
+        $this->assertSame('2026-12-16 23:00:00', $night[0]->ends_at);
+        $this->assertSame('2026-12-16 23:30:00', $night[2]->starts_at);
+        $this->assertSame('2026-12-17 03:00:00', $night[2]->ends_at);
+        // The 17th has no plan of its own: its hours up to 06:30 belong to
+        // the night shift (break and the unknown interval included, never
+        // counted as work), the rest follows the 7/24 team.
+        $this->assertSame(450 + 330, $this->calendar()->workMinutes($employee, $this->at('2026-12-16 00:00'), $this->at('2026-12-17 12:00'), null));
+    }
+
+    public function test_an_older_version_a_repeat_or_another_tenant_changes_nothing(): void
+    {
+        [$employee] = $this->person();
+        $this->send($employee, [$this->dayShift('2026-12-15')], version: 5);
+
+        $this->assertSame(PersonnelEventHandler::STALE, $this->send($employee, [$this->dayShift('2026-12-15', 'LEAVE')], version: 4));
+        $this->assertSame(PersonnelEventHandler::IGNORED, $this->send($employee, [$this->dayShift('2026-12-15', 'LEAVE')], ['tenantId' => (string) Str::uuid()], 9));
+        $this->assertFalse((bool) DB::table('work_calendar_days')->value('is_on_leave'));
+
+        // A newer one replaces the range as a whole.
+        $this->send($employee, [$this->dayShift('2026-12-15', 'LEAVE')], version: 6);
+        $this->assertTrue((bool) DB::table('work_calendar_days')->value('is_on_leave'));
+        $this->assertSame(0, DB::table('work_calendar_intervals')->where('type', 'WORK')->count());
+    }
+
+    public function test_a_broken_message_is_refused(): void
+    {
+        [$employee] = $this->person();
+
+        $this->expectException(InvalidPersonnelMessageException::class);
+        $this->send($employee, [$this->dayShift('2026-12-15')], ['companyId' => 'yok']);
+    }
+
+    // ── A person's time ─────────────────────────────────────────────────
+
+    public function test_only_work_time_counts_and_days_without_a_plan_follow_the_team(): void
+    {
+        [$employee] = $this->person();
+        $calendar = $this->calendar();
+        $this->assertNull($calendar->workMinutes($employee, $this->at('2026-12-15 08:00'), $this->at('2026-12-15 20:00'), null));
+
+        $this->send($employee, [$this->dayShift('2026-12-15')]);
+        $calendar = $this->calendar();
+
+        // 08:30–12:00 and 13:00–18:00; the break does not count.
+        $this->assertSame(510, $calendar->workMinutes($employee, $this->at('2026-12-15 08:00'), $this->at('2026-12-15 20:00'), null));
+        // The 16th has no plan: the team's 7/24 calendar counts its 24 hours.
+        $this->assertSame(510 + 1440, $calendar->workMinutes($employee, $this->at('2026-12-15 00:00'), $this->at('2026-12-17 00:00'), null));
+    }
+
+    public function test_the_holders_own_clock_runs_only_on_their_shift_and_stops_on_hold(): void
+    {
+        [$requesterEmployee, $requester] = $this->person();
+        [$supervisorEmployee, $supervisor] = $this->person();
+        [$techEmployee, $tech] = $this->person();
+        $team = Team::factory()->create(['supervisor_employee_id' => $supervisorEmployee->id]);
+        $team->members()->attach($techEmployee->id);
+        $this->send($techEmployee, [$this->dayShift('2026-12-15')]);
+        Notification::fake();
+        $workflow = app(TicketWorkflowService::class);
+
+        $ticket = $workflow->startWork($workflow->assign($workflow->open($requester, $team, TaskPriorityEnum::Low, 'Arıza'), $techEmployee, $supervisor), $tech);
+
+        // 07:00–09:00: only 08:30–09:00 is the holder's time.
+        $this->travelTo($this->at('2026-12-15 09:00'));
+        $this->app->forgetScopedInstances();
+        $cycle = $ticket->fresh()->currentCycle;
+        $this->assertSame($cycle->targetMinutes() - 30, $workflow->personalMinutesLeft($cycle));
+
+        // On hold 09:00–10:00, then working again until 11:00: 30 + 60.
+        $workflow->hold($ticket->fresh(), $tech, HoldReasonEnum::AwaitingParts, 'Parça');
+        $this->travelTo($this->at('2026-12-15 10:00'));
+        $workflow->resume($ticket->fresh(), $tech);
+        $this->travelTo($this->at('2026-12-15 11:00'));
+        $this->app->forgetScopedInstances();
+        $cycle = $ticket->fresh()->currentCycle;
+        $this->assertSame($cycle->targetMinutes() - 90, $workflow->personalMinutesLeft($cycle));
+        $this->assertSame(1, $cycle->pauses()->count());
+    }
+
+    // ── Who is at work ──────────────────────────────────────────────────
+
+    public function test_the_assign_list_and_the_pool_know_who_is_at_work(): void
+    {
+        [, $requester] = $this->person();
+        [$supervisorEmployee] = $this->person();
+        [$onShift, $onShiftUser] = $this->person();
+        [$onLeave, $onLeaveUser] = $this->person();
+        $team = Team::factory()->create(['supervisor_employee_id' => $supervisorEmployee->id, 'allow_self_assign' => true]);
+        $team->members()->attach([$onShift->id, $onLeave->id]);
+        $this->send($onShift, [$this->dayShift('2026-12-15')]);
+        $this->send($onLeave, [$this->dayShift('2026-12-15', 'LEAVE')]);
+        $this->travelTo($this->at('2026-12-15 10:00'));
+        $this->app->forgetScopedInstances();
+
+        $this->assertStringContainsString(__('ui.availability_leave_day'), TicketActionRules::assigneeLabel($onLeave));
+        $this->assertStringNotContainsString(__('ui.availability_leave'), TicketActionRules::assigneeLabel($onShift));
+
+        Notification::fake();
+        $ticket = app(TicketWorkflowService::class)->open($requester, $team, TaskPriorityEnum::Low, 'Arıza');
+        app(TeamTicketNotifier::class)->dispatch(TeamTicketEventEnum::ResponseWarning, $ticket, null);
+
+        Notification::assertSentTo($onShiftUser, TeamTicketNotification::class, fn (TeamTicketNotification $n): bool => $n->event === TeamTicketEventEnum::ResponseWarning);
+        Notification::assertNotSentTo($onLeaveUser, TeamTicketNotification::class, fn (TeamTicketNotification $n): bool => $n->event === TeamTicketEventEnum::ResponseWarning);
+    }
+
+    public function test_nobody_on_a_whole_day_of_leave_can_be_given_work(): void
+    {
+        [, $requester] = $this->person();
+        [$supervisorEmployee, $supervisor] = $this->person();
+        [$onLeave] = $this->person();
+        [$offShift] = $this->person();
+        $team = Team::factory()->create(['supervisor_employee_id' => $supervisorEmployee->id]);
+        $team->members()->attach([$onLeave->id, $offShift->id]);
+        $this->send($onLeave, [$this->dayShift('2026-12-15', 'LEAVE')]);
+        $this->send($offShift, [$this->dayShift('2026-12-15')]);
+        $this->app->forgetScopedInstances();
+        Notification::fake();
+        $workflow = app(TicketWorkflowService::class);
+        $ticket = $workflow->open($requester, $team, TaskPriorityEnum::Low, 'Arıza');
+
+        $assignable = app(TicketActionRules::class)->assignableEmployees($ticket)->modelKeys();
+        $this->assertNotContains($onLeave->id, $assignable);
+        $this->assertContains($offShift->id, $assignable);
+
+        // 07:00 is before the shift: off shift may still be given work.
+        $this->assertSame($offShift->id, $workflow->assign($ticket, $offShift, $supervisor)->employee_id);
+
+        $this->expectException(\App\Exceptions\TicketWorkflowException::class);
+        $workflow->assign($ticket->fresh(), $onLeave, $supervisor);
+    }
+
+    public function test_the_supervisor_hears_once_when_someone_on_leave_holds_work(): void
+    {
+        [, $requester] = $this->person();
+        [$supervisorEmployee, $supervisor] = $this->person();
+        [$tech] = $this->person();
+        $team = Team::factory()->create(['supervisor_employee_id' => $supervisorEmployee->id]);
+        $team->members()->attach($tech->id);
+        $workflow = app(TicketWorkflowService::class);
+        $workflow->assign($workflow->open($requester, $team, TaskPriorityEnum::Low, 'Arıza'), $tech, $supervisor);
+        $this->send($tech, [$this->dayShift('2026-12-15', 'LEAVE')]);
+        Notification::fake();
+
+        $this->assertSame(1, $this->calendar()->reportLeaveWithWork());
+        $this->assertSame(0, $this->calendar()->reportLeaveWithWork());
+        Notification::assertSentTo($supervisor, DatabaseNotification::class);
+    }
+}

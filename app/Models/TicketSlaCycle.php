@@ -126,6 +126,14 @@ class TicketSlaCycle extends Model
         return $this->hasMany(TicketAssignment::class)->orderBy('started_at');
     }
 
+    /**
+     * Pauses as periods (kept from 16.12.2026 on).
+     */
+    public function pauses(): HasMany
+    {
+        return $this->hasMany(TicketSlaPause::class)->orderBy('started_at');
+    }
+
     public function exemptions(): HasMany
     {
         return $this->hasMany(SlaExemption::class);

@@ -134,6 +134,7 @@ class SystemDeployCommand extends Command
             'Sistem uyarı alıcıları' => fn () => $this->checkAlertRecipients(),
             'Personel verisi (İK)' => fn () => $this->syncPersonnel(),
             'Organizasyon (İK)' => fn () => $this->syncOrgUnits(),
+            'Çalışma takvimi (İK)' => fn () => $this->readWorkCalendar(),
             'Sistem ayarları' => fn () => $this->checkSettings(),
             'Mobil bildirim (push)' => fn () => $this->checkMobilePush(),
             'Kuyruk' => fn () => $this->checkQueue(),
@@ -807,6 +808,31 @@ class SystemDeployCommand extends Command
         $project = json_decode((string) file_get_contents($file), true)['project_id'] ?? null;
 
         return blank($project) ? [self::WARN, 'Firebase anahtar dosyası okunamadı'] : "{$project} · {$who}";
+    }
+
+    /**
+     * HR's work calendar (shifts, leave). Without it people's time follows
+     * their team's calendar, so a problem only warns.
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function readWorkCalendar(): array|string
+    {
+        if (config('hr.source') !== 'kafka' || blank(config('hr.kafka.work_calendar_topic'))) {
+            return [self::SKIP, 'HR_KAFKA_WORK_CALENDAR_TOPIC tanımlı değil; kişinin süresi ekip takvimiyle sayılır'];
+        }
+
+        if ($this->feedPaused()) {
+            return [self::SKIP, 'HR_KAFKA_PAUSED=true; çalışma takvimi okunmuyor'];
+        }
+
+        $result = Process::path(base_path())->timeout(300)->run([PHP_BINARY, 'artisan', 'hr:consume-work-calendar', '--no-ansi']);
+        $text = trim((string) preg_replace('/\s+/', ' ', $result->output()));
+        $people = \Illuminate\Support\Facades\DB::table('work_calendar_states')->count();
+
+        return $result->successful()
+            ? Str::limit(trim(Str::after($text, 'Çalışma takvimi okundu ·')), 120).' · '.number_format($people, 0, ',', '.').' kişinin planı var'
+            : [self::WARN, Str::limit($text ?: 'Çalışma takvimi okunamadı', 200)];
     }
 
     /**

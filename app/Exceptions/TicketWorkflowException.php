@@ -31,6 +31,11 @@ class TicketWorkflowException extends DomainException
         return new self(__('ui.workflow_not_team_member'));
     }
 
+    public static function onLeave(string $name): self
+    {
+        return new self(__('ui.workflow_on_leave', ['name' => $name]));
+    }
+
     public static function inactiveTeam(): self
     {
         return new self(__('ui.workflow_inactive_team'));
