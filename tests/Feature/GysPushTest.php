@@ -88,10 +88,11 @@ class GysPushTest extends TestCase
 
         Bus::assertDispatched(SendPush::class, fn (SendPush $job): bool => $job->keycloakId === $sub && $job->payload['data']['type'] === 'comment');
 
-        Log::spy();
+        $pushLog = \Mockery::spy();
+        Log::shouldReceive('channel')->with('push')->andReturn($pushLog);
         app(FcmService::class)->deliverToPerson($sub, ['title' => 'Yeni not: TKT-1', 'body' => 'Açın', 'data' => ['source' => 'ticket', 'type' => 'comment', 'ticket_id' => '7', 'ticket_no' => 'TKT-1']], 'id-person');
 
-        Log::shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $context === [
+        $pushLog->shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $context === [
             'message_id' => 'id-person', 'recipient_type' => 'UserId', 'recipient' => $sub, 'ticket_no' => 'TKT-1', 'type' => 'comment',
         ])->once();
 

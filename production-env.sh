@@ -6,6 +6,9 @@
 #   ./production-env.sh /root/test.env talep.gursoygrup.com.tr
 #
 # Keycloak, Kafka, mobil, S3 ve e-posta ayarları test sitesinden aynen alınır.
+# Test kısıtları (MAIL_ALWAYS_TO, PUSH_ONLY_TO) da korunur: ilk denemelerde
+# e-posta ve telefon bildirimi yine yalnızca o kişilere gider. Kullanıcılar
+# davet edilmeden önce kaldırılır (docs/production-kurulum.md, 8. adım).
 # Anahtar ve parolalar (APP_KEY, veritabanı, SA, yedek) yeniden üretilir.
 # Gizli hiçbir değer ekrana yazılmaz; var olan .env'in üzerine yazılmaz.
 
@@ -56,8 +59,6 @@ drop SESSION_DOMAIN
 put QUEUE_CONNECTION database
 put CACHE_STORE database
 put MAIL_MAILER smtp
-drop MAIL_ALWAYS_TO
-drop PUSH_ONLY_TO
 
 put APP_ADMIN_USERNAME sa
 put APP_ADMIN_PASSWORD "$(random 24)Aa1"
@@ -70,6 +71,7 @@ put LEGACY_TICKETS_ENABLED false
 put MOBILE_API_ENABLED true
 
 [[ -z "${HR_KAFKA_GROUP_ID:-}" ]] || put HR_KAFKA_GROUP_ID "$HR_KAFKA_GROUP_ID"
+[[ -z "${HR_KAFKA_WORK_CALENDAR_GROUP_ID:-}" ]] || put HR_KAFKA_WORK_CALENDAR_GROUP_ID "$HR_KAFKA_WORK_CALENDAR_GROUP_ID"
 put HR_KAFKA_PAUSED false
 
 # Aynı S3 deposunu test sitesi de kullanıyor: dosyalar birbirine karışmasın.
@@ -80,8 +82,9 @@ put BACKUP_PASSWORD "$(random 32)"
 
 MISSING=()
 for key in KEYCLOAK_BASE_URL KEYCLOAK_REALM KEYCLOAK_CLIENT_ID KEYCLOAK_CLIENT_SECRET \
-           HR_KAFKA_BROKERS HR_KAFKA_TOPIC HR_KAFKA_EVENTS_TOPIC HR_KAFKA_GROUP_ID HR_KAFKA_USERNAME HR_KAFKA_PASSWORD HR_KAFKA_TENANT_ID HR_KAFKA_TC_FIELD \
+           HR_KAFKA_BROKERS HR_KAFKA_TOPIC HR_KAFKA_EVENTS_TOPIC HR_KAFKA_WORK_CALENDAR_TOPIC HR_KAFKA_GROUP_ID HR_KAFKA_USERNAME HR_KAFKA_PASSWORD HR_KAFKA_TENANT_ID HR_KAFKA_TC_FIELD \
            MOBILE_PAYLOAD_SECRET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_BUCKET AWS_ENDPOINT \
+           PUSH_VIA_GYS FIREBASE_API_KEY FIREBASE_PROJECT_ID FIREBASE_MESSAGING_SENDER_ID FIREBASE_APP_ID FIREBASE_VAPID_KEY \
            MAIL_HOST MAIL_PORT MAIL_FROM_ADDRESS; do
     [[ -n "$(value "$key")" ]] || MISSING+=("$key")
 done
@@ -91,6 +94,10 @@ cp "$NEW" .env
 chgrp 33 .env 2>/dev/null && chmod 640 .env || chmod 600 .env
 
 printf '\e[32m✔ .env hazır: https://%s · port %s\e[0m\n' "$DOMAIN" "$(value TICKET_PORT)"
+
+if [[ -n "$(value MAIL_ALWAYS_TO)" || -n "$(value PUSH_ONLY_TO)" ]]; then
+    printf '\e[33m! Test kısıtı açık: e-posta → %s · telefon → %s. Kullanıcılar davet edilmeden önce kaldırın (8. adım).\e[0m\n' "$(value MAIL_ALWAYS_TO)" "$(value PUSH_ONLY_TO)"
+fi
 
 if [[ ${#MISSING[@]} -gt 0 ]]; then
     printf '\e[33m! Test dosyasında boş olan, elle doldurulacak ayarlar: %s\e[0m\n' "${MISSING[*]}"
@@ -102,7 +109,7 @@ if [[ -n "$CA" && ! -f "${CA/#\/var\/www\//}" ]]; then
 fi
 
 FCM="$(value FIREBASE_MOBILE_CREDENTIALS)"
-if [[ -n "$FCM" && ! -f "$FCM" ]]; then
+if [[ "$(value PUSH_VIA_GYS)" != true && -n "$FCM" && ! -f "$FCM" ]]; then
     printf '\e[33m! Mobil Firebase dosyası yok (telefona bildirim gitmez, kurulumu engellemez): %s\e[0m\n' "$FCM"
 fi
 

@@ -345,4 +345,14 @@ class SystemDeployCommandTest extends TestCase
         $this->assertStringContainsString('30 sn', $outcome[1]);
         $this->assertSame(30, $timeout);
     }
+
+    public function test_test_site_restrictions_are_shown_on_every_deploy(): void
+    {
+        config(['mail.always_to' => 'test@example.com', 'services.firebase.push_only_to' => 'KEMAL MURAT DERVENT']);
+        $this->fakeVerification($this->passedVerification());
+
+        $this->artisan('system:deploy --fresh')
+            ->expectsOutputToContain('TEST KISITI')
+            ->assertExitCode(0);
+    }
 }

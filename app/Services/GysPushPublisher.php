@@ -98,7 +98,7 @@ class GysPushPublisher
 
         // What GYS needs to trace a push: the message id and who it was
         // for. A browser token is cut short; a Keycloak id is not secret.
-        Log::info('Bildirim GYS\'ye bırakıldı.', [
+        Log::channel('push')->info('Bildirim GYS\'ye bırakıldı.', [
             'message_id' => $messageId,
             'recipient_type' => $recipient['type'],
             'recipient' => $recipient['type'] === 'UserId' ? $recipient['value'] : '…'.substr($recipient['value'], -8),

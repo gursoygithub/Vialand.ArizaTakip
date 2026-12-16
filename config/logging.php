@@ -73,6 +73,16 @@ return [
             'replace_placeholders' => true,
         ],
 
+        // Every push handed to GYS (message id, recipient, request), kept
+        // whatever LOG_LEVEL is, so GYS can be asked about one.
+        'push' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/push.log'),
+            'level' => 'info',
+            'days' => 30,
+            'replace_placeholders' => true,
+        ],
+
         'slack' => [
             'driver' => 'slack',
             'url' => env('LOG_SLACK_WEBHOOK_URL'),

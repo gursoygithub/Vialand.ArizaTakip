@@ -15,7 +15,7 @@ Talep Yönetim Sistemi · 16 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 | 8 | **Vekalet:** "Vekalet verebilir" yetkisini kimlerin alacağını belirle (Roller ekranı); test sitesinde dene. İleride: amir izindeyken ve vekaleti yokken bildirimleri İK'daki üst yöneticiye çıkarmak (vardiya ile) | Vekalet altyapısı hazır, yetki dağıtılmadı | Yetki dağıtımı bekliyor |
 | 9 | **Yetkileri dağıt:** SLA muafiyeti onaylayacaklar, ihlal üst bildirimi alacaklar, sistem uyarıları alacaklar, panel yöneticileri (tip, ekip, takvim) | Şu an bu yetkiler yalnızca SA'da ve bizde; kimse onaylamazsa muafiyet bekler, ihlal kimseye çıkmaz | Kişiler belirlenmeli |
 | 11 | **Yedekten geri yükleme denemesi:** production'da ilk yedeği boş bir veritabanına geri yükleyip açılıyor mu bak | Yedek alınıyor ama geri yüklenebildiği hiç denenmedi | Production kurulumunda |
-| 12 | **Canlıya geçiş günü:** eski sistemi yeni kayda kapat, `arizatakip` adresini yeni sisteme yönlendir, mobil ekibe production adresini ver, kullanıcılara kısa duyuru ve kılavuz | Kullanıcılar eski yere talep açmaya devam etmesin | Canlıya geçişte |
+| 12 | **Canlıya geçiş günü:** ilk çıkış test kısıtıyla (e-posta ve telefon yalnızca bize); birkaç deneme, deneme taleplerini kapat, kısıtı kaldır (kurulum 8. adım), sonra eski sistemi yeni kayda kapat, `arizatakip` adresini yeni sisteme yönlendir, mobil ekibe production adresini ver, kullanıcılara kısa duyuru ve kılavuz | Kullanıcılar eski yere talep açmaya devam etmesin | Canlıya geçişte |
 | 13 | **Canlıdan sonraki ilk hafta:** e-posta ve telefon bildirimlerinin gerçek kişilere gittiğini, SLA uyarılarının ve İK akışının çalıştığını her gün kontrol et | Testte bildirimler yalnızca bize gidiyordu | Canlıya geçişte |
 
 ## Başkalarından beklenenler

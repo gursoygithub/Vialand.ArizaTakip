@@ -250,7 +250,14 @@ class SystemDeployCommand extends Command
             }
         }
 
-        return app()->environment().' · '.$url;
+        // Test sites send mail and phone pushes only to a few people: shown
+        // on every deploy so it is never carried to production unnoticed.
+        $restricted = array_filter([
+            filled(config('mail.always_to')) ? 'e-posta yalnızca '.config('mail.always_to') : null,
+            filled(config('services.firebase.push_only_to')) ? 'telefon yalnızca '.config('services.firebase.push_only_to') : null,
+        ]);
+
+        return app()->environment().' · '.$url.($restricted !== [] ? ' · TEST KISITI: '.implode(', ', $restricted) : '');
     }
 
     private function checkPhp(): string
