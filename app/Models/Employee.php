@@ -3,11 +3,15 @@
 namespace App\Models;
 
 use App\Enums\ActiveStatusEnum;
-use App\Enums\TaskStatusEnum;
 use App\Models\Concerns\HasEmailStatus;
+use App\Support\ActivityLogPrivacy;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Notifications\Notifiable;
 use Spatie\Activitylog\LogOptions;
@@ -15,7 +19,7 @@ use Spatie\Activitylog\Traits\LogsActivity;
 
 class Employee extends Model
 {
-    use HasEmailStatus, HasFactory, Notifiable, SoftDeletes, LogsActivity;
+    use HasEmailStatus, HasFactory, LogsActivity, Notifiable, SoftDeletes;
 
     protected $fillable = [
         'employee_id', 'personnel_id', 'keycloak_sub', 'registration_number',
@@ -37,7 +41,7 @@ class Employee extends Model
 
     public function tickets()
     {
-        return $this->hasMany(\App\Models\Ticket::class, 'employee_id');
+        return $this->hasMany(Ticket::class, 'employee_id');
     }
 
     public function user()
@@ -48,12 +52,12 @@ class Employee extends Model
             ->whereNull('deleted_at');
     }
 
-    public function company(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    public function company(): BelongsTo
     {
         return $this->belongsTo(Company::class);
     }
 
-    public function teams(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    public function teams(): BelongsToMany
     {
         return $this->belongsToMany(Team::class, 'team_members')->withTimestamps();
     }
@@ -130,9 +134,9 @@ class Employee extends Model
     /**
      * Every record of the same person, newest first.
      *
-     * @return \Illuminate\Database\Eloquent\Collection<int, Employee>
+     * @return Collection<int, Employee>
      */
-    public function personRecords(): \Illuminate\Database\Eloquent\Collection
+    public function personRecords(): Collection
     {
         return static::query()->with('company')->whereKey($this->personIds())->orderByDesc('status')->orderByDesc('id')->get();
     }
@@ -154,16 +158,27 @@ class Employee extends Model
                 : "COALESCE(NULLIF(tc_no, ''), CONCAT('id-', id))"));
     }
 
-    public function supervisedTeams(): \Illuminate\Database\Eloquent\Relations\HasMany
+    public function supervisedTeams(): HasMany
     {
         return $this->hasMany(Team::class, 'supervisor_employee_id');
     }
 
     // --- Performans ve Kayıt İzleme ---
 
-    public function createdBy() { return $this->belongsTo(User::class, 'created_by'); }
-    public function updatedBy() { return $this->belongsTo(User::class, 'updated_by'); }
-    public function deletedBy() { return $this->belongsTo(User::class, 'deleted_by'); }
+    public function createdBy()
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function updatedBy()
+    {
+        return $this->belongsTo(User::class, 'updated_by');
+    }
+
+    public function deletedBy()
+    {
+        return $this->belongsTo(User::class, 'deleted_by');
+    }
 
     protected static $logName = 'employees';
 
@@ -171,10 +186,9 @@ class Employee extends Model
     {
         return LogOptions::defaults()
             ->logAll()
-            ->logExcept(['employments', 'organization_assignments', 'hr_event_at'])
+            ->logExcept(ActivityLogPrivacy::excluded(self::class))
             ->logOnlyDirty()
+            ->dontSubmitEmptyLogs()
             ->useLogName(static::$logName);
     }
-
-
 }

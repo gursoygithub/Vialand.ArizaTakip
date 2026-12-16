@@ -2,32 +2,35 @@
 
 namespace App\Models;
 
-use App\Models\Concerns\HasEmailStatus;
 use App\Enums\BooleanStatusEnum;
-use App\Enums\ManagerStatusEnum;
 use App\Enums\UserStatusEnum;
+use App\Models\Concerns\HasEmailStatus;
+use App\Support\ActivityLogPrivacy;
+use Database\Factories\UserFactory;
+use Filament\Models\Contracts\FilamentUser;
+use Filament\Panel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\HasDatabaseNotifications;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Str;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 use Spatie\Permission\Traits\HasRoles;
-use Filament\Models\Contracts\FilamentUser;
-use Filament\Panel;
-use App\Enums\ActiveStatusEnum;
+
 class User extends Authenticatable implements FilamentUser
 {
-    /** @use HasFactory<\Database\Factories\UserFactory> */
+    use HasDatabaseNotifications;
+
+    /** @use HasFactory<UserFactory> */
     use HasEmailStatus, HasFactory, Notifiable;
-    use SoftDeletes;
     use HasRoles;
     use LogsActivity;
-    use HasDatabaseNotifications;
+    use SoftDeletes;
 
     /**
      * The attributes that are mass assignable.
@@ -51,7 +54,7 @@ class User extends Authenticatable implements FilamentUser
         'updated_by',
         'deleted_by',
 
-        //ldap attributes
+        // ldap attributes
         'first_name',
         'last_name',
         'department',
@@ -129,7 +132,7 @@ class User extends Authenticatable implements FilamentUser
 
     public function tickets()
     {
-        return $this->hasMany(\App\Models\Ticket::class, 'created_by');
+        return $this->hasMany(Ticket::class, 'created_by');
     }
 
     public static function query()
@@ -144,7 +147,9 @@ class User extends Authenticatable implements FilamentUser
     {
         return LogOptions::defaults()
             ->logAll()
+            ->logExcept(ActivityLogPrivacy::excluded(self::class))
             ->logOnlyDirty()
+            ->dontSubmitEmptyLogs()
             ->useLogName(static::$logName);
     }
 
@@ -184,12 +189,12 @@ class User extends Authenticatable implements FilamentUser
             ->orderByDesc('id');
     }
 
-    public function notificationPreferences(): \Illuminate\Database\Eloquent\Relations\HasMany
+    public function notificationPreferences(): HasMany
     {
         return $this->hasMany(UserNotificationPreference::class);
     }
 
-    public function fcmTokens(): \Illuminate\Database\Eloquent\Relations\HasMany
+    public function fcmTokens(): HasMany
     {
         return $this->hasMany(FcmToken::class);
     }
@@ -204,7 +209,7 @@ class User extends Authenticatable implements FilamentUser
             ->where('notification_type', $type)
             ->first();
 
-        if (!$pref) {
+        if (! $pref) {
             return true; // default opt-in
         }
 
@@ -217,7 +222,7 @@ class User extends Authenticatable implements FilamentUser
      * Extra companies granted to this user via user_company_access.
      * Use scopedCompanyIds() in callers — this is the raw pivot relation.
      */
-    public function extraCompanies(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    public function extraCompanies(): BelongsToMany
     {
         return $this->belongsToMany(
             Company::class,
@@ -248,7 +253,7 @@ class User extends Authenticatable implements FilamentUser
             $ids[] = $this->employee->company_id;
         }
 
-        $extras = \Illuminate\Support\Facades\DB::table('user_company_access')
+        $extras = DB::table('user_company_access')
             ->where('user_id', $this->id)
             ->pluck('company_id')
             ->toArray();
@@ -272,7 +277,7 @@ class User extends Authenticatable implements FilamentUser
         if (empty($ids)) {
             return null;
         }
+
         return count($ids) === 1 ? $ids[0] : null;
     }
-
 }
