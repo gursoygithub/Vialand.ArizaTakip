@@ -23,6 +23,7 @@ use Filament\Pages\Dashboard;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
@@ -76,6 +77,9 @@ class SystemDeployCommand extends Command
     private const SKIP = 'skip';
 
     private const FAIL = 'fail';
+
+    /** How long the deploy waits for the work calendar feed. */
+    private const WORK_CALENDAR_SECONDS = 30;
 
     private const WEAK_PASSWORDS = ['password', 'password123', 'admin', 'admin123', '123456789012', 'qwerty123456', 'sa'];
 
@@ -812,7 +816,9 @@ class SystemDeployCommand extends Command
 
     /**
      * HR's work calendar (shifts, leave). Without it people's time follows
-     * their team's calendar, so a problem only warns.
+     * their team's calendar, so a problem only warns. The read is capped so
+     * an unreachable feed cannot keep users on the maintenance page; the
+     * scheduler reads the rest every five minutes.
      *
      * @return array{0: string, 1: string}|string
      */
@@ -826,7 +832,12 @@ class SystemDeployCommand extends Command
             return [self::SKIP, 'HR_KAFKA_PAUSED=true; çalışma takvimi okunmuyor'];
         }
 
-        $result = Process::path(base_path())->timeout(300)->run([PHP_BINARY, 'artisan', 'hr:consume-work-calendar', '--no-ansi']);
+        try {
+            $result = Process::path(base_path())->timeout(self::WORK_CALENDAR_SECONDS)->run([PHP_BINARY, 'artisan', 'hr:consume-work-calendar', '--no-ansi']);
+        } catch (ProcessTimedOutException) {
+            return [self::WARN, 'Çalışma takvimi '.self::WORK_CALENDAR_SECONDS.' sn içinde okunamadı (erişim izni ya da bağlantı); zamanlanmış görev 5 dakikada bir yeniden dener'];
+        }
+
         $text = trim((string) preg_replace('/\s+/', ' ', $result->output()));
         $people = \Illuminate\Support\Facades\DB::table('work_calendar_states')->count();
 

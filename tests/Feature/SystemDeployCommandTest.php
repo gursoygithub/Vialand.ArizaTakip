@@ -324,4 +324,25 @@ class SystemDeployCommandTest extends TestCase
 
         $this->assertFalse(app()->maintenanceMode()->active());
     }
+
+    public function test_an_unanswered_work_calendar_feed_only_warns_after_thirty_seconds(): void
+    {
+        config(['hr.source' => 'kafka', 'hr.kafka.work_calendar_topic' => 'gys.hr.dev.work-calendar.v1', 'hr.kafka.paused' => false]);
+        $timeout = null;
+        Process::fake(function (PendingProcess $process) use (&$timeout): never {
+            $timeout = $process->timeout;
+
+            throw new \Illuminate\Process\Exceptions\ProcessTimedOutException(
+                new \Symfony\Component\Process\Exception\ProcessTimedOutException(new \Symfony\Component\Process\Process(['php']), 1),
+                Process::result(''),
+            );
+        });
+
+        $outcome = (new \ReflectionMethod(\App\Console\Commands\SystemDeployCommand::class, 'readWorkCalendar'))
+            ->invoke(app(\App\Console\Commands\SystemDeployCommand::class));
+
+        $this->assertSame('warn', $outcome[0]);
+        $this->assertStringContainsString('30 sn', $outcome[1]);
+        $this->assertSame(30, $timeout);
+    }
 }
