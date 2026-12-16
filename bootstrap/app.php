@@ -53,6 +53,12 @@ return Application::configure(basePath: dirname(__DIR__))
             ->name('process-team-ticket-sla')
             ->withoutOverlapping();
 
+        // Old log rows, read notices and past calendar days (after the backup).
+        $schedule->command('system:prune')
+            ->dailyAt('04:00')
+            ->timezone(config('app.timezone', 'UTC'))
+            ->withoutOverlapping();
+
         // Encrypted database backup (config/backup.php).
         $schedule->command('db:backup')
             ->dailyAt(config('backup.time', '03:00'))
