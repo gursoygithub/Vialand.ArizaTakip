@@ -15,7 +15,6 @@ Talep Yönetim Sistemi · 16 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 | 7 | **TM-05 formlarını sisteme gir:** ek form alanları, yetkiler, varsa ek lokasyonlar | Ekipler kuruldu, kalan tanımlar formdan gelecek | Formlar 16.12'de, giriş 19.12 |
 | 8 | **Vekalet:** "Vekalet verebilir" yetkisini kimlerin alacağını belirle (Roller ekranı); test sitesinde dene. İleride: amir izindeyken ve vekaleti yokken bildirimleri İK'daki üst yöneticiye çıkarmak (vardiya ile) | Vekalet altyapısı hazır, yetki dağıtılmadı | Yetki dağıtımı bekliyor |
 | 9 | **Yetkileri dağıt:** SLA muafiyeti onaylayacaklar, ihlal üst bildirimi alacaklar, sistem uyarıları alacaklar, panel yöneticileri (tip, ekip, takvim) | Şu an bu yetkiler yalnızca SA'da ve bizde; kimse onaylamazsa muafiyet bekler, ihlal kimseye çıkmaz | Kişiler belirlenmeli |
-| 10 | **Mobil bildirim, son adım:** bildirime dokununca talebin açılmasını dene (uygulama açıkken, arka plandayken, kapalıyken; not ve atama bildirimiyle) | Bildirim telefona düşüyor; dokunma yönlendirmesi GYS'de yapıldı, doğrulanmadı | Denenecek |
 | 11 | **Yedekten geri yükleme denemesi:** production'da ilk yedeği boş bir veritabanına geri yükleyip açılıyor mu bak | Yedek alınıyor ama geri yüklenebildiği hiç denenmedi | Production kurulumunda |
 | 12 | **Canlıya geçiş günü:** eski sistemi yeni kayda kapat, `arizatakip` adresini yeni sisteme yönlendir, mobil ekibe production adresini ver, kullanıcılara kısa duyuru ve kılavuz | Kullanıcılar eski yere talep açmaya devam etmesin | Canlıya geçişte |
 | 13 | **Canlıdan sonraki ilk hafta:** e-posta ve telefon bildirimlerinin gerçek kişilere gittiğini, SLA uyarılarının ve İK akışının çalıştığını her gün kontrol et | Testte bildirimler yalnızca bize gidiyordu | Canlıya geçişte |
@@ -24,7 +23,7 @@ Talep Yönetim Sistemi · 16 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 
 | İş | Kimde | Not |
 |---|---|---|
-| Bildirime dokununca talebin açılması (`data.source = "ticket"` → `data.ticket_id`) | GYS mobil ekibi | Telefon bildirimi 16.12.2026'da çalıştı; dokununca yalnızca uygulama açılıyor |
+| Uygulama her açılışta ve token yenilendiğinde cihazı GYS'ye yeniden kaydetsin, çıkışta silsin | GYS mobil ekibi | Hesap değiştirince bildirim eski hesaba gidiyordu; çıkış-giriş ile düzeldi |
 | Vardiya belgesindeki 5 sorunun cevabı | GYS | `docs/vardiya-entegrasyonu.md` |
 | `talep.gursoygrup.com.tr` DNS kaydı | IT | Production için |
 | Keycloak'a production dönüş adresi (`https://talep.gursoygrup.com.tr/auth/callback`) | GYS | Production için |
@@ -41,7 +40,7 @@ Talep Yönetim Sistemi · 16 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 - Ekipler İK birimlerine bağlandı; üyeler İK'dan otomatik geliyor.
 - 3 talep tipi, 15 ekip ve Tema Park lokasyonları kuruldu.
 - Kurumsal e-postası olmayanlar ekibe eklenebiliyor; seçerken uyarı çıkıyor.
-- Web ve telefon bildirimleri GYS üzerinden çalışıyor (tek Firebase projesi `gys-notification-e1e3a`).
+- Web ve telefon bildirimleri GYS üzerinden çalışıyor (tek Firebase projesi `gys-notification-e1e3a`); dokununca talep açılıyor (16.12, Murat ile denendi). Her gönderim `message_id` ile log'da.
 - İK çalışma takvimi test sitesinde okunuyor; SLA kişinin vardiyasına göre sayılıyor, atama listesinde vardiya/izin, personel sayfasında 7 günlük plan, ekip sayfasında bugünkü durum.
 - Vekalet sistemi, kişi kartı, gece temizliği (`system:prune`) hazır.
 - Muafiyeti onaylanan gecikme artık "Muaf tutuldu" olarak gri görünüyor.
