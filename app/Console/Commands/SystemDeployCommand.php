@@ -839,7 +839,7 @@ class SystemDeployCommand extends Command
         }
 
         $text = trim((string) preg_replace('/\s+/', ' ', $result->output()));
-        $people = \Illuminate\Support\Facades\DB::table('work_calendar_states')->count();
+        $people = DB::table('work_calendar_states')->count();
 
         return $result->successful()
             ? Str::limit(trim(Str::after($text, 'Çalışma takvimi okundu ·')), 120).' · '.number_format($people, 0, ',', '.').' kişinin planı var'
@@ -1066,13 +1066,16 @@ class SystemDeployCommand extends Command
         Artisan::call('schedule:list');
         $list = Artisan::output();
         $personnelJob = config('hr.source') === 'kafka' ? 'hr:maintain-personnel' : 'employee:sync';
-        $missing = array_values(array_filter([$personnelJob, 'process-team-ticket-sla'], fn (string $job): bool => ! str_contains($list, $job)));
+        $readsCalendar = config('hr.source') === 'kafka' && filled(config('hr.kafka.work_calendar_topic')) && ! $this->feedPaused();
+        $jobs = [$personnelJob, 'process-team-ticket-sla', ...($readsCalendar ? ['hr:consume-work-calendar'] : [])];
+        $missing = array_values(array_filter($jobs, fn (string $job): bool => ! str_contains($list, $job)));
 
         if ($missing !== []) {
             throw new RuntimeException('Tanımlı değil: '.implode(', ', $missing));
         }
 
-        return (config('hr.source') === 'kafka' ? 'Personel bakımı' : 'Personel senkronu').' ve SLA takibi 5 dakikada bir';
+        return (config('hr.source') === 'kafka' ? 'Personel bakımı' : 'Personel senkronu')
+            .($readsCalendar ? ', çalışma takvimi' : '').' ve SLA takibi 5 dakikada bir';
     }
 
     /**

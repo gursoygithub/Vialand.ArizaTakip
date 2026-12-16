@@ -2,7 +2,12 @@
 
 namespace App\Support;
 
+use Junges\Kafka\Contracts\ConsumerBuilder;
+use Junges\Kafka\Facades\Kafka;
 use RdKafka\Conf;
+use RdKafka\Consumer;
+use RdKafka\TopicPartition;
+use RuntimeException;
 
 /**
  * librdkafka settings for GYS.HR's broker, from config('hr.kafka'). Used by
@@ -108,14 +113,41 @@ class HrKafka
      * scheduler starts it again).
      *
      * @param  array<int, string>  $topics
-     * @param  array<int, \RdKafka\TopicPartition>  $assignment  read exactly these instead of joining the group
+     * @param  array<int, TopicPartition>  $assignment  read exactly these instead of joining the group
      */
-    public static function consumer(array $topics, string $group, array $assignment = []): \Junges\Kafka\Contracts\ConsumerBuilder
+    /**
+     * Every partition of a topic, to be read from $offset (the group's last
+     * commit by default). Assigning them by hand instead of joining the
+     * group avoids rebalances: with one partition a second reader would
+     * otherwise wait for it, and leaving the group can hang the exit.
+     *
+     * @return array<int, TopicPartition>
+     */
+    public static function partitions(string $topic, int $offset = RD_KAFKA_OFFSET_STORED): array
+    {
+        self::resetErrors();
+        $client = new Consumer(self::conf());
+        $partitions = [];
+
+        foreach ($client->getMetadata(false, $client->newTopic($topic), 10000)->getTopics() as $meta) {
+            if ($meta->getErr() !== RD_KAFKA_RESP_ERR_NO_ERROR) {
+                throw new RuntimeException(rd_kafka_err2str($meta->getErr()));
+            }
+
+            foreach ($meta->getPartitions() as $partition) {
+                $partitions[] = new TopicPartition($topic, $partition->getId(), $offset);
+            }
+        }
+
+        return $partitions !== [] ? $partitions : throw new RuntimeException('Topic bulunamadı: '.$topic);
+    }
+
+    public static function consumer(array $topics, string $group, array $assignment = []): ConsumerBuilder
     {
         $kafka = config('hr.kafka');
         $protocol = strtoupper((string) $kafka['security_protocol']);
 
-        $builder = \Junges\Kafka\Facades\Kafka::consumer($topics, $group, $kafka['brokers'])
+        $builder = Kafka::consumer($topics, $group, $kafka['brokers'])
             ->withManualCommit()
             ->usingDeserializer(new RawKafkaDeserializer)
             ->withOption('auto.offset.reset', 'earliest')

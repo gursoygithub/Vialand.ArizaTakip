@@ -5,17 +5,13 @@ namespace App\Console\Commands;
 use App\Exceptions\InvalidPersonnelMessageException;
 use App\Services\PersonnelEventHandler;
 use App\Support\HrKafka;
-use App\Support\RawKafkaDeserializer;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Junges\Kafka\Contracts\ConsumerBuilder;
 use Junges\Kafka\Contracts\ConsumerMessage;
 use Junges\Kafka\Contracts\MessageConsumer;
-use Junges\Kafka\Facades\Kafka;
-use RdKafka\Consumer;
 use RdKafka\TopicPartition;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -147,23 +143,7 @@ class ConsumePersonnelCommand extends Command
      */
     private function partitionsFromStart(): array
     {
-        $topic = (string) config('hr.kafka.topic');
-
-        HrKafka::resetErrors();
-        $client = new Consumer(HrKafka::conf());
-        $partitions = [];
-
-        foreach ($client->getMetadata(false, $client->newTopic($topic), 10000)->getTopics() as $meta) {
-            if ($meta->getErr() !== RD_KAFKA_RESP_ERR_NO_ERROR) {
-                throw new RuntimeException(rd_kafka_err2str($meta->getErr()));
-            }
-
-            foreach ($meta->getPartitions() as $partition) {
-                $partitions[] = new TopicPartition($topic, $partition->getId(), RD_KAFKA_OFFSET_BEGINNING);
-            }
-        }
-
-        return $partitions !== [] ? $partitions : throw new RuntimeException('Topic bulunamadı: '.$topic);
+        return HrKafka::partitions((string) config('hr.kafka.topic'), RD_KAFKA_OFFSET_BEGINNING);
     }
 
     /**

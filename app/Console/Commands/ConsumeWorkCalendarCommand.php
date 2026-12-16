@@ -19,7 +19,9 @@ use Throwable;
  * handled; a broken one is set aside in hr_failed_messages (reported by
  * hr:maintain-personnel) and committed, so the partition never blocks. A
  * database or network error stops without committing; the next run reads
- * the message again.
+ * the message again. The partitions are assigned by hand rather than by
+ * joining the group, so a deploy's read and the scheduled one never wait on
+ * each other; a message both read is dropped by calendarVersion.
  */
 class ConsumeWorkCalendarCommand extends Command
 {
@@ -46,7 +48,7 @@ class ConsumeWorkCalendarCommand extends Command
         $outcomes = [];
 
         try {
-            HrKafka::consumer([$topic], (string) config('hr.kafka.work_calendar_group_id'))
+            HrKafka::consumer([$topic], (string) config('hr.kafka.work_calendar_group_id'), HrKafka::partitions($topic))
                 ->withHandler(function (ConsumerMessage $message, MessageConsumer $consumer) use ($handler, &$outcomes): void {
                     $outcome = $this->process($handler, $message);
                     $consumer->commit($message);
