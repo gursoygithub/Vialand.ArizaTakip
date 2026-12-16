@@ -1,4 +1,4 @@
-// SW Version: 3 — config from the server, Firebase-shown notifications not repeated.
+// SW Version: 4 — takes over at once; config from the server, Firebase-shown notifications not repeated.
 // Served by the route /firebase-messaging-sw.js from config('services.firebase')
 // (the public web values of the Firebase console; no secret here), so a
 // site uses whatever project its .env names.
@@ -16,6 +16,15 @@ firebase.initializeApp({
 });
 
 const messaging = firebase.messaging();
+
+// A new version (e.g. another Firebase project in .env) takes over at once
+// instead of waiting until every panel tab is closed.
+self.addEventListener('install', function () {
+    self.skipWaiting();
+});
+self.addEventListener('activate', function (event) {
+    event.waitUntil(self.clients.claim());
+});
 
 // Page-visibility tracking via BroadcastChannel. The page posts its
 // document.hidden state on visibilitychange (and once at load); the SW
