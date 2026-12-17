@@ -22,6 +22,7 @@ Talep Yönetim Sistemi · 17 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 | İş | Kimde | Not |
 |---|---|---|
 | Uygulama her açılışta ve token yenilendiğinde cihazı GYS'ye yeniden kaydetsin, çıkışta silsin | GYS mobil ekibi | Hesap değiştirince bildirim eski hesaba gidiyordu; çıkış-giriş ile düzeldi |
+| Talep detayında `release` (Havuza Bırak) adımı, `reason` zorunlu | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | `sla.state` için yeni değer `idle` (çalışma saati dışı, süre durdu) | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | Bekleme nedenlerini `lookups.hold_reasons`'tan almak (sabit liste değil), `note_hint`'i göstermek | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | `self_assign` artık talebi Devam Ediyor yapar; `hold` için `note` zorunlu; yeni bildirim tipi `requester_replied` | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
@@ -40,6 +41,7 @@ Talep Yönetim Sistemi · 17 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 
 ## Tamamlananlar (son günler)
 
+- **Havuza Bırak** talep sayfasında (talebi tutan ya da amir, gerekçeyle); mobil `release`. Pasif ekibin amirliği yalnızca o ekipte açık talep kaldıkça geçerli (17.12).
 - **Ekip SLA'sı vardiyalara göre:** ekibin süresi, ekipten (amir dahil) en az bir kişinin İK planına göre çalıştığı saatlerde işler; plan yoksa ekip takvimi. Plan değişince açık taleplerin son tarihleri yenilenir (geçmiş ihlal değişmez). Ekranda "Çalışma saati dışı" ve "Vardiya dışı · süre durdu" (17.12).
 - **Bekleme nedenleri panelden** (Talep Ayarları › Bekleme Nedenleri): ad, ipucu, sıra, aktif/pasif, "talep sahibini bekler"; silinmez, pasife alınır; sistem nedeni kapatılamaz. Mevcut kodlar aynı kaldı (17.12).
 - **Üzerime Al** tek adım: talep doğrudan Devam Ediyor, yanıt süresi durur; talep sahibine tek bildirim. **Beklet**: her nedende not zorunlu, pencerede kural yazıyor; "talep sahibinden bilgi" bekletmesinde talep sahibi not yazınca talep kendiliğinden devam eder (17.12).

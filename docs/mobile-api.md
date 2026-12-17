@@ -364,6 +364,7 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 | `reject` | Reddet | `reason` ✔ (`rejection_reasons`), `note` |
 | `request_exemption` | SLA Muafiyeti İste | `reason` ✔ (`exemption_reasons`), `note` ✔ |
 | `cancel` | İptal Et | `reason` ✔ |
+| `release` | Havuza Bırak (talebi tutan kişi ya da amir; Atandı veya Devam Ediyor iken) | `reason` ✔ |
 | `add_watchers` | Kişi Ekle (talep sahibi ve amir, talep sonuçlanmadan) | `watchers[]` (`/watcher-candidates`), `notify_manager` (yalnızca talep sahibi: `/me` içindeki `managers` eklenir); en az biri ✔ |
 | `remove_watcher` | Kişi Çıkar (aynı kişiler) | `employee_id` ✔ (talep detayındaki `watchers`); CC zorunlu tipte son kişi çıkarılamaz |
 

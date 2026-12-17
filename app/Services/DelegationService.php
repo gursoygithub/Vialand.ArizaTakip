@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\ActiveStatusEnum;
+use App\Enums\TaskStatusEnum;
 use App\Enums\UserStatusEnum;
 use App\Models\Delegation;
 use App\Models\Employee;
@@ -153,7 +154,16 @@ class DelegationService
     {
         $employeeIds = $user->employeeIds();
 
-        return $employeeIds === [] ? [] : Team::query()->whereIn('supervisor_employee_id', $employeeIds)->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        // A switched-off team stays theirs only while requests are still
+        // open on it: then it is done, and so is the "Yönettiğim Ekipler"
+        // tab and the hand-over button it brought.
+        return $employeeIds === [] ? [] : Team::query()
+            ->whereIn('supervisor_employee_id', $employeeIds)
+            ->where(fn ($query) => $query->where('is_active', true)
+                ->orWhereHas('tickets', fn ($tickets) => $tickets->whereIn('status', [
+                    TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD, TaskStatusEnum::RESOLVED,
+                ])))
+            ->pluck('id')->map(fn ($id): int => (int) $id)->all();
     }
 
     /**

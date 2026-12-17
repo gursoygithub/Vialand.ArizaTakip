@@ -51,10 +51,13 @@ class TicketActionRules
 
     public const REMOVE_WATCHER = 'remove_watcher';
 
+    public const RELEASE = 'release';
+
     public const ALL = [
         self::SELF_ASSIGN, self::ASSIGN, self::START_WORK, self::HOLD, self::RESUME, self::RESOLVE,
         self::CONFIRM, self::REJECT_RESOLUTION, self::REOPEN, self::COMMENT, self::TRANSFER,
         self::REJECT, self::REQUEST_EXEMPTION, self::CANCEL, self::ADD_WATCHERS, self::REMOVE_WATCHER,
+        self::RELEASE,
     ];
 
     public function __construct(
@@ -101,6 +104,8 @@ class TicketActionRules
             self::REQUEST_EXEMPTION => ($cycle = $this->cycle($ticket)) !== null && $this->exemptions->canRequest($cycle, $user),
             self::CANCEL => $this->canCancel($ticket, $user),
             self::ADD_WATCHERS => $this->workflow->canEditWatchers($ticket, $user),
+            self::RELEASE => $this->is($ticket, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS)
+                && ($this->workflow->isAssignee($ticket, $user) || $this->workflow->mayManage($ticket, $user, DelegationService::ASSIGN)),
             self::REMOVE_WATCHER => $this->workflow->canEditWatchers($ticket, $user) && $ticket->watchers()->exists(),
             default => false,
         };

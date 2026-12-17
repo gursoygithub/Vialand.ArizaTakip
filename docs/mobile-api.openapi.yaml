@@ -221,6 +221,7 @@ paths:
         | reject | `reason` (zorunlu, `lookups.rejection_reasons`), `note` |
         | request_exemption | `reason` (zorunlu, `lookups.exemption_reasons`), `note` (zorunlu) |
         | cancel | `reason` (zorunlu) |
+        | release | `reason` (zorunlu) |
         | add_watchers | `watchers[]` ve/veya `notify_manager` (en az biri) |
         | remove_watcher | `employee_id` (zorunlu) |
       parameters:
@@ -230,7 +231,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [self_assign, assign, start_work, hold, resume, resolve, confirm, reject_resolution, reopen, comment, transfer, reject, request_exemption, cancel, add_watchers, remove_watcher]
+            enum: [self_assign, assign, start_work, hold, resume, resolve, confirm, reject_resolution, reopen, comment, transfer, reject, request_exemption, cancel, add_watchers, remove_watcher, release]
       requestBody:
         content:
           application/json:

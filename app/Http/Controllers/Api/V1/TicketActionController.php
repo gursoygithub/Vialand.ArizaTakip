@@ -87,6 +87,7 @@ class TicketActionController extends Controller
                 $data['note'],
             ),
             Actions::CANCEL => $this->workflow->cancel($ticket, $user, $data['reason']),
+            Actions::RELEASE => $this->workflow->release($ticket, $user, $data['reason']),
             Actions::ADD_WATCHERS => $this->workflow->addWatchers($ticket, $user, [
                 ...($data['watchers'] ?? []),
                 // "Yöneticimi de ekle": only the requester's own managers.

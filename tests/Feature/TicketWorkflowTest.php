@@ -13,6 +13,7 @@ use App\Enums\TeamTicketEventEnum;
 use App\Enums\UserStatusEnum;
 use App\Exceptions\TicketWorkflowException;
 use App\Filament\Resources\TeamTicketResource;
+use App\Filament\Resources\TeamTicketResource\Pages\ViewTeamTicket;
 use App\Models\Employee;
 use App\Models\HoldReason;
 use App\Models\Team;
@@ -21,11 +22,15 @@ use App\Models\User;
 use App\Models\WorkCalendar;
 use App\Notifications\TeamTicketNotification;
 use App\Notifications\TicketCommentNotification;
+use App\Services\DelegationService;
+use App\Services\TicketActionRules;
 use App\Services\TicketCommentService;
 use App\Services\TicketWorkflowService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Livewire\Livewire;
+use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
 
 /**
@@ -286,6 +291,52 @@ class TicketWorkflowTest extends TestCase
         $this->assertEquals($deadline->addMinutes(500), $cycle->resolution_due_at);
         $this->assertFalse($cycle->resolution_breached);
         $this->assertSame(500, $ticket->total_on_hold_minutes);
+    }
+
+    public function test_the_holder_gives_a_request_back_to_the_pool_from_its_page(): void
+    {
+        $ticket = $this->workflow->selfAssign($this->open(), $this->tech2);
+        $this->actingAs($this->tech2);
+        $this->tech2->givePermissionTo(collect(['view_any_team::ticket', 'view_team::ticket'])->map(fn (string $name) => Permission::findOrCreate($name, 'web')));
+
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertActionVisible('release')
+            ->callAction('release', ['reason' => ''])
+            ->assertHasActionErrors(['reason' => 'required'])
+            ->callAction('release', ['reason' => 'Yanlışlıkla aldım.']);
+
+        $ticket->refresh();
+        $this->assertSame(TaskStatusEnum::OPEN, $ticket->status);
+        $this->assertNull($ticket->employee_id);
+    }
+
+    public function test_only_the_holder_or_the_supervisor_may_give_it_back(): void
+    {
+        $ticket = $this->workflow->selfAssign($this->open(), $this->tech2);
+        $rules = app(TicketActionRules::class);
+
+        $this->assertTrue($rules->allows(TicketActionRules::RELEASE, $ticket, $this->tech2));
+        $this->assertTrue($rules->allows(TicketActionRules::RELEASE, $ticket, $this->supervisor));
+        $this->assertFalse($rules->allows(TicketActionRules::RELEASE, $ticket, $this->tech1));
+        $this->assertFalse($rules->allows(TicketActionRules::RELEASE, $ticket, $this->requester));
+
+        $held = $this->workflow->hold($ticket, $this->tech2, 'awaiting_parts', 'Kompresör');
+        $this->assertFalse($rules->allows(TicketActionRules::RELEASE, $held, $this->tech2));
+    }
+
+    public function test_a_switched_off_team_is_managed_only_while_requests_are_open_on_it(): void
+    {
+        $delegations = app(DelegationService::class);
+        $ticket = $this->open();
+        $this->team->update(['is_active' => false]);
+
+        $this->assertSame([$this->team->id], $delegations->supervisedTeamIds($this->supervisor));
+
+        $this->workflow->cancel($ticket, $this->requester, 'Gerek kalmadı.');
+        $this->assertSame([], $delegations->supervisedTeamIds($this->supervisor));
+
+        $this->team->update(['is_active' => true]);
+        $this->assertSame([$this->team->id], $delegations->supervisedTeamIds($this->supervisor));
     }
 
     public function test_every_hold_says_what_it_waits_for(): void

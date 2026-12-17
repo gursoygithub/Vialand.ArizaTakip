@@ -376,6 +376,17 @@ class ViewTeamTicket extends ViewRecord
                 )),
 
             ActionGroup::make([
+                Action::make('release')
+                    ->label(__('ui.action_release'))
+                    ->icon('heroicon-o-arrow-uturn-down')
+                    ->visible(fn (): bool => $this->allows(TicketActionRules::RELEASE))
+                    ->modalHeading(__('ui.action_release'))
+                    ->modalDescription(fn (): string => $this->workflow()->isAssignee($ticket, auth()->user())
+                        ? __('ui.release_help_own')
+                        : __('ui.release_help_other', ['name' => $ticket->employee?->name ?? '—']))
+                    ->form([$this->reasonField()])
+                    ->action(fn (array $data) => $this->run(fn ($wf, $user) => $wf->release($ticket, $user, $data['reason']), __('ui.action_done'))),
+
                 Action::make('removeWatcher')
                     ->label(__('ui.remove_watcher'))
                     ->icon('heroicon-o-user-minus')

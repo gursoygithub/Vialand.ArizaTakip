@@ -42,7 +42,7 @@ class TicketActionRequest extends FormRequest
                 'satisfaction' => ['nullable', 'integer', 'between:1,5'],
                 'comment' => [Rule::requiredIf(in_array((int) $this->input('satisfaction'), [1, 2], true)), 'nullable', ...$text],
             ],
-            Actions::REJECT_RESOLUTION, Actions::REOPEN, Actions::CANCEL => ['reason' => ['required', ...$text]],
+            Actions::REJECT_RESOLUTION, Actions::REOPEN, Actions::CANCEL, Actions::RELEASE => ['reason' => ['required', ...$text]],
             Actions::COMMENT => ['note' => ['required', ...$text]],
             Actions::TRANSFER => ['team_id' => ['required', 'integer'], 'reason' => ['required', ...$text]],
             Actions::REJECT => ['reason' => ['required', Rule::enum(RejectionReasonEnum::class)], 'note' => ['nullable', ...$text]],
