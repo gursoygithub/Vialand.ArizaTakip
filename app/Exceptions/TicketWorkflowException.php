@@ -76,6 +76,16 @@ class TicketWorkflowException extends DomainException
         return tap(new self(__('ui.workflow_watchers_required')), fn (self $exception) => $exception->field = 'watchers');
     }
 
+    public static function noNewWatchers(): self
+    {
+        return tap(new self(__('ui.workflow_no_new_watchers')), fn (self $exception) => $exception->field = 'watchers');
+    }
+
+    public static function lastRequiredWatcher(): self
+    {
+        return tap(new self(__('ui.workflow_last_required_watcher')), fn (self $exception) => $exception->field = 'watchers');
+    }
+
     public static function watcherWithoutEmail(string $names): self
     {
         return tap(new self(__('ui.workflow_watcher_without_email', ['names' => $names])), fn (self $exception) => $exception->field = 'watchers');

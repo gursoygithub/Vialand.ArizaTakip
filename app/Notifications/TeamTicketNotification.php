@@ -28,6 +28,7 @@ class TeamTicketNotification extends Notification implements ShouldQueue
         public array $channels,
         public ?string $actorName = null,
         public ?string $note = null,
+        public ?string $audience = null,
     ) {}
 
     /**
@@ -55,13 +56,13 @@ class TeamTicketNotification extends Notification implements ShouldQueue
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject($this->ticket->ticket_no.' — '.$this->event->title())
+            ->subject($this->ticket->ticket_no.' — '.$this->event->title($this->audience))
             ->view('mail.ticket-event', [
                 'ticket' => $this->ticket,
                 'ticketUrl' => self::urlFor($this->ticket),
                 'notifiableName' => $notifiable->name ?? '',
-                'eventTitle' => $this->event->title(),
-                'eventDescription' => $this->event->description(),
+                'eventTitle' => $this->event->title($this->audience),
+                'eventDescription' => $this->event->description($this->audience),
                 'headerColor' => $this->event->color(),
                 'headerColorDark' => $this->event->color(),
                 'note' => $this->note,
@@ -74,7 +75,7 @@ class TeamTicketNotification extends Notification implements ShouldQueue
     public function toDatabase(object $notifiable): array
     {
         return FilamentNotification::make()
-            ->title($this->ticket->ticket_no.' — '.$this->event->title())
+            ->title($this->ticket->ticket_no.' — '.$this->event->title($this->audience))
             ->body($this->body())
             ->icon($this->event->icon())
             ->iconColor($this->event->filamentColor())

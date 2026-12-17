@@ -7,6 +7,7 @@ use App\Enums\FormFieldTypeEnum;
 use App\Enums\LocationRequirementEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Filament\Resources\TeamTicketResource\Pages\CreateTeamTicket;
+use App\Filament\Resources\TeamTicketResource\Pages\ViewTeamTicket;
 use App\Models\Employee;
 use App\Models\OrgUnit;
 use App\Models\Team;
@@ -311,5 +312,27 @@ class NotifyManagerTest extends TestCase
             ->assertActionNotMounted('confirmCreate');
 
         $this->assertSame(0, Ticket::query()->count());
+    }
+
+    public function test_requester_adds_the_manager_after_opening(): void
+    {
+        $manager = $this->person($this->unit, true, ['name' => 'AYŞE ŞEF']);
+        $requester = $this->account($this->person($this->unit));
+        $this->actingAs($requester);
+        $ticket = app(TicketWorkflowService::class)->open($requester, $this->team, TaskPriorityEnum::Medium, 'Bilgisayar açılmıyor.', ['topic' => 'Donanım']);
+
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->mountAction('addWatchers')
+            ->assertSee('AYŞE ŞEF')
+            ->setActionData(['add_my_manager' => true])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $this->assertSame([$manager->id], $ticket->watchers()->pluck('employees.id')->all());
+
+        $this->app->forgetScopedInstances();
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->mountAction('addWatchers')
+            ->assertFormFieldIsHidden('add_my_manager', 'mountedActionForm');
     }
 }

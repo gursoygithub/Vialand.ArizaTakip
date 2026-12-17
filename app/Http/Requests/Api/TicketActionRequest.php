@@ -48,6 +48,12 @@ class TicketActionRequest extends FormRequest
             Actions::TRANSFER => ['team_id' => ['required', 'integer'], 'reason' => ['required', ...$text]],
             Actions::REJECT => ['reason' => ['required', Rule::enum(RejectionReasonEnum::class)], 'note' => ['nullable', ...$text]],
             Actions::REQUEST_EXEMPTION => ['reason' => ['required', Rule::enum(ExemptionReasonEnum::class)], 'note' => ['required', ...$text]],
+            Actions::ADD_WATCHERS => [
+                'watchers' => [Rule::requiredIf(! $this->boolean('notify_manager')), 'nullable', 'array', 'max:20'],
+                'watchers.*' => ['integer', 'distinct'],
+                'notify_manager' => ['nullable', 'boolean'],
+            ],
+            Actions::REMOVE_WATCHER => ['employee_id' => ['required', 'integer']],
             default => [],
         };
     }

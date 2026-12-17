@@ -3,6 +3,7 @@
 namespace App\Enums;
 
 use App\Settings\GeneralSettings;
+use Illuminate\Support\Facades\Lang;
 
 /**
  * Events of the team-ticket notification matrix (agreement §8).
@@ -29,15 +30,32 @@ enum TeamTicketEventEnum: string
     case SlaEscalated = 'sla_escalated';
     case ExemptionRequested = 'exemption_requested';
     case ExemptionDecided = 'exemption_decided';
+    case WatcherAdded = 'watcher_added';
 
-    public function title(): string
+    public const AUDIENCE_REQUESTER = 'requester';
+
+    public const AUDIENCE_WATCHER = 'watcher';
+
+    /**
+     * The words follow who reads them: the requester and the CC people get
+     * their own text where the team's ("Ekibinize yeni talep, atayın")
+     * would be wrong for them.
+     */
+    public function title(?string $audience = null): string
     {
-        return __('ui.event_'.$this->value);
+        return __($this->key('', $audience));
     }
 
-    public function description(): string
+    public function description(?string $audience = null): string
     {
-        return __('ui.event_'.$this->value.'_desc', ['percent' => app(GeneralSettings::class)->sla_warning_percent]);
+        return __($this->key('_desc', $audience), ['percent' => app(GeneralSettings::class)->sla_warning_percent]);
+    }
+
+    private function key(string $suffix, ?string $audience): string
+    {
+        $own = 'ui.event_'.$this->value.'_'.$audience.$suffix;
+
+        return $audience !== null && Lang::has($own) ? $own : 'ui.event_'.$this->value.$suffix;
     }
 
     public function color(): string
@@ -80,6 +98,7 @@ enum TeamTicketEventEnum: string
             self::SlaWarning, self::ResponseWarning => 'heroicon-o-exclamation-triangle',
             self::SlaBreached, self::ResponseBreached, self::SlaEscalated => 'heroicon-o-fire',
             self::ExemptionRequested, self::ExemptionDecided => 'heroicon-o-scale',
+            self::WatcherAdded => 'heroicon-o-eye',
         };
     }
 }

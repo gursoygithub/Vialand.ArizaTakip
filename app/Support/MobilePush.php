@@ -20,15 +20,15 @@ final readonly class MobilePush
         public Ticket $ticket,
     ) {}
 
-    public static function forEvent(TeamTicketEventEnum $event, Ticket $ticket): self
+    public static function forEvent(TeamTicketEventEnum $event, Ticket $ticket, ?string $audience = null): self
     {
         return new self(
             match ($event) {
                 TeamTicketEventEnum::SlaWarning, TeamTicketEventEnum::ResponseWarning => __('ui.push_sla_risk', ['no' => $ticket->ticket_no]),
                 TeamTicketEventEnum::SlaBreached, TeamTicketEventEnum::ResponseBreached => __('ui.push_sla_breached', ['no' => $ticket->ticket_no]),
-                default => $event->title().': '.$ticket->ticket_no,
+                default => $event->title($audience).': '.$ticket->ticket_no,
             },
-            self::remaining($event, $ticket) ?? $event->description(),
+            self::remaining($event, $ticket) ?? $event->description($audience),
             match ($event) {
                 TeamTicketEventEnum::ResponseWarning => 'sla_response_risk',
                 TeamTicketEventEnum::ResponseBreached => 'sla_response_breached',

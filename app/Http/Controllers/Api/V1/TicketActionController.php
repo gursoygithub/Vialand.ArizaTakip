@@ -17,6 +17,7 @@ use App\Services\SlaExemptionService;
 use App\Services\TicketActionRules as Actions;
 use App\Services\TicketCommentService;
 use App\Services\TicketWorkflowService;
+use App\Support\RequesterManagers;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -87,6 +88,12 @@ class TicketActionController extends Controller
                 $data['note'],
             ),
             Actions::CANCEL => $this->workflow->cancel($ticket, $user, $data['reason']),
+            Actions::ADD_WATCHERS => $this->workflow->addWatchers($ticket, $user, [
+                ...($data['watchers'] ?? []),
+                // "Yöneticimi de ekle": only the requester's own managers.
+                ...(! empty($data['notify_manager']) && $this->workflow->isRequester($ticket, $user) ? RequesterManagers::reachable($user)->pluck('id')->all() : []),
+            ]),
+            Actions::REMOVE_WATCHER => $this->workflow->removeWatcher($ticket, $user, (int) $data['employee_id']),
             default => throw TicketWorkflowException::notAllowed(),
         };
     }

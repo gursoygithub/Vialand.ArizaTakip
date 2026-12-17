@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\TeamTicketResource\Pages;
 
 use App\Enums\ExemptionReasonEnum;
+use App\Enums\ExemptionStatusEnum;
 use App\Enums\HoldReasonEnum;
 use App\Enums\LocationRequirementEnum;
 use App\Enums\RejectionReasonEnum;
@@ -11,16 +12,21 @@ use App\Exceptions\TicketWorkflowException;
 use App\Filament\Resources\TeamResource;
 use App\Filament\Resources\TeamTicketResource;
 use App\Models\Employee;
+use App\Models\SlaExemption;
 use App\Models\Team;
 use App\Models\Ticket;
 use App\Models\TicketSlaCycle;
+use App\Models\TicketStatusHistory;
 use App\Services\DelegationService;
 use App\Services\SlaExemptionService;
 use App\Services\TicketActionRules;
 use App\Services\TicketCommentService;
 use App\Services\TicketWorkflowService;
+use App\Services\WorkCalendarService;
 use App\Support\AreaOptions;
+use App\Support\RequesterManagers;
 use App\Support\RichText;
+use Carbon\CarbonInterface;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms;
@@ -28,6 +34,7 @@ use Filament\Infolists;
 use Filament\Infolists\Infolist;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
@@ -62,6 +69,30 @@ class ViewTeamTicket extends ViewRecord
     /**
      * The same rule the mobile API uses (TicketActionRules).
      */
+    /**
+     * "Yöneticimi de ekle": only for the requester, only managers not on
+     * the request yet.
+     *
+     * @return array{reachable: Collection<int, Employee>, unreachable: Collection<int, Employee>}
+     */
+    private function managersToAdd(): array
+    {
+        $ticket = $this->ticket();
+        $none = ['reachable' => collect(), 'unreachable' => collect()];
+
+        if ((int) $ticket->created_by !== (int) auth()->id()) {
+            return $none;
+        }
+
+        $present = $ticket->watchers()->get()->map(fn (Employee $employee): string => $employee->personKey())->all();
+        $managers = RequesterManagers::for(auth()->user());
+
+        return [
+            'reachable' => $managers['reachable']->reject(fn (Employee $employee): bool => in_array($employee->personKey(), $present, true))->values(),
+            'unreachable' => $managers['unreachable'],
+        ];
+    }
+
     private function allows(string $action): bool
     {
         return app(TicketActionRules::class)->allows($action, $this->ticket(), auth()->user());
@@ -275,7 +306,63 @@ class ViewTeamTicket extends ViewRecord
                     Notification::make()->title(__('ui.action_done'))->success()->send();
                 }),
 
+            Action::make('addWatchers')
+                ->label(__('ui.add_watchers'))
+                ->icon('heroicon-o-user-plus')
+                ->color('gray')
+                ->visible(fn (): bool => $this->allows(TicketActionRules::ADD_WATCHERS))
+                ->modalHeading(__('ui.add_watchers_heading'))
+                ->modalDescription(__('ui.add_watchers_help'))
+                ->form([
+                    Forms\Components\Select::make('watchers')
+                        ->label(__('ui.watchers'))
+                        ->multiple()
+                        ->searchable()
+                        ->getSearchResultsUsing(fn (string $search): array => TeamTicketResource::watcherCandidates()
+                            ->whereKeyNot($ticket->watchers()->pluck('employees.id')->all())
+                            ->where(fn ($query) => $query->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))
+                            ->limit(30)
+                            ->get()
+                            ->mapWithKeys(fn (Employee $employee): array => [$employee->id => TeamResource::employeeLabel($employee)])
+                            ->all())
+                        ->getOptionLabelsUsing(fn (array $values): array => Employee::with('company')->whereKey($values)->get()
+                            ->mapWithKeys(fn (Employee $employee): array => [$employee->id => TeamResource::employeeLabel($employee)])
+                            ->all())
+                        ->required(fn (Forms\Get $get): bool => ! $get('add_my_manager')),
+                    Forms\Components\Checkbox::make('add_my_manager')
+                        ->label(__('ui.add_my_manager'))
+                        ->live()
+                        ->helperText(fn (): string => TeamTicketResource::notifyManagerHint($this->managersToAdd()))
+                        ->visible(fn (): bool => $this->managersToAdd()['reachable']->isNotEmpty()),
+                ])
+                ->action(fn (array $data) => $this->run(
+                    fn ($wf, $user) => tap($ticket, fn () => $wf->addWatchers($ticket, $user, [
+                        ...($data['watchers'] ?? []),
+                        ...(! empty($data['add_my_manager']) ? $this->managersToAdd()['reachable']->pluck('id')->all() : []),
+                    ])),
+                    __('ui.watchers_added'),
+                )),
+
             ActionGroup::make([
+                Action::make('removeWatcher')
+                    ->label(__('ui.remove_watcher'))
+                    ->icon('heroicon-o-user-minus')
+                    ->visible(fn (): bool => $this->allows(TicketActionRules::REMOVE_WATCHER))
+                    ->modalHeading(__('ui.remove_watcher_heading'))
+                    ->modalDescription(__('ui.remove_watcher_help'))
+                    ->form([
+                        Forms\Components\Select::make('employee_id')
+                            ->label(__('ui.watchers'))
+                            ->options(fn (): array => $ticket->watchers()->with('company')->orderBy('name')->get()
+                                ->mapWithKeys(fn (Employee $employee): array => [$employee->id => TeamResource::employeeLabel($employee)])
+                                ->all())
+                            ->required(),
+                    ])
+                    ->action(fn (array $data) => $this->run(
+                        fn ($wf, $user) => tap($ticket, fn () => $wf->removeWatcher($ticket, $user, (int) $data['employee_id'])),
+                        __('ui.watcher_removed'),
+                    )),
+
                 Action::make('transfer')
                     ->label(__('ui.action_transfer'))
                     ->icon('heroicon-o-arrows-right-left')
@@ -639,7 +726,7 @@ class ViewTeamTicket extends ViewRecord
             'sub' => $this->companyOf($ticket->employee),
             'me' => $isMe($ticket->employee),
             // Today's shift or leave from HR, when known.
-            'extra' => array_values(array_filter([$ticket->employee && $ticket->isLive() ? app(\App\Services\WorkCalendarService::class)->todayLabel($ticket->employee) : null])),
+            'extra' => array_values(array_filter([$ticket->employee && $ticket->isLive() ? app(WorkCalendarService::class)->todayLabel($ticket->employee) : null])),
             ...($ticket->employee === null ? ['tone' => $ticket->isLive() ? 'warning' : 'muted'] : []),
         ], [
             'label' => __('ui.team'),
@@ -677,13 +764,14 @@ class ViewTeamTicket extends ViewRecord
      * Status steps, notes and SLA exemption requests and decisions, newest
      * first.
      *
-     * @return array<int, array{title: string, by: ?string, at: ?\Carbon\CarbonInterface, note: ?string, color: string}>
+     * @return array<int, array{title: string, by: ?string, at: ?CarbonInterface, note: ?string, color: string}>
      */
     private function historyItems(Ticket $ticket): array
     {
         $steps = $ticket->statusHistories()->with(['changedBy.employee', 'onBehalfOf'])->get()
-            ->map(fn (\App\Models\TicketStatusHistory $history): array => [
+            ->map(fn (TicketStatusHistory $history): array => [
                 'title' => match (true) {
+                    $history->kind === TicketStatusHistory::KIND_WATCHERS => __('ui.history_watchers'),
                     $history->from_status === null => __('ui.history_created'),
                     $history->to_status !== null && $history->from_status !== $history->to_status => $history->from_status->getLabel().' → '.$history->to_status->getLabel(),
                     default => __('ui.history_note'),
@@ -696,8 +784,8 @@ class ViewTeamTicket extends ViewRecord
             ]);
 
         // SLA matters stay inside the team.
-        $exemptions = ! (auth()->user() && $this->workflow()->seesTeamInternals($ticket, auth()->user())) ? collect() : \App\Models\SlaExemption::query()->where('ticket_id', $ticket->id)->with(['requestedBy.employee', 'decidedBy.employee'])->get()
-            ->flatMap(fn (\App\Models\SlaExemption $exemption): array => array_values(array_filter([
+        $exemptions = ! (auth()->user() && $this->workflow()->seesTeamInternals($ticket, auth()->user())) ? collect() : SlaExemption::query()->where('ticket_id', $ticket->id)->with(['requestedBy.employee', 'decidedBy.employee'])->get()
+            ->flatMap(fn (SlaExemption $exemption): array => array_values(array_filter([
                 [
                     'title' => __('ui.history_exemption_requested', ['reason' => $exemption->reason->getLabel()]),
                     'by' => $exemption->requestedBy?->employee?->name ?? $exemption->requestedBy?->name,
@@ -711,7 +799,7 @@ class ViewTeamTicket extends ViewRecord
                     'by' => $exemption->decidedBy?->employee?->name ?? $exemption->decidedBy?->name,
                     'at' => $exemption->decided_at,
                     'note' => $exemption->decision_note,
-                    'color' => $exemption->status === \App\Enums\ExemptionStatusEnum::Approved ? '#16a34a' : '#dc2626',
+                    'color' => $exemption->status === ExemptionStatusEnum::Approved ? '#16a34a' : '#dc2626',
                     'order' => 0,
                 ],
             ])));

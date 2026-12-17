@@ -363,6 +363,8 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 | `reject` | Reddet | `reason` ✔ (`rejection_reasons`), `note` |
 | `request_exemption` | SLA Muafiyeti İste | `reason` ✔ (`exemption_reasons`), `note` ✔ |
 | `cancel` | İptal Et | `reason` ✔ |
+| `add_watchers` | Kişi Ekle (talep sahibi ve amir, talep sonuçlanmadan) | `watchers[]` (`/watcher-candidates`), `notify_manager` (yalnızca talep sahibi: `/me` içindeki `managers` eklenir); en az biri ✔ |
+| `remove_watcher` | Kişi Çıkar (aynı kişiler) | `employee_id` ✔ (talep detayındaki `watchers`); CC zorunlu tipte son kişi çıkarılamaz |
 
 Yanıt:
 
@@ -399,8 +401,11 @@ Gelen bildirimin `data` alanı (tüm değerler metindir):
 | `assigned`, `resolution_rejected`, `reopened` | Sorumlu (yeniden açılanda sorumlu yoksa amir) | Atandı / çözüm kabul edilmedi / yeniden açıldı |
 | `held`, `resolved`, `rejected`, `cancelled` | Talep sahibi | Bilgi bekleniyor / çözüldü / reddedildi / iptal |
 | `comment` | Talebin ilgilileri | Yeni not |
+| `watcher_added` | Talebe eklenen kişi | Bilgi verilecek kişi olarak eklendi |
 
 Uyarı eşiği panelden ayarlanır (varsayılan %80); uygulamada sabit yazmayın, `sla.tone` = `warning` aynı eşiği izler.
+
+Geçmişte (`history[]`) `kind` = `watchers` olan satırlar kişi ekleme/çıkarmadır, not değildir (`is_comment` = `false`).
 
 Listede olmayan bir `type` gelirse de bildirimi gösterin ve `ticket_id` ile talebi açın.
 

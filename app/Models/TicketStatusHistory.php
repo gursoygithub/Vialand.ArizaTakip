@@ -2,10 +2,17 @@
 
 namespace App\Models;
 
+use App\Enums\TaskStatusEnum;
+use App\Services\DelegationService;
 use Illuminate\Database\Eloquent\Model;
 
 class TicketStatusHistory extends Model
 {
+    /**
+     * CC people added or removed (kind); status rows and notes have none.
+     */
+    public const KIND_WATCHERS = 'watchers';
+
     // Auto-managed timestamps; history rows are never edited.
     public $timestamps = true;
 
@@ -15,16 +22,17 @@ class TicketStatusHistory extends Model
         'to_status',
         'changed_by',
         'note',
+        'kind',
         'on_behalf_of_employee_id',
         'created_at',
         'updated_at',
     ];
 
     protected $casts = [
-        'from_status' => \App\Enums\TaskStatusEnum::class,
-        'to_status'   => \App\Enums\TaskStatusEnum::class,
-        'created_at'  => 'datetime',
-        'updated_at'  => 'datetime',
+        'from_status' => TaskStatusEnum::class,
+        'to_status' => TaskStatusEnum::class,
+        'created_at' => 'datetime',
+        'updated_at' => 'datetime',
     ];
 
     public function ticket()
@@ -68,7 +76,7 @@ class TicketStatusHistory extends Model
             if ($history->changed_by !== null && $history->on_behalf_of_employee_id === null
                 && ($actor = User::find($history->changed_by)) !== null
                 && ($team = Ticket::query()->find($history->ticket_id)?->team) !== null) {
-                $history->on_behalf_of_employee_id = app(\App\Services\DelegationService::class)->actingFor($actor, $team)?->id;
+                $history->on_behalf_of_employee_id = app(DelegationService::class)->actingFor($actor, $team)?->id;
             }
         });
     }

@@ -135,14 +135,22 @@ class TeamTicketNotifier
             TeamTicketEventEnum::ExemptionDecided => [
                 [$context['requester'] ?? null, 'important', false],
             ],
+            TeamTicketEventEnum::WatcherAdded => collect($context['recipients'] ?? [])
+                ->map(fn (User $user): array => [$user, 'important', true, null, TeamTicketEventEnum::AUDIENCE_WATCHER])
+                ->all(),
         };
+
+        // The requester reads their own words ("Talebiniz alındı").
+        $plan = array_map(fn (array $row): array => isset($row[4]) || $row[0] === null || $row[0] !== $requester
+            ? $row
+            : [$row[0], $row[1], $row[2], $row[3] ?? null, TeamTicketEventEnum::AUDIENCE_REQUESTER], $plan);
 
         $watcherLevel = $this->watcherLevel($event);
         $watchers = $watcherLevel ? $ticket->watchers()->get() : collect();
 
         foreach ($watchers as $watcher) {
             if ($account = $watcher->panelUser()) {
-                $plan[] = [$account, $watcherLevel, false];
+                $plan[] = [$account, $watcherLevel, false, null, TeamTicketEventEnum::AUDIENCE_WATCHER];
             }
         }
 
@@ -152,7 +160,9 @@ class TeamTicketNotifier
 
         $this->deliver($event, $ticket, $actor, $plan, $context['note'] ?? null, $excludeActor);
 
-        if ($watcherLevel !== 'info') {
+        if ($event === TeamTicketEventEnum::WatcherAdded) {
+            $this->mailWatchersWithoutAccount($event, $ticket, $actor, collect($context['added'] ?? []), $context['note'] ?? null);
+        } elseif ($watcherLevel !== 'info') {
             $this->mailWatchersWithoutAccount($event, $ticket, $actor, $watchers, $context['note'] ?? null);
         }
     }
@@ -193,7 +203,7 @@ class TeamTicketNotifier
         $watchers
             ->filter(fn (Employee $watcher): bool => $watcher->panelUser() === null && filled($watcher->email))
             ->each(fn (Employee $watcher) => Notification::route('mail', $watcher->email)
-                ->notify(new TeamTicketNotification($ticket, $event, ['mail'], $actorName, $note)));
+                ->notify(new TeamTicketNotification($ticket, $event, ['mail'], $actorName, $note, TeamTicketEventEnum::AUDIENCE_WATCHER)));
     }
 
     /**
@@ -248,7 +258,7 @@ class TeamTicketNotifier
     }
 
     /**
-     * @param  array<int, array{0: ?User, 1: string, 2: bool, 3?: string}>  $plan  [recipient, level, push, preference]
+     * @param  array<int, array{0: ?User, 1: string, 2: bool, 3?: ?string, 4?: string}>  $plan  [recipient, level, push, preference, audience]
      */
     private function deliver(TeamTicketEventEnum $event, Ticket $ticket, ?User $actor, array $plan, ?string $note, bool $excludeActor = true): void
     {
@@ -259,7 +269,7 @@ class TeamTicketNotifier
         $recipients = collect($plan)
             ->filter(fn (array $row): bool => $row[0] instanceof User)
             ->reject(fn (array $row): bool => $excludeActor && $actor !== null && (int) $row[0]->id === (int) $actor->id)
-            ->map(fn (array $row): array => ['user' => $row[0], 'level' => $row[1], 'push' => $row[2], 'preference' => $row[3] ?? null])
+            ->map(fn (array $row): array => ['user' => $row[0], 'level' => $row[1], 'push' => $row[2], 'preference' => $row[3] ?? null, 'audience' => $row[4] ?? null])
             ->sortByDesc(fn (array $row): int => $rank[$row['level']])
             ->unique(fn (array $row): int => $row['user']->id);
 
@@ -267,7 +277,7 @@ class TeamTicketNotifier
 
         $phoneSent = false;
 
-        foreach ($recipients as ['user' => $user, 'level' => $level, 'push' => $push, 'preference' => $preference]) {
+        foreach ($recipients as ['user' => $user, 'level' => $level, 'push' => $push, 'preference' => $preference, 'audience' => $audience]) {
             if ($level === 'info' && ! $this->wantsInfo($ticket, $user)) {
                 continue;
             }
@@ -294,15 +304,15 @@ class TeamTicketNotifier
                 ]);
             }
 
-            $user->notify(new TeamTicketNotification($ticket, $event, $channels, $actorName, $note));
+            $user->notify(new TeamTicketNotification($ticket, $event, $channels, $actorName, $note, $audience));
 
             if ($push) {
                 $this->fcm->sendToUser(
                     $user,
-                    $ticket->ticket_no.' • '.$event->title(),
-                    $actorName ? __('ui.event_by', ['name' => $actorName]) : $event->description(),
+                    $ticket->ticket_no.' • '.$event->title($audience),
+                    $actorName ? __('ui.event_by', ['name' => $actorName]) : $event->description($audience),
                     TeamTicketNotification::urlFor($ticket),
-                    $phoneSent ? null : MobilePush::forEvent($event, $ticket),
+                    $phoneSent ? null : MobilePush::forEvent($event, $ticket, $audience),
                 );
 
                 // A test site sends every phone push to the same people: once per event is enough.

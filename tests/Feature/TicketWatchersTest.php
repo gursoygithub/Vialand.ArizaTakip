@@ -313,4 +313,183 @@ class TicketWatchersTest extends TestCase
         $this->assertSame(HoldReasonEnum::AwaitingApproval, $ticket->hold_reason);
         $this->assertNotNull($ticket->currentCycle->paused_since);
     }
+
+    // ── Wording by reader ───────────────────────────────────────────────
+
+    public function test_each_reader_gets_their_own_words(): void
+    {
+        Notification::fake();
+        $workflow = app(TicketWorkflowService::class);
+
+        $ticket = $this->open([$this->manager->employee->id]);
+        $workflow->assign($ticket, $this->tech->employee, $this->supervisor);
+
+        $sent = fn (User $user, TeamTicketEventEnum $event): ?TeamTicketNotification => Notification::sent($user, TeamTicketNotification::class)
+            ->first(fn (TeamTicketNotification $notification): bool => $notification->event === $event);
+        $title = fn (?TeamTicketNotification $notification): ?string => $notification?->toDatabase($this->requester)['title'] ?? null;
+
+        $this->assertStringEndsWith('Ekibinize yeni talep', $title($sent($this->supervisor, TeamTicketEventEnum::Opened)));
+        $this->assertStringEndsWith('Talebiniz alındı', $title($sent($this->requester, TeamTicketEventEnum::Opened)));
+        $this->assertStringEndsWith('Bilgilendirildiğiniz yeni talep', $title($sent($this->manager, TeamTicketEventEnum::Opened)));
+        $this->assertStringEndsWith('Size talep atandı', $title($sent($this->tech, TeamTicketEventEnum::Assigned)));
+        $this->assertStringEndsWith('Talebiniz atandı', $title($sent($this->requester, TeamTicketEventEnum::Assigned)));
+        $this->assertStringEndsWith('Talep atandı', $title($sent($this->manager, TeamTicketEventEnum::Assigned)));
+    }
+
+    public function test_cc_mail_does_not_ask_to_assign(): void
+    {
+        Notification::fake();
+        $neverLoggedIn = Employee::factory()->create(['email' => 'yonetici@example.com', 'status' => ActiveStatusEnum::ACTIVE]);
+
+        $this->open([$neverLoggedIn->id]);
+
+        Notification::assertSentOnDemand(TeamTicketNotification::class,
+            fn (TeamTicketNotification $notification): bool => $notification->audience === TeamTicketEventEnum::AUDIENCE_WATCHER
+                && $notification->toMail(new AnonymousNotifiable)->subject === $notification->ticket->ticket_no.' — Bilgilendirildiğiniz yeni talep');
+    }
+
+    // ── CC while the request runs ───────────────────────────────────────
+
+    public function test_requester_adds_a_person_later_and_they_are_told(): void
+    {
+        Notification::fake();
+        $ticket = $this->open();
+
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertActionVisible('addWatchers')
+            ->callAction('addWatchers', ['watchers' => [$this->manager->employee->id]])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame([$this->manager->employee->id], $ticket->watchers()->pluck('employees.id')->all());
+        $this->assertSame($this->requester->id, $ticket->watchers()->first()->pivot->added_by);
+        $this->assertTrue(Ticket::visibleInTeamWorkflow($this->manager)->whereKey($ticket->id)->exists());
+
+        $history = $ticket->statusHistories()->latest('id')->first();
+        $this->assertSame('watchers', $history->kind);
+        $this->assertSame(__('ui.history_watchers_added', ['names' => $this->manager->employee->name]), $history->note);
+
+        Notification::assertSentTo($this->manager, TeamTicketNotification::class,
+            fn (TeamTicketNotification $notification): bool => $notification->event === TeamTicketEventEnum::WatcherAdded
+                && $notification->channels === ['database', 'mail']);
+        Notification::assertNotSentTo($this->requester, TeamTicketNotification::class,
+            fn (TeamTicketNotification $notification): bool => $notification->event === TeamTicketEventEnum::WatcherAdded);
+    }
+
+    public function test_person_without_account_added_later_is_mailed(): void
+    {
+        Notification::fake();
+        $ticket = $this->open();
+        $neverLoggedIn = Employee::factory()->create(['email' => 'yonetici@example.com', 'status' => ActiveStatusEnum::ACTIVE]);
+
+        app(TicketWorkflowService::class)->addWatchers($ticket, $this->requester, [$neverLoggedIn->id]);
+
+        Notification::assertSentOnDemand(TeamTicketNotification::class,
+            fn (TeamTicketNotification $notification, array $channels, AnonymousNotifiable $notifiable): bool => $notifiable->routes['mail'] === 'yonetici@example.com'
+                && $notification->event === TeamTicketEventEnum::WatcherAdded);
+    }
+
+    public function test_supervisor_may_add_but_others_may_not(): void
+    {
+        Notification::fake();
+        $ticket = $this->open();
+        $workflow = app(TicketWorkflowService::class);
+
+        $this->assertTrue($workflow->canEditWatchers($ticket, $this->supervisor));
+        $this->assertFalse($workflow->canEditWatchers($ticket, $this->tech));
+        $this->assertFalse($workflow->canEditWatchers($ticket, $this->outsider));
+
+        $this->actingAs($this->tech);
+        $assigned = $workflow->assign($ticket, $this->tech->employee, $this->supervisor);
+        Livewire::test(ViewTeamTicket::class, ['record' => $assigned->id])->assertActionHidden('addWatchers');
+
+        $this->expectException(TicketWorkflowException::class);
+        $workflow->addWatchers($assigned, $this->tech, [$this->manager->employee->id]);
+    }
+
+    public function test_nothing_changes_once_the_request_is_over(): void
+    {
+        Notification::fake();
+        $workflow = app(TicketWorkflowService::class);
+        $ticket = $workflow->cancel($this->open([$this->manager->employee->id]), $this->requester, 'Gerek kalmadı.');
+
+        $this->assertFalse($workflow->canEditWatchers($ticket, $this->requester));
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertActionHidden('addWatchers')
+            ->assertActionHidden('removeWatcher');
+    }
+
+    public function test_adding_the_requester_or_someone_already_there_changes_nothing(): void
+    {
+        Notification::fake();
+        $ticket = $this->open([$this->manager->employee->id]);
+
+        try {
+            app(TicketWorkflowService::class)->addWatchers($ticket, $this->requester, [$this->manager->employee->id, $this->requester->employee->id]);
+            $this->fail('Nothing new to add.');
+        } catch (TicketWorkflowException $exception) {
+            $this->assertSame(__('ui.workflow_no_new_watchers'), $exception->getMessage());
+        }
+
+        $this->assertSame(1, $ticket->watchers()->count());
+    }
+
+    public function test_person_without_company_email_cannot_be_added_later(): void
+    {
+        Notification::fake();
+        $ticket = $this->open();
+        $personal = Employee::factory()->create(['email' => 'kisi@gmail.com', 'status' => ActiveStatusEnum::ACTIVE]);
+
+        $this->expectException(TicketWorkflowException::class);
+        app(TicketWorkflowService::class)->addWatchers($ticket, $this->requester, [$personal->id]);
+    }
+
+    public function test_wrong_person_is_taken_off_and_stops_seeing_the_request(): void
+    {
+        Notification::fake();
+        $ticket = $this->open([$this->manager->employee->id]);
+
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertActionVisible('removeWatcher')
+            ->callAction('removeWatcher', ['employee_id' => $this->manager->employee->id])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame(0, $ticket->watchers()->count());
+        $this->assertFalse(Ticket::visibleInTeamWorkflow($this->manager)->whereKey($ticket->id)->exists());
+        $this->assertSame(__('ui.history_watchers_removed', ['names' => $this->manager->employee->name]), $ticket->statusHistories()->latest('id')->value('note'));
+
+        Notification::fake();
+        app(TicketCommentService::class)->addComment($ticket->fresh(), $this->requester, 'Ek bilgi.');
+        Notification::assertNotSentTo($this->manager, TicketCommentNotification::class);
+    }
+
+    public function test_last_required_cc_stays(): void
+    {
+        Notification::fake();
+        $ticket = $this->open([$this->manager->employee->id], 'Yazılım / Hesap');
+        $workflow = app(TicketWorkflowService::class);
+
+        try {
+            $workflow->removeWatcher($ticket, $this->requester, $this->manager->employee->id);
+            $this->fail('The last required CC must stay.');
+        } catch (TicketWorkflowException $exception) {
+            $this->assertSame(__('ui.workflow_last_required_watcher'), $exception->getMessage());
+        }
+
+        [$other] = $this->person();
+        $workflow->addWatchers($ticket, $this->requester, [$other->id]);
+        $workflow->removeWatcher($ticket, $this->requester, $this->manager->employee->id);
+
+        $this->assertSame([$other->id], $ticket->watchers()->pluck('employees.id')->all());
+    }
+
+    public function test_history_names_the_cc_change_and_not_a_note(): void
+    {
+        Notification::fake();
+        $ticket = $this->open();
+        app(TicketWorkflowService::class)->addWatchers($ticket, $this->requester, [$this->manager->employee->id]);
+
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertSee(__('ui.history_watchers'))
+            ->assertSee(__('ui.history_watchers_added', ['names' => $this->manager->employee->name]));
+    }
 }

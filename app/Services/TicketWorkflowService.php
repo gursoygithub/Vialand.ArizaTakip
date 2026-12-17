@@ -158,6 +158,109 @@ class TicketWorkflowService
         return $watchers;
     }
 
+    // ── CC while the request runs ───────────────────────────────────────
+
+    /**
+     * Who may change the CC list now: the requester and whoever manages the
+     * team, while the request is still running.
+     */
+    public function canEditWatchers(Ticket $ticket, User $user): bool
+    {
+        return $ticket->isLive() && ($this->isRequester($ticket, $user) || $this->managesTeam($ticket, $user));
+    }
+
+    /**
+     * "Bilgi Verilecek Kişi Ekle": the same rules as on opening (corporate
+     * e-mail, never the requester, one record per person). Kept in the
+     * history; the people added are told once.
+     *
+     * @param  array<int, int|string>  $employeeIds
+     * @return Collection<int, Employee> the people added
+     */
+    public function addWatchers(Ticket $ticket, User $actor, array $employeeIds): Collection
+    {
+        if (! $this->canEditWatchers($ticket, $actor)) {
+            throw TicketWorkflowException::notAllowed();
+        }
+
+        $present = $ticket->watchers()->get()->map(fn (Employee $employee): string => $employee->personKey())->all();
+
+        $added = Employee::query()
+            ->whereKey(array_unique(array_map('intval', $employeeIds)))
+            ->where('status', ActiveStatusEnum::ACTIVE)
+            ->when($ticket->createdBy?->employeeIds(), fn ($query, array $requesterIds) => $query->whereKeyNot($requesterIds))
+            ->get()
+            ->unique(fn (Employee $employee): string => $employee->personKey())
+            ->reject(fn (Employee $employee): bool => in_array($employee->personKey(), $present, true))
+            ->values();
+
+        if ($added->isEmpty()) {
+            throw TicketWorkflowException::noNewWatchers();
+        }
+
+        $withoutEmail = $added->reject(fn (Employee $employee): bool => CompanyEmail::isCorporate($employee->email));
+
+        if ($withoutEmail->isNotEmpty()) {
+            throw TicketWorkflowException::watcherWithoutEmail($withoutEmail->pluck('name')->implode(', '));
+        }
+
+        DB::transaction(function () use ($ticket, $actor, $added): void {
+            $ticket->watchers()->attach($added->mapWithKeys(fn (Employee $employee): array => [
+                $employee->id => ['added_by' => $actor->id],
+            ])->all());
+
+            $this->watcherHistory($ticket, $actor, __('ui.history_watchers_added', ['names' => $added->pluck('name')->implode(', ')]));
+        });
+
+        $this->notifier->dispatch(TeamTicketEventEnum::WatcherAdded, $ticket->fresh(), $actor, [
+            'recipients' => $added->map(fn (Employee $employee): ?User => $employee->panelUser())->filter()->values()->all(),
+            'added' => $added,
+        ]);
+
+        return $added;
+    }
+
+    /**
+     * A CC person added by mistake: taken off (they stop seeing the request
+     * and hearing about it), with a line in the history. A type that needs
+     * a CC keeps at least one.
+     */
+    public function removeWatcher(Ticket $ticket, User $actor, int $employeeId): void
+    {
+        if (! $this->canEditWatchers($ticket, $actor)) {
+            throw TicketWorkflowException::notAllowed();
+        }
+
+        $watchers = $ticket->watchers()->get();
+        $watcher = $watchers->firstWhere('id', $employeeId);
+
+        if ($watcher === null) {
+            throw TicketWorkflowException::notAllowed();
+        }
+
+        if ($watchers->count() === 1 && $ticket->ticketType?->requiresWatchers((array) $ticket->custom_fields)) {
+            throw TicketWorkflowException::lastRequiredWatcher();
+        }
+
+        DB::transaction(function () use ($ticket, $actor, $watcher): void {
+            $ticket->watchers()->detach($watcher->id);
+
+            $this->watcherHistory($ticket, $actor, __('ui.history_watchers_removed', ['names' => $watcher->name]));
+        });
+    }
+
+    private function watcherHistory(Ticket $ticket, User $actor, string $note): void
+    {
+        TicketStatusHistory::create([
+            'ticket_id' => $ticket->id,
+            'from_status' => $ticket->status?->value,
+            'to_status' => $ticket->status?->value,
+            'changed_by' => $actor->id,
+            'note' => $note,
+            'kind' => TicketStatusHistory::KIND_WATCHERS,
+        ]);
+    }
+
     // ── Assignment ──────────────────────────────────────────────────────
 
     /**

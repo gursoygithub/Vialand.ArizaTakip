@@ -358,7 +358,7 @@ class MobileApiTest extends TestCase
         $ticket = $this->openTicket();
         $path = "tickets/{$ticket->id}/actions";
 
-        $this->api('GET', "tickets/{$ticket->id}", '11111111110')->assertOk()->assertJsonPath('data.actions', ['comment', 'cancel']);
+        $this->api('GET', "tickets/{$ticket->id}", '11111111110')->assertOk()->assertJsonPath('data.actions', ['comment', 'cancel', 'add_watchers']);
         $this->api('POST', "{$path}/assign", '11111111110', ['employee_id' => $this->techPerson->id])->assertForbidden();
 
         $options = $this->api('GET', "tickets/{$ticket->id}/options", '22222222220')->assertOk();
@@ -463,5 +463,25 @@ class MobileApiTest extends TestCase
         ])->assertCreated();
 
         $this->assertSame([$managerPerson->id], Ticket::query()->latest('id')->first()->watchers()->pluck('employees.id')->all());
+    }
+
+    public function test_people_are_added_and_removed_through_the_app(): void
+    {
+        $ticket = $this->openTicket();
+        [$other] = $this->person('88888888880');
+
+        $this->api('GET', "tickets/{$ticket->id}", '11111111110')->assertOk()
+            ->assertJsonFragment(['actions' => ['comment', 'cancel', 'add_watchers']]);
+        $this->api('POST', "tickets/{$ticket->id}/actions/add_watchers", '11111111110', [])->assertStatus(422);
+        $this->api('POST', "tickets/{$ticket->id}/actions/add_watchers", '33333333330', ['watchers' => [$other->id]])->assertForbidden();
+
+        $history = $this->api('POST', "tickets/{$ticket->id}/actions/add_watchers", '11111111110', ['watchers' => [$other->id]])
+            ->assertOk()
+            ->json('data.history');
+        $this->assertSame(['watchers', false], [end($history)['kind'], end($history)['is_comment']]);
+        $this->assertSame([$other->id], $ticket->watchers()->pluck('employees.id')->all());
+
+        $this->api('POST', "tickets/{$ticket->id}/actions/remove_watcher", '11111111110', ['employee_id' => $other->id])->assertOk();
+        $this->assertSame(0, $ticket->watchers()->count());
     }
 }

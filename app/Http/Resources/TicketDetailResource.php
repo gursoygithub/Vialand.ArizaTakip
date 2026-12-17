@@ -4,9 +4,9 @@ namespace App\Http\Resources;
 
 use App\Filament\Resources\TeamTicketResource;
 use App\Models\Employee;
+use App\Models\SlaExemption;
 use App\Models\Ticket;
 use App\Models\TicketAssignment;
-use App\Models\SlaExemption;
 use App\Models\TicketStatusHistory;
 use App\Models\User;
 use App\Services\TicketActionRules;
@@ -73,7 +73,8 @@ class TicketDetailResource extends TicketListResource
                 'to_status' => ApiEnum::of($history->to_status),
                 'by' => $history->byLabel(),
                 'note' => $history->note,
-                'is_comment' => $history->from_status !== null && $history->from_status === $history->to_status,
+                'is_comment' => $history->kind === null && $history->from_status !== null && $history->from_status === $history->to_status,
+                'kind' => $history->kind,
                 'at' => $history->created_at?->toIso8601String(),
             ])->values(),
             // SLA exemptions stay inside the team (seesTeamInternals).
