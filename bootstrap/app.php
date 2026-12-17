@@ -5,6 +5,7 @@ use App\Http\Middleware\AuthenticateMobileUser;
 use App\Jobs\ProcessTeamTicketSla;
 use App\Models\FcmToken;
 use App\Services\ApprovalService;
+use App\Support\DiskSpace;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -62,6 +63,13 @@ return Application::configure(basePath: dirname(__DIR__))
             ->timezone(config('app.timezone', 'UTC'))
             ->name('process-team-ticket-sla')
             ->withoutOverlapping();
+
+        // A nearly full disk stops MySQL (17.12.2026): the administrators
+        // hear well before.
+        $schedule->call(fn () => DiskSpace::alertIfLow())
+            ->hourly()
+            ->timezone(config('app.timezone', 'UTC'))
+            ->name('disk-space-alert');
 
         // Approvers who left or lost their account: the level goes to whoever
         // decides it now.

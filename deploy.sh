@@ -99,6 +99,17 @@ fi
 
 # ── 2. İmaj ve konteyner ─────────────────────────────────────────────────
 step "İmaj ve konteyner"
+
+# Disk dolu olursa MySQL ve sunucudaki bütün siteler durur (17.12.2026).
+# Derleme yer ister: neredeyse doluysa hiç başlamayız.
+DISK_USE="$(df --output=pcent "$PWD" | tail -1 | tr -dc '0-9')"
+if [[ -n "$DISK_USE" && "$DISK_USE" -ge 95 ]]; then
+    fail "Disk %$DISK_USE dolu. Önce yer açın: docker image prune -f && docker builder prune -f"
+elif [[ -n "$DISK_USE" && "$DISK_USE" -ge 85 ]]; then
+    printf '  %s! Disk %%%s dolu; deploy sonunda eski imajlar ve derleme önbelleği temizlenecek.%s\n' "$YELLOW" "$DISK_USE" "$RESET"
+else
+    ok "Disk %$DISK_USE dolu"
+fi
 export BUILDKIT_PROGRESS=plain
 run_live "İmaj derleniyor" docker compose -p "$PROJECT" -f "$COMPOSE_FILE" build || fail "İmaj derlenemedi."
 run_live "Konteyner başlatılıyor" docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d || fail "Konteyner başlatılamadı."
@@ -133,3 +144,12 @@ if [[ $RESULT -ne 0 ]]; then
     printf '  %sÖnceki sürüm: %s. Kodu geri almak gerekirse: git reset --hard %s && ./deploy.sh%s\n\n' "$YELLOW" "$BEFORE" "$BEFORE" "$RESET"
     exit $RESULT
 fi
+
+# ── 5. Temizlik ──────────────────────────────────────────────────────────
+# Her derleme yeni bir imaj bırakır; eskileri ve bir haftadan eski derleme
+# önbelleği silinir (çalışan ya da duran hiçbir konteynere dokunmaz).
+step "Temizlik"
+docker image prune -f >/dev/null 2>&1 && ok "Kullanılmayan imajlar silindi" || printf '  %s! İmaj temizliği yapılamadı%s\n' "$YELLOW" "$RESET"
+docker builder prune -f --filter until=168h >/dev/null 2>&1 && ok "Bir haftadan eski derleme önbelleği silindi" || printf '  %s! Derleme önbelleği temizlenemedi%s\n' "$YELLOW" "$RESET"
+ok "Disk %$(df --output=pcent "$PWD" | tail -1 | tr -dc '0-9') dolu"
+

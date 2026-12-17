@@ -144,3 +144,12 @@ docker exec gg-ticket-dev-app-1 php artisan hr:kafka-check --group=gys.ticket.pe
 ```
 
 "izin var" çıkarsa 2. adımda `HR_KAFKA_GROUP_ID=gys.ticket.personnel.prod ./production-env.sh …` kullanın. Çalışma takvimi için de ayrı grup izni alınırsa `HR_KAFKA_WORK_CALENDAR_GROUP_ID=…` eklenir; ikisi de ayrıysa 4. adım atlanır.
+
+## Disk alanı
+
+17.12.2026'da test sunucusunun diski doldu (Docker'ın eski imajları ve derleme önbelleği); MySQL durdu ve sunucudaki bütün siteler etkilendi. Önlemler:
+
+- `deploy.sh` derlemeden önce diske bakar: %95 ve üstünde **başlamaz**, %85 ve üstünde uyarır. Deploy bitince kullanılmayan imajları ve bir haftadan eski derleme önbelleğini siler.
+- `system:deploy` ön kontrollerinde **Disk alanı** satırı: %85 uyarı, %95 durdurur.
+- Saatte bir kontrol: %90'ı geçerse "Sistem uyarılarını alma" yetkisi olanlara günde bir bildirim ve e-posta gider.
+- Elle yer açmak: `docker image prune -f && docker builder prune -f` (çalışan ya da duran konteynerlere dokunmaz). MySQL veri klasöründe dosya silinmez.

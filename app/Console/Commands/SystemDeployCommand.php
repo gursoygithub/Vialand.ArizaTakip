@@ -16,6 +16,7 @@ use App\Services\FcmService;
 use App\Services\GysPushPublisher;
 use App\Settings\GeneralSettings;
 use App\Support\CompanyEmail;
+use App\Support\DiskSpace;
 use App\Support\HrKafka;
 use App\Support\SystemAlerts;
 use Closure;
@@ -114,6 +115,7 @@ class SystemDeployCommand extends Command
             'Ortam ayarları' => fn () => $this->checkEnvironment(),
             'PHP ve eklentiler' => fn () => $this->checkPhp(),
             'Yazma izinleri' => fn () => $this->checkWritable(),
+            'Disk alanı' => fn () => $this->checkDisk(),
             'Veritabanı bağlantısı' => fn () => $this->checkDatabase(),
             'Kurulum durumu' => fn () => $this->checkInstallState($fresh),
             'Sistem yöneticisi (SA)' => fn () => $this->checkAdminCredentials(),
@@ -711,6 +713,28 @@ class SystemDeployCommand extends Command
     }
 
     /**
+     * A full disk stops MySQL and every site on the server: nearly full
+     * stops the deploy before it writes a backup or anything else.
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkDisk(): array|string
+    {
+        $usage = DiskSpace::usage();
+        $summary = '%'.$usage['percent'].' dolu · '.$usage['free_gb'].' GB boş';
+
+        if ($usage['percent'] >= DiskSpace::STOP_PERCENT) {
+            throw new RuntimeException($summary.' · önce yer açın (ör. docker image prune -f, docker builder prune -f)');
+        }
+
+        if ($usage['percent'] >= DiskSpace::WARN_PERCENT) {
+            return [self::WARN, $summary.' · yakında yer açılmalı'];
+        }
+
+        return $summary;
+    }
+
+    /**
      * Types that ask for manager approval need somebody of last resort for
      * people HR has no manager for; otherwise those requests fall to the
      * administrators.
@@ -729,7 +753,7 @@ class SystemDeployCommand extends Command
         }
 
         if (! app(ApprovalService::class)->hasFallbackApprovers()) {
-            return [self::WARN, $types.' tipte onay var · yedek onaycı yok: İK\'da yöneticisi bulunamayanların talepleri sistem yöneticisine düşer (Roller → "'.ApprovalService::PERMISSION_FALLBACK.'")'];
+            return [self::WARN, $types.' tipte onay var · yedek onaycı yok: İK\'da yöneticisi bulunamayanların talepleri sistem yöneticisine düşer (Roller › Özel yetkiler › "'.RoleResource::permissionLabel(ApprovalService::PERMISSION_FALLBACK).'")'];
         }
 
         return $types.' tipte onay · yedek onaycı tanımlı';
