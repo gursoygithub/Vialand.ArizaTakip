@@ -254,6 +254,134 @@ class OrgUnitService
         return $found->unique(fn (Employee $employee): string => $employee->personKey())->sortBy('name')->values();
     }
 
+    // ── The chart ───────────────────────────────────────────────────────
+
+    /**
+     * HR's organization as a tree: active units with their managers, the
+     * people working in each (directly and below) and the teams built on
+     * them.
+     *
+     * @return array<int, array{node: string, name: string, managers: array<int, string>, people: int, total: int, teams: array<int, string>, children: array<int, mixed>}>
+     */
+    public function chart(): array
+    {
+        $units = $this->units()->filter(fn (OrgUnit $unit): bool => $unit->is_active);
+        $people = [];
+        $managers = [];
+
+        foreach ($this->people() as $employee) {
+            foreach ($this->currentNodes($employee) as $node => $isManager) {
+                $people[$node][$employee->personKey()] = true;
+
+                if ($isManager) {
+                    $managers[$node][$employee->personKey()] = $employee->name;
+                }
+            }
+        }
+
+        $teams = DB::table('team_org_units')
+            ->join('teams', 'teams.id', '=', 'team_org_units.team_id')
+            ->join('org_units', 'org_units.id', '=', 'team_org_units.org_unit_id')
+            ->where('teams.is_active', true)
+            ->whereNull('teams.deleted_at')
+            ->get(['org_units.node_id', 'teams.name'])
+            ->groupBy('node_id')
+            ->map(fn ($rows): array => $rows->pluck('name')->sort()->values()->all());
+
+        $children = $units->groupBy(fn (OrgUnit $unit): string => (string) $unit->parent_node_id);
+        $seen = [];
+
+        $build = function (OrgUnit $unit) use (&$build, &$seen, $children, $people, $managers, $teams): array {
+            $seen[$unit->node_id] = true;
+            $kids = $children->get($unit->node_id, collect())
+                ->reject(fn (OrgUnit $child): bool => isset($seen[$child->node_id]))
+                ->sortBy('name')
+                ->map(fn (OrgUnit $child): array => $build($child))
+                ->values()
+                ->all();
+
+            $direct = count($people[$unit->node_id] ?? []);
+
+            return [
+                'node' => $unit->node_id,
+                'name' => $unit->name,
+                'managers' => array_values($managers[$unit->node_id] ?? []),
+                'people' => $direct,
+                'total' => $direct + array_sum(array_column($kids, 'total')),
+                'teams' => $teams->get($unit->node_id, []),
+                'children' => $kids,
+            ];
+        };
+
+        return $units
+            ->filter(fn (OrgUnit $unit): bool => $unit->parent_node_id === null || ! $units->has($unit->parent_node_id))
+            ->sortBy('name')
+            ->map(fn (OrgUnit $unit): array => $build($unit))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Who works in the unit today, managers first.
+     *
+     * @return Collection<int, array{id: int, name: string, manager: bool}>
+     */
+    public function unitPeople(string $node): Collection
+    {
+        return $this->people()
+            ->filter(fn (Employee $employee): bool => array_key_exists($node, $this->currentNodes($employee)))
+            ->unique(fn (Employee $employee): string => $employee->personKey())
+            ->map(fn (Employee $employee): array => ['id' => (int) $employee->id, 'name' => $employee->name, 'manager' => (bool) $this->currentNodes($employee)[$node]])
+            ->sortBy([['manager', 'desc'], ['name', 'asc']])
+            ->values();
+    }
+
+    /**
+     * The person's managers, level by level: [1 => first-degree, 2 =>
+     * second-degree]. A level with nobody ends the chain.
+     *
+     * @return array<int, Collection<int, Employee>>
+     */
+    public function managerChain(Employee $employee, int $levels = 2): array
+    {
+        $chain = [];
+        $ids = $employee->personIds();
+
+        for ($level = 1; $level <= $levels; $level++) {
+            $managers = $this->managersOfPerson($ids);
+
+            if ($managers->isEmpty()) {
+                break;
+            }
+
+            $chain[$level] = $managers;
+            $ids = $managers->flatMap(fn (Employee $manager): array => $manager->personIds())->unique()->values()->all();
+        }
+
+        return $chain;
+    }
+
+    /**
+     * Units the person works in today, with their path.
+     *
+     * @return array<int, string>
+     */
+    public function unitsOf(Employee $employee): array
+    {
+        $units = $this->units();
+        $nodes = [];
+
+        foreach ($employee->personRecords() as $record) {
+            foreach ($this->currentNodes($record) as $node => $isManager) {
+                if (($unit = $units->get($node)) !== null) {
+                    $nodes[$node] = $unit->path($units).($isManager ? ' · '.__('ui.org_manager') : '');
+                }
+            }
+        }
+
+        return array_values($nodes);
+    }
+
     // ── Teams ───────────────────────────────────────────────────────────
 
     /**
