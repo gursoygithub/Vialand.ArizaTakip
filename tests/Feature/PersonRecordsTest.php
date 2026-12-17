@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Enums\ActiveStatusEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\UserStatusEnum;
 use App\Filament\Resources\EmployeeResource\Pages\ViewEmployee;
@@ -150,7 +149,7 @@ class PersonRecordsTest extends TestCase
 
         $this->actingAs($this->requester);
         $before = $this->workflow->assign($this->workflow->open($this->requester, $team, TaskPriorityEnum::High, 'Eski kayıtla tutulan iş.'), $old, $this->supervisor);
-        $before = $this->workflow->hold($this->workflow->startWork($before, $tech), $tech, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
+        $before = $this->workflow->hold($this->workflow->startWork($before, $tech), $tech, 'awaiting_parts', 'Kompresör bekleniyor.');
         $after = $this->workflow->assign($this->workflow->open($this->requester, $team, TaskPriorityEnum::High, 'Yeni kayıtla tutulan iş.'), $new, $this->supervisor);
 
         $service = app(TeamPerformanceService::class);

@@ -4,7 +4,6 @@ namespace App\Filament\Resources\TeamTicketResource\Pages;
 
 use App\Enums\ExemptionReasonEnum;
 use App\Enums\ExemptionStatusEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\LocationRequirementEnum;
 use App\Enums\RejectionReasonEnum;
 use App\Enums\TaskStatusEnum;
@@ -12,6 +11,7 @@ use App\Exceptions\TicketWorkflowException;
 use App\Filament\Resources\TeamResource;
 use App\Filament\Resources\TeamTicketResource;
 use App\Models\Employee;
+use App\Models\HoldReason;
 use App\Models\SlaExemption;
 use App\Models\Team;
 use App\Models\Ticket;
@@ -97,6 +97,21 @@ class ViewTeamTicket extends ViewRecord
      * What holding means, said before it is done; after a breach also that
      * holding does not lift it.
      */
+    /**
+     * The reason's own hint; otherwise the general one (for a reason that
+     * waits for the requester: their answer puts the request back).
+     */
+    private function holdNoteHint(?string $code): string
+    {
+        $reason = filled($code) ? HoldReason::query()->where('code', $code)->first() : null;
+
+        return match (true) {
+            filled($reason?->note_hint) => $reason->note_hint,
+            (bool) $reason?->waits_for_requester => __('ui.hold_requester_note_help'),
+            default => __('ui.hold_note_help'),
+        };
+    }
+
     private function holdRules(): string
     {
         $ticket = $this->ticket();
@@ -229,18 +244,14 @@ class ViewTeamTicket extends ViewRecord
                 ->form([
                     Forms\Components\Select::make('reason')
                         ->label(__('ui.hold_reason'))
-                        ->options(HoldReasonEnum::class)
+                        ->options(fn (): array => HoldReason::query()->active()->ordered()->pluck('name', 'code')->all())
                         ->live()
                         ->required(),
                     $this->reasonField('note')
-                        ->helperText(fn (Forms\Get $get): string => match ($get('reason')) {
-                            HoldReasonEnum::AwaitingApproval->value => __('ui.hold_approval_note_help'),
-                            HoldReasonEnum::AwaitingRequester->value => __('ui.hold_requester_note_help'),
-                            default => __('ui.hold_note_help'),
-                        }),
+                        ->helperText(fn (Forms\Get $get): string => $this->holdNoteHint($get('reason'))),
                 ])
                 ->action(fn (array $data) => $this->run(
-                    fn ($wf, $user) => $wf->hold($ticket, $user, HoldReasonEnum::from($data['reason']), $data['note'] ?? null),
+                    fn ($wf, $user) => $wf->hold($ticket, $user, (string) $data['reason'], $data['note'] ?? null),
                     __('ui.action_done'),
                 )),
 
@@ -505,6 +516,7 @@ class ViewTeamTicket extends ViewRecord
                             ->placeholder('—'),
                         Infolists\Components\TextEntry::make('hold_reason')
                             ->label(__('ui.hold_reason'))
+                            ->formatStateUsing(fn (?string $state): ?string => HoldReason::labelFor($state))
                             ->visible($ticket->status === TaskStatusEnum::ON_HOLD)
                             ->badge()
                             ->color('gray'),

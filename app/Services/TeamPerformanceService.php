@@ -189,7 +189,7 @@ class TeamPerformanceService
             'minutes' => (int) $holds->sum(fn (TicketHold $hold): int => $hold->working_minutes
                 ?? $this->calculator->workingMinutesBetween($hold->started_at, $now, $hold->team?->workCalendar)),
             'overdue' => $holds->whereNotNull('alerted_at')->count(),
-            'reasons' => $holds->groupBy(fn (TicketHold $hold): string => $hold->reason->getLabel())
+            'reasons' => $holds->groupBy(fn (TicketHold $hold): string => $hold->reasonLabel())
                 ->map->count()->sortDesc()->all(),
         ];
     }

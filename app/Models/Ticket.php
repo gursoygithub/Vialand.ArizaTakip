@@ -2,10 +2,10 @@
 
 namespace App\Models;
 
-use App\Enums\HoldReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TaskStatusEnum;
 use App\Enums\TaskTypeEnum;
+use App\Services\DelegationService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -75,7 +75,6 @@ class Ticket extends Model implements HasMedia
         'reopened_at' => 'datetime',
         'sla_breached' => 'boolean',
         'custom_fields' => 'array',
-        'hold_reason' => HoldReasonEnum::class,
         'auto_close_at' => 'datetime',
         'reopen_until' => 'datetime',
         'type_id' => TaskTypeEnum::class,
@@ -88,6 +87,14 @@ class Ticket extends Model implements HasMedia
     public function ticketType(): BelongsTo
     {
         return $this->belongsTo(TicketType::class);
+    }
+
+    /**
+     * Why the request waits now (code kept on the request).
+     */
+    public function holdReason(): BelongsTo
+    {
+        return $this->belongsTo(HoldReason::class, 'hold_reason', 'code');
     }
 
     public function team(): BelongsTo
@@ -304,7 +311,7 @@ class Ticket extends Model implements HasMedia
                     ->orWhereIn('id', DB::table('ticket_watchers')->whereIn('employee_id', $employeeIds)->select('ticket_id'))
                     ->orWhereIn('team_id', DB::table('team_members')->whereIn('employee_id', $employeeIds)->select('team_id'))
                     ->orWhereIn('team_id', Team::query()->whereIn('supervisor_employee_id', $employeeIds)->select('id'))
-                    ->orWhereIn('team_id', app(\App\Services\DelegationService::class)->delegatedTeamIds($user));
+                    ->orWhereIn('team_id', app(DelegationService::class)->delegatedTeamIds($user));
             }
 
             if ($companyIds !== []) {

@@ -380,7 +380,7 @@ components:
               sub_areas: { type: array, items: { type: object, properties: { id: { type: integer }, name: { type: string } } } }
         priorities: { type: array, items: { $ref: "#/components/schemas/Enum" } }
         statuses: { type: array, items: { $ref: "#/components/schemas/Enum" } }
-        hold_reasons: { type: array, items: { $ref: "#/components/schemas/Enum" } }
+        hold_reasons: { type: array, description: "Panelden yönetilir; sabit yazmayın", items: { type: object, properties: { value: { type: string }, label: { type: string }, note_hint: { type: string, nullable: true } } } }
         rejection_reasons: { type: array, items: { $ref: "#/components/schemas/Enum" } }
         exemption_reasons: { type: array, items: { $ref: "#/components/schemas/Enum" } }
     TicketListItem:

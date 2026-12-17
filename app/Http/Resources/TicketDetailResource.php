@@ -43,7 +43,10 @@ class TicketDetailResource extends TicketListResource
             'sub_area' => $this->subArea ? ['id' => $this->subArea->id, 'name' => $this->subArea->name] : null,
             'topic' => $this->topic ? ['id' => $this->topic->id, 'name' => $this->topic->name] : null,
             'resolution_notes' => $this->resolution_notes,
-            'hold' => $this->on_hold_since ? ['reason' => ApiEnum::of($this->hold_reason), 'since' => $this->on_hold_since->toIso8601String()] : null,
+            'hold' => $this->on_hold_since ? [
+                'reason' => $this->hold_reason ? ['value' => $this->hold_reason, 'label' => $this->holdReason?->name ?? $this->hold_reason] : null,
+                'since' => $this->on_hold_since->toIso8601String(),
+            ] : null,
             'reopen_until' => $this->reopen_until?->toIso8601String(),
             'closed_at' => $this->closed_at?->toIso8601String(),
             'sla_response' => $sla->response(),

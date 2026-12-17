@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\ExemptionReasonEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\RejectionReasonEnum;
 use App\Exceptions\TicketWorkflowException;
 use App\Http\Controllers\Controller;
@@ -61,7 +60,7 @@ class TicketActionController extends Controller
             Actions::SELF_ASSIGN => $this->workflow->selfAssign($ticket, $user),
             Actions::ASSIGN => $this->workflow->assign($ticket, Employee::query()->findOrFail($data['employee_id']), $user, $data['note'] ?? null),
             Actions::START_WORK => $this->workflow->startWork($ticket, $user),
-            Actions::HOLD => $this->workflow->hold($ticket, $user, HoldReasonEnum::from($data['reason']), $data['note'] ?? null),
+            Actions::HOLD => $this->workflow->hold($ticket, $user, (string) $data['reason'], $data['note'] ?? null),
             Actions::RESUME => $this->workflow->resume($ticket, $user),
             Actions::RESOLVE => $this->workflow->resolve(
                 $ticket,

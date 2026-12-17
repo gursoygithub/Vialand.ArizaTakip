@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Enums\HoldReasonEnum;
 use App\Enums\RejectionReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TaskStatusEnum;
@@ -169,7 +168,7 @@ class SlaSummaryTest extends TestCase
 
     public function test_the_deadline_stands_still_while_on_hold(): void
     {
-        $ticket = $this->workflow->hold($this->started(), $this->tech, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
+        $ticket = $this->workflow->hold($this->started(), $this->tech, 'awaiting_parts', 'Kompresör bekleniyor.');
         $before = $this->payload($ticket);
 
         $this->travel(30)->hours();

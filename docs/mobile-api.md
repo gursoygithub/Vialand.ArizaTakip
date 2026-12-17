@@ -215,7 +215,7 @@ Talep açma formu ve adım formları için seçenekler:
     "own_company_id": 2,
     "priorities": [ { "value": 1, "label": "Düşük" }, { "value": 2, "label": "Orta" } ],
     "statuses": [ { "value": 10, "label": "Açık" } ],
-    "hold_reasons": [ { "value": "awaiting_parts", "label": "Parça / tedarik bekleniyor" } ],
+    "hold_reasons": [ { "value": "awaiting_parts", "label": "Parça / tedarik bekleniyor", "note_hint": null } ],
     "rejection_reasons": [ { "value": "duplicate", "label": "Mükerrer talep" } ],
     "exemption_reasons": [ { "value": "supplier", "label": "Tedarikçi gecikmesi" } ]
   }
@@ -352,7 +352,7 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 | `self_assign` | Üzerime Al (talep doğrudan Devam Ediyor olur; ayrıca `start_work` gerekmez) | – |
 | `assign` | Ata | `employee_id` ✔ (`options.assignees`; `signed_in: false` olan kişi sisteme hiç girmemiştir, `label` bunu "⚠ henüz giriş yapmadı" diye gösterir; `label` İK çalışma planına göre "· vardiya dışı · sonraki vardiya yarın 08:30" ya da "· izinde" ekini de taşır, olduğu gibi gösterin; o gün tam gün izinde olan kişi listede hiç gelmez), `note` |
 | `start_work` | İşleme Al | – |
-| `hold` | Beklet | `reason` ✔ (`hold_reasons`), `note` ✔ (neyin beklendiği) |
+| `hold` | Beklet | `reason` ✔ (`lookups.hold_reasons[].value`), `note` ✔ (neyin beklendiği; `note_hint` doluysa alanın altında gösterin) |
 | `resume` | Devam Et | – |
 | `resolve` | Çözüldü | `note` ✔, `topic_id` (`topic_required` ise ✔; liste talep tipine göre gelir), `area_id`, `sub_area_id` |
 | `confirm` | Onayla | `satisfaction` (1–5, isteğe bağlı), `comment` (puan 1 ya da 2 ise ✔) |
@@ -407,6 +407,8 @@ Gelen bildirimin `data` alanı (tüm değerler metindir):
 Uyarı eşiği panelden ayarlanır (varsayılan %80); uygulamada sabit yazmayın, `sla.tone` = `warning` aynı eşiği izler.
 
 Geçmişte (`history[]`) `kind` = `watchers` olan satırlar kişi ekleme/çıkarmadır, not değildir (`is_comment` = `false`).
+
+Bekleme nedenleri panelden yönetilir; listeyi uygulamada sabit yazmayın, her açılışta `lookups.hold_reasons`'tan alın. Mevcut kodlar (`awaiting_parts` vb.) değişmedi.
 
 Listede olmayan bir `type` gelirse de bildirimi gösterin ve `ticket_id` ile talebi açın.
 

@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Enums\ActiveStatusEnum;
 use App\Enums\BreachAttributionEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TaskStatusEnum;
 use App\Enums\UserStatusEnum;
@@ -109,7 +108,7 @@ class ProcessTeamTicketSlaTest extends TestCase
     {
         $ticket = $this->workflow->startWork($this->workflow->assign($this->open(), $this->tech->employee, $this->supervisor), $this->tech);
         $this->travel(60)->minutes();
-        $this->workflow->hold($ticket, $this->tech, HoldReasonEnum::AwaitingVendor, 'Servis firması bekleniyor.');
+        $this->workflow->hold($ticket, $this->tech, 'awaiting_vendor', 'Servis firması bekleniyor.');
 
         $this->travel(600)->minutes();
         $this->runJob();

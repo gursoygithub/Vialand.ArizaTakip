@@ -4,7 +4,6 @@ namespace Database\Seeders;
 
 use App\Enums\ActiveStatusEnum;
 use App\Enums\FormFieldTypeEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\LocationRequirementEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Jobs\ProcessTeamTicketSla;
@@ -211,7 +210,7 @@ class DemoRequestModelSeeder extends Seeder
             $at('-46 hours');
             $ticket = $workflow->startWork($ticket, $accountOf($yunus));
             $at('-45 hours');
-            $workflow->hold($ticket, $accountOf($yunus), HoldReasonEnum::AwaitingParts, 'Kompresör rölesi sipariş edildi.');
+            $workflow->hold($ticket, $accountOf($yunus), 'awaiting_parts', 'Kompresör rölesi sipariş edildi.');
 
             $ticket = $open($technical, TaskPriorityEnum::Medium, 'Otoparktaki aydınlatmaların yarısı yanmıyor.', ['equipment' => 'Otopark aydınlatması'], '-4 hours');
             $ticket = $assign($ticket, $yunus, '-3 hours');

@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Enums\ActiveStatusEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\RejectionReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TeamTicketEventEnum;
@@ -154,7 +153,7 @@ class TeamTicketNotificationsTest extends TestCase
 
     public function test_hold_waiting_for_the_requester_is_an_action_for_them(): void
     {
-        $this->workflow()->hold($this->started(), $this->tech, HoldReasonEnum::AwaitingRequester, 'Hangi kat?');
+        $this->workflow()->hold($this->started(), $this->tech, 'awaiting_requester', 'Hangi kat?');
 
         $this->assertNotified($this->requester, TeamTicketEventEnum::Held, ['database', 'mail']);
         $this->assertNotified($this->supervisor, TeamTicketEventEnum::Held, ['database', 'mail']);
@@ -162,7 +161,7 @@ class TeamTicketNotificationsTest extends TestCase
 
     public function test_other_holds_only_inform_the_requester(): void
     {
-        $this->workflow()->hold($this->started(), $this->tech, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
+        $this->workflow()->hold($this->started(), $this->tech, 'awaiting_parts', 'Kompresör bekleniyor.');
 
         $this->assertNotified($this->requester, TeamTicketEventEnum::Held, ['database']);
     }
@@ -234,7 +233,7 @@ class TeamTicketNotificationsTest extends TestCase
         TicketMute::create(['ticket_id' => $ticket->id, 'user_id' => $this->requester->id]);
         Notification::fake();
 
-        $ticket = $this->workflow()->hold($ticket, $this->tech, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
+        $ticket = $this->workflow()->hold($ticket, $this->tech, 'awaiting_parts', 'Kompresör bekleniyor.');
         $ticket = $this->workflow()->resume($ticket, $this->tech);
         $this->workflow()->resolve($ticket, $this->tech);
 

@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\ExemptionReasonEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\RejectionReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Filament\Resources\TeamResource;
@@ -13,6 +12,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\ApiEnum;
 use App\Models\Area;
 use App\Models\Employee;
+use App\Models\HoldReason;
 use App\Models\Team;
 use App\Models\TicketType;
 use App\Support\AreaOptions;
@@ -62,7 +62,9 @@ class LookupController extends Controller
             'own_company_id' => $companyId,
             'priorities' => ApiEnum::options(TaskPriorityEnum::class),
             'statuses' => array_map(fn ($status): array => ApiEnum::of($status), ListTeamTickets::STATUSES),
-            'hold_reasons' => ApiEnum::options(HoldReasonEnum::class),
+            'hold_reasons' => HoldReason::query()->active()->ordered()->get()
+                ->map(fn (HoldReason $reason): array => ['value' => $reason->code, 'label' => $reason->name, 'note_hint' => $reason->note_hint])
+                ->values(),
             'rejection_reasons' => ApiEnum::options(RejectionReasonEnum::class),
             'exemption_reasons' => ApiEnum::options(ExemptionReasonEnum::class),
         ]]);

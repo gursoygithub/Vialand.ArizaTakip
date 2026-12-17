@@ -3,7 +3,6 @@
 namespace App\Http\Requests\Api;
 
 use App\Enums\ExemptionReasonEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\RejectionReasonEnum;
 use App\Services\TicketActionRules as Actions;
 use Illuminate\Foundation\Http\FormRequest;
@@ -30,7 +29,7 @@ class TicketActionRequest extends FormRequest
         return match ($this->route('action')) {
             Actions::ASSIGN => ['employee_id' => ['required', 'integer'], 'note' => ['nullable', ...$text]],
             Actions::HOLD => [
-                'reason' => ['required', Rule::enum(HoldReasonEnum::class)],
+                'reason' => ['required', 'string', Rule::exists('hold_reasons', 'code')->where('is_active', true)],
                 'note' => ['required', ...$text],
             ],
             Actions::RESOLVE => [

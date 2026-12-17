@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Enums\ActiveStatusEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TaskStatusEnum;
 use App\Enums\TeamTicketEventEnum;
@@ -129,7 +128,7 @@ class LeaverTest extends TestCase
     public function test_open_tickets_go_back_to_the_pool_and_the_supervisor_hears(): void
     {
         $assigned = $this->assignedToTech();
-        $held = $this->workflow->hold($this->workflow->startWork($this->assignedToTech(), $this->tech), $this->tech, HoldReasonEnum::AwaitingParts, 'Parça bekleniyor.');
+        $held = $this->workflow->hold($this->workflow->startWork($this->assignedToTech(), $this->tech), $this->tech, 'awaiting_parts', 'Parça bekleniyor.');
         $this->leaves($this->techEmployee);
         $this->travel(2)->hours();
 

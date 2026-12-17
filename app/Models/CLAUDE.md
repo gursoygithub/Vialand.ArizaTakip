@@ -58,8 +58,9 @@ Several relations always eager-load: `Ticket::area` (+company, subAreas), `Compa
 ## SLA engine models (Phase 2)
 - **TicketSlaCycle**: ticket, team, workCalendar, breachEmployee, assignments; `isPaused()`, `isOpen()`, scope `running()`; enum casts `priority`, `breach_attribution`, `outcome`; immutable datetimes
 - **TicketAssignment**: ticket, cycle, employee, assignedBy; `END_*` reason constants
-- **Ticket** (+): slaCycles, currentCycle (max cycle_no), assignments, currentAssignment (open period), `usesTeamWorkflow()`; casts `hold_reason` → `HoldReasonEnum`, `auto_close_at`, `reopen_until`
-- Enums: `HoldReasonEnum`, `RejectionReasonEnum`, `BreachAttributionEnum`, `SlaCycleOutcomeEnum` (`countsForPerformance()` = on_time / breached only)
+- **Ticket** (+): slaCycles, currentCycle (max cycle_no), assignments, currentAssignment (open period), `usesTeamWorkflow()`; `hold_reason` = `HoldReason` code (`holdReason()`), `auto_close_at`, `reopen_until`
+- **HoldReason**: panel-managed hold reasons; `code` fixed at creation, kept on tickets/holds; switched off, never deleted; `awaiting_requester` is the system reason (always on, waits for the requester)
+- Enums: `RejectionReasonEnum`, `BreachAttributionEnum`, `SlaCycleOutcomeEnum` (`countsForPerformance()` = on_time / breached only)
 
 ## One person, several HR records (TC kimlik no)
 HR opens a new `employees` row each time someone moves company or project

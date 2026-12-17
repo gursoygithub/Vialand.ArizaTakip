@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Enums\ActiveStatusEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TeamTicketEventEnum;
 use App\Enums\UserStatusEnum;
@@ -217,7 +216,7 @@ class WorkCalendarTest extends TestCase
         $this->assertSame($cycle->targetMinutes() - 30, $workflow->personalMinutesLeft($cycle));
 
         // On hold 09:00–10:00, then working again until 11:00: 30 + 60.
-        $workflow->hold($ticket->fresh(), $tech, HoldReasonEnum::AwaitingParts, 'Parça');
+        $workflow->hold($ticket->fresh(), $tech, 'awaiting_parts', 'Parça');
         $this->travelTo($this->at('2026-12-15 10:00'));
         $workflow->resume($ticket->fresh(), $tech);
         $this->travelTo($this->at('2026-12-15 11:00'));

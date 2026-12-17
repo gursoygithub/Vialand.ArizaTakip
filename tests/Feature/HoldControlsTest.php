@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Enums\ActiveStatusEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TeamTicketEventEnum;
 use App\Enums\UserStatusEnum;
@@ -84,7 +83,7 @@ class HoldControlsTest extends TestCase
         return [Employee::factory()->create(['email' => $email, 'status' => ActiveStatusEnum::ACTIVE]), $user];
     }
 
-    private function held(HoldReasonEnum $reason = HoldReasonEnum::AwaitingParts): Ticket
+    private function held(string $reason = 'awaiting_parts'): Ticket
     {
         $ticket = $this->workflow->open($this->requester, $this->team, TaskPriorityEnum::Medium, 'Klima su akıtıyor.');
         $ticket = $this->workflow->startWork($this->workflow->assign($ticket, $this->tech->employee, $this->supervisor), $this->tech);
@@ -122,7 +121,7 @@ class HoldControlsTest extends TestCase
 
         $hold = TicketHold::sole();
         $this->assertSame($this->tech->employee->id, $hold->employee_id);
-        $this->assertSame(HoldReasonEnum::AwaitingParts, $hold->reason);
+        $this->assertSame('awaiting_parts', $hold->reason);
         $this->assertNull($hold->ended_at);
 
         $this->travel(90)->minutes();
@@ -167,7 +166,7 @@ class HoldControlsTest extends TestCase
     {
         $this->preference($this->supervisor, TeamTicketNotifier::PREFERENCE_TEAM_HOLD, false, false);
 
-        $this->held(HoldReasonEnum::AwaitingRequester);
+        $this->held('awaiting_requester');
 
         $this->assertSame([['database', 'mail']], $this->channelsSent($this->requester, TeamTicketEventEnum::Held));
     }
@@ -255,7 +254,7 @@ class HoldControlsTest extends TestCase
         $ticket = $this->held();
         $this->travel(120)->minutes();
         $this->workflow->resume($ticket, $this->tech);
-        $this->held(HoldReasonEnum::AwaitingVendor);
+        $this->held('awaiting_vendor');
         $this->travel(30)->minutes();
 
         $holds = app(TeamPerformanceService::class)->holdFigures($this->tech->employee);
@@ -263,7 +262,7 @@ class HoldControlsTest extends TestCase
         $this->assertSame(2, $holds['count']);
         $this->assertSame(1, $holds['open']);
         $this->assertSame(150, $holds['minutes']);
-        $this->assertSame([HoldReasonEnum::AwaitingParts->getLabel() => 1, HoldReasonEnum::AwaitingVendor->getLabel() => 1], $holds['reasons']);
+        $this->assertSame(['Parça / tedarik bekleniyor' => 1, 'Dış firma bekleniyor' => 1], $holds['reasons']);
 
         $viewer = $this->person()[1];
         foreach (['view_any_employee', 'view_employee', 'view_all_employees'] as $permission) {

@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\HoldReasonEnum;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -28,12 +27,25 @@ class TicketHold extends Model
     protected function casts(): array
     {
         return [
-            'reason' => HoldReasonEnum::class,
             'started_at' => 'immutable_datetime',
             'ended_at' => 'immutable_datetime',
             'alerted_at' => 'immutable_datetime',
             'working_minutes' => 'integer',
         ];
+    }
+
+    /**
+     * The reason by its code (kept on the hold, so a renamed or switched
+     * off reason still names past holds).
+     */
+    public function holdReason(): BelongsTo
+    {
+        return $this->belongsTo(HoldReason::class, 'reason', 'code');
+    }
+
+    public function reasonLabel(): string
+    {
+        return $this->holdReason?->name ?? (string) $this->reason;
     }
 
     public function ticket(): BelongsTo

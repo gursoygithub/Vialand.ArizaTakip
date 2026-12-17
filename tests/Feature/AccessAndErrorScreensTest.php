@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Enums\ActiveStatusEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\UserStatusEnum;
 use App\Filament\Resources\TeamResource;
@@ -255,10 +254,10 @@ class AccessAndErrorScreensTest extends TestCase
         Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
             ->mountAction('hold')
             ->assertSee(__('ui.hold_after_breach_note'))
-            ->setActionData(['reason' => HoldReasonEnum::AwaitingParts->value])
+            ->setActionData(['reason' => 'awaiting_parts'])
             ->callMountedAction()
             ->assertHasActionErrors(['note' => 'required'])
-            ->setActionData(['reason' => HoldReasonEnum::AwaitingParts->value, 'note' => 'Kompresör bekleniyor.'])
+            ->setActionData(['reason' => 'awaiting_parts', 'note' => 'Kompresör bekleniyor.'])
             ->callMountedAction()
             ->assertHasNoActionErrors();
     }

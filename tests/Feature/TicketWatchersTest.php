@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Enums\ActiveStatusEnum;
 use App\Enums\FormFieldTypeEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\LocationRequirementEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TaskStatusEnum;
@@ -301,16 +300,16 @@ class TicketWatchersTest extends TestCase
         $ticket = $workflow->startWork($workflow->assign($this->open(), $this->tech->employee, $this->supervisor), $this->tech);
 
         try {
-            $workflow->hold($ticket, $this->tech, HoldReasonEnum::AwaitingApproval);
+            $workflow->hold($ticket, $this->tech, 'awaiting_approval');
             $this->fail('A note is required.');
         } catch (TicketWorkflowException $exception) {
             $this->assertSame(__('ui.workflow_reason_required'), $exception->getMessage());
         }
 
-        $ticket = $workflow->hold($ticket->fresh(), $this->tech, HoldReasonEnum::AwaitingApproval, 'Finans müdürünün onayı bekleniyor.');
+        $ticket = $workflow->hold($ticket->fresh(), $this->tech, 'awaiting_approval', 'Finans müdürünün onayı bekleniyor.');
 
         $this->assertSame(TaskStatusEnum::ON_HOLD, $ticket->status);
-        $this->assertSame(HoldReasonEnum::AwaitingApproval, $ticket->hold_reason);
+        $this->assertSame('awaiting_approval', $ticket->hold_reason);
         $this->assertNotNull($ticket->currentCycle->paused_since);
     }
 

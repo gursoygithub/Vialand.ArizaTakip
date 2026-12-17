@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Enums\ActiveStatusEnum;
 use App\Enums\BreachAttributionEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\LocationRequirementEnum;
 use App\Enums\RejectionReasonEnum;
 use App\Enums\SlaCycleOutcomeEnum;
@@ -15,6 +14,7 @@ use App\Enums\TeamTicketEventEnum;
 use App\Exceptions\TicketWorkflowException;
 use App\Models\Area;
 use App\Models\Employee;
+use App\Models\HoldReason;
 use App\Models\SubArea;
 use App\Models\Team;
 use App\Models\Ticket;
@@ -340,10 +340,19 @@ class TicketWorkflowService
     /**
      * Pause the clock for one of the agreed reasons only.
      */
-    public function hold(Ticket $ticket, User $actor, HoldReasonEnum $reason, ?string $note = null): Ticket
+    /**
+     * @param  HoldReason|string  $reason  an active reason, or its code
+     */
+    public function hold(Ticket $ticket, User $actor, HoldReason|string $reason, ?string $note = null): Ticket
     {
         $this->ensureAssignee($ticket, $actor);
         $this->ensureStatus($ticket, [TaskStatusEnum::IN_PROGRESS]);
+
+        $reason = $reason instanceof HoldReason ? $reason : HoldReason::query()->where('code', $reason)->first();
+
+        if ($reason === null || ! $reason->is_active) {
+            throw TicketWorkflowException::holdReasonUnknown();
+        }
 
         // What or whom the request waits for: the clock stops, so it is
         // always written down.
@@ -360,15 +369,15 @@ class TicketWorkflowService
                 'ticket_id' => $ticket->id,
                 'team_id' => $cycle->team_id,
                 'employee_id' => $actor->employee?->id,
-                'reason' => $reason,
+                'reason' => $reason->code,
                 'note' => $note,
                 'started_at' => $now,
             ]);
 
-            $ticket->hold_reason = $reason;
+            $ticket->hold_reason = $reason->code;
             $ticket->on_hold_since = $now;
 
-            return $this->moveTo($ticket, TaskStatusEnum::ON_HOLD, $actor, trim($reason->getLabel().' '.($note ?? '')), $cycle,
+            return $this->moveTo($ticket, TaskStatusEnum::ON_HOLD, $actor, trim($reason->name.' '.($note ?? '')), $cycle,
                 TeamTicketEventEnum::Held, ['hold_reason' => $reason, 'note' => $note]);
         });
     }
@@ -381,7 +390,7 @@ class TicketWorkflowService
     public function resumeOnRequesterReply(Ticket $ticket, User $requester, ?string $reply = null): ?Ticket
     {
         if ($ticket->status !== TaskStatusEnum::ON_HOLD
-            || $ticket->hold_reason !== HoldReasonEnum::AwaitingRequester
+            || ! $ticket->holdReason?->waits_for_requester
             || ! $this->isRequester($ticket, $requester)
             || $this->isAssignee($ticket, $requester)) {
             return null;

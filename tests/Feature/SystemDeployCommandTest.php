@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Console\Commands\SystemDeployCommand;
 use App\Models\Employee;
 use App\Models\Holiday;
 use App\Models\User;
@@ -9,6 +10,7 @@ use App\Services\EmployeeService;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\HolidaySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
@@ -95,7 +97,7 @@ class SystemDeployCommandTest extends TestCase
         $this->assertSame(count(HolidaySeeder::HOLIDAYS[2027]), Holiday::query()->whereYear('date', 2027)->count(), 'official holidays are loaded');
         $this->assertFalse(app()->maintenanceMode()->active());
         Process::assertRan(fn (PendingProcess $process): bool => in_array('--verify-only', (array) $process->command, true));
-        $this->assertSame([], array_diff(array_map('basename', glob(app_path('Policies/*.php'))), ['AreaPolicy.php', 'CompanyPolicy.php', 'EmployeePolicy.php', 'HolidayPolicy.php', 'RolePolicy.php', 'SubAreaPolicy.php', 'TeamPolicy.php', 'TicketTypePolicy.php', 'UserPolicy.php', 'WorkCalendarPolicy.php']), 'no policy files are generated');
+        $this->assertSame([], array_diff(array_map('basename', glob(app_path('Policies/*.php'))), ['AreaPolicy.php', 'CompanyPolicy.php', 'EmployeePolicy.php', 'HolidayPolicy.php', 'HoldReasonPolicy.php', 'RolePolicy.php', 'SubAreaPolicy.php', 'TeamPolicy.php', 'TicketTypePolicy.php', 'UserPolicy.php', 'WorkCalendarPolicy.php']), 'no policy files are generated');
     }
 
     public function test_fresh_install_loads_the_personnel_before_opening(): void
@@ -332,14 +334,14 @@ class SystemDeployCommandTest extends TestCase
         Process::fake(function (PendingProcess $process) use (&$timeout): never {
             $timeout = $process->timeout;
 
-            throw new \Illuminate\Process\Exceptions\ProcessTimedOutException(
+            throw new ProcessTimedOutException(
                 new \Symfony\Component\Process\Exception\ProcessTimedOutException(new \Symfony\Component\Process\Process(['php']), 1),
                 Process::result(''),
             );
         });
 
-        $outcome = (new \ReflectionMethod(\App\Console\Commands\SystemDeployCommand::class, 'readWorkCalendar'))
-            ->invoke(app(\App\Console\Commands\SystemDeployCommand::class));
+        $outcome = (new \ReflectionMethod(SystemDeployCommand::class, 'readWorkCalendar'))
+            ->invoke(app(SystemDeployCommand::class));
 
         $this->assertSame('warn', $outcome[0]);
         $this->assertStringContainsString('30 sn', $outcome[1]);

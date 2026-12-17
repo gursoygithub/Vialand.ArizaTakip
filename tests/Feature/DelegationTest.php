@@ -5,24 +5,29 @@ namespace Tests\Feature;
 use App\Enums\ActiveStatusEnum;
 use App\Enums\ExemptionReasonEnum;
 use App\Enums\TaskPriorityEnum;
+use App\Enums\TaskStatusEnum;
 use App\Enums\TeamTicketEventEnum;
 use App\Enums\UserStatusEnum;
 use App\Exceptions\TicketWorkflowException;
 use App\Filament\Resources\DelegationResource;
 use App\Filament\Resources\DelegationResource\Pages\ManageDelegations;
+use App\Filament\Resources\TeamTicketResource\Pages\ListTeamTickets;
 use App\Models\Delegation;
 use App\Models\Employee;
 use App\Models\Team;
 use App\Models\Ticket;
+use App\Models\TicketAssignment;
 use App\Models\User;
 use App\Notifications\TeamTicketNotification;
 use App\Services\DelegationService;
 use App\Services\SlaExemptionService;
 use App\Services\TeamPerformanceService;
+use App\Services\TeamTicketNotifier;
 use App\Services\TicketActionRules;
 use App\Services\TicketWorkflowService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PermissionSeeder;
+use Filament\Notifications\DatabaseNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
@@ -272,7 +277,7 @@ class DelegationTest extends TestCase
         $ticket = $this->open();
         Notification::fake();
 
-        app(\App\Services\TeamTicketNotifier::class)->dispatch(TeamTicketEventEnum::SlaBreached, $ticket, null);
+        app(TeamTicketNotifier::class)->dispatch(TeamTicketEventEnum::SlaBreached, $ticket, null);
 
         foreach ([$this->supervisor, $this->delegate] as $user) {
             Notification::assertSentTo($user, TeamTicketNotification::class, fn (TeamTicketNotification $n): bool => $n->event === TeamTicketEventEnum::SlaBreached);
@@ -297,21 +302,21 @@ class DelegationTest extends TestCase
     {
         $working = $this->workflow->startWork($this->workflow->assign($this->open(), $this->tech->employee, $this->supervisor), $this->tech);
         $held = $this->workflow->hold($this->workflow->startWork($this->workflow->assign($this->open(), $this->tech->employee, $this->supervisor), $this->tech),
-            $this->tech, \App\Enums\HoldReasonEnum::AwaitingParts, 'Parça bekleniyor');
+            $this->tech, 'awaiting_parts', 'Parça bekleniyor');
         Notification::fake();
 
         $result = $this->workflow->handOverAll($this->tech->employee, $this->tech, null, 'İzin');
 
         $this->assertSame([$working->ticket_no], $result['done']);
         $this->assertArrayHasKey($held->ticket_no, $result['skipped']);
-        $this->assertSame(\App\Enums\TaskStatusEnum::OPEN, $working->fresh()->status);
+        $this->assertSame(TaskStatusEnum::OPEN, $working->fresh()->status);
         $this->assertNull($working->fresh()->employee_id);
-        $this->assertSame(\App\Enums\TaskStatusEnum::ON_HOLD, $held->fresh()->status);
-        $this->assertSame(\App\Models\TicketAssignment::END_RELEASED, $working->assignments()->latest('id')->first()->end_reason);
+        $this->assertSame(TaskStatusEnum::ON_HOLD, $held->fresh()->status);
+        $this->assertSame(TicketAssignment::END_RELEASED, $working->assignments()->latest('id')->first()->end_reason);
         $this->assertSame($this->tech->id, $working->statusHistories()->latest('id')->first()->changed_by);
 
         // One summary to the supervisor, not a notice per request.
-        Notification::assertSentTo($this->supervisor, \Filament\Notifications\DatabaseNotification::class);
+        Notification::assertSentTo($this->supervisor, DatabaseNotification::class);
         Notification::assertNotSentTo($this->supervisor, TeamTicketNotification::class);
     }
 
@@ -350,12 +355,12 @@ class DelegationTest extends TestCase
         $this->tech->assignRole('default');
         $this->actingAs($this->tech);
 
-        Livewire::test(\App\Filament\Resources\TeamTicketResource\Pages\ListTeamTickets::class)
+        Livewire::test(ListTeamTickets::class)
             ->assertActionVisible('releaseMine')
             ->assertActionHidden('handOverAll')
             ->callAction('releaseMine', ['reason' => 'Yıllık izin']);
 
-        $this->assertSame(\App\Enums\TaskStatusEnum::OPEN, $ticket->fresh()->status);
+        $this->assertSame(TaskStatusEnum::OPEN, $ticket->fresh()->status);
     }
 
     // ── Exemption approval ──────────────────────────────────────────────
@@ -415,7 +420,7 @@ class DelegationTest extends TestCase
         $this->assertRefused(['grantor_employee_id' => $this->tech->employee->id], 'rights', $admin);
 
         $this->give(['grantor_employee_id' => $this->supervisor->employee->id], $admin);
-        Notification::assertSentTo($this->supervisor, \Filament\Notifications\DatabaseNotification::class);
+        Notification::assertSentTo($this->supervisor, DatabaseNotification::class);
     }
 
     // ── Screen ──────────────────────────────────────────────────────────
@@ -445,8 +450,8 @@ class DelegationTest extends TestCase
         $user->givePermissionTo(DelegationService::PERMISSION_GRANT);
         $this->actingAs($user);
 
-        $this->assertTrue(\App\Filament\Resources\DelegationResource::canViewAny());
-        $this->assertFalse(\App\Filament\Resources\DelegationResource::canCreate());
+        $this->assertTrue(DelegationResource::canViewAny());
+        $this->assertFalse(DelegationResource::canCreate());
         Livewire::test(ManageDelegations::class)->assertSee(__('ui.delegation_nothing_to_give'));
     }
 

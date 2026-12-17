@@ -46,7 +46,7 @@ These services handle external data synchronization and are scheduled or called 
 | `assign` | team supervisor (or super_admin) | OPEN/ASSIGNED/IN_PROGRESS → ASSIGNED | new assignment period, deadline unchanged; the previous holder's `used_minutes` is kept |
 | `selfAssign` | team member, if `allow_self_assign` | OPEN → ASSIGNED | same |
 | `startWork` | assignee | ASSIGNED → IN_PROGRESS | first start stops response clock (`responded_at`, `response_breached`) |
-| `hold` / `resume` | assignee / assignee or supervisor | IN_PROGRESS ⇄ ON_HOLD | `HoldReasonEnum` only; paused working minutes push both deadlines |
+| `hold` / `resume` | assignee / assignee or supervisor | IN_PROGRESS ⇄ ON_HOLD | an active `HoldReason` (panel: Bekleme Nedenleri) and a note, always; paused working minutes push both deadlines. A reason with `waits_for_requester` tells the requester (action) and their note resumes the request (`resumeOnRequesterReply`) |
 | `resolve` | assignee | IN_PROGRESS → RESOLVED | outcome decided now; clock pauses awaiting confirmation; `auto_close_at` = now + setting |
 | `confirm` | requester | RESOLVED → CLOSED | cycle sealed `on_time`/`breached`; `reopen_until` = now + setting |
 | `rejectResolution` ("Çözülmedi") | requester, reason | RESOLVED → IN_PROGRESS | same cycle continues, waiting time not charged, `resolution_rejections`++ |

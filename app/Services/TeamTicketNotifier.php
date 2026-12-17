@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Enums\ActiveStatusEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\TeamTicketEventEnum;
 use App\Models\Employee;
 use App\Models\SlaExemption;
@@ -77,7 +76,7 @@ class TeamTicketNotifier
                 [$requester, 'info', false],
             ],
             TeamTicketEventEnum::Held => [
-                ($context['hold_reason'] ?? null) === HoldReasonEnum::AwaitingRequester
+                ($context['hold_reason'] ?? null)?->waits_for_requester
                     ? [$requester, 'action', true]
                     : [$requester, 'info', false],
                 ...$supervisor('important', false, self::PREFERENCE_TEAM_HOLD),
@@ -231,7 +230,7 @@ class TeamTicketNotifier
     public function holdOverdue(TicketHold $hold): void
     {
         $this->dispatch(TeamTicketEventEnum::HoldOverdue, $hold->ticket, null, [
-            'note' => $hold->reason->getLabel().($hold->note ? ': '.$hold->note : ''),
+            'note' => $hold->reasonLabel().($hold->note ? ': '.$hold->note : ''),
         ]);
     }
 

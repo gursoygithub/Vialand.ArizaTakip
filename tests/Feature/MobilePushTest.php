@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Enums\ActiveStatusEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TeamTicketEventEnum;
 use App\Enums\UserStatusEnum;
@@ -467,7 +466,7 @@ class MobilePushTest extends TestCase
         $this->sweep();
         $this->assertSame(['EKIP UYESI:sla_resolution_risk'], $this->queued());
 
-        $ticket = $workflow->hold($ticket, $this->tech, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
+        $ticket = $workflow->hold($ticket, $this->tech, 'awaiting_parts', 'Kompresör bekleniyor.');
         $this->travel(5)->hours();
         $this->sweep();
         $workflow->resume($ticket, $this->tech);

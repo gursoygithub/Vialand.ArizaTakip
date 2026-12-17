@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Enums\ActiveStatusEnum;
 use App\Enums\BreachAttributionEnum;
 use App\Enums\ExemptionReasonEnum;
-use App\Enums\HoldReasonEnum;
 use App\Enums\RejectionReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\UserStatusEnum;
@@ -211,7 +210,7 @@ class PersonalPerformanceTest extends TestCase
     {
         $ticket = $this->workflow->startWork($this->give($this->open(), $this->ali), $this->ali);
         $this->wait(60);
-        $ticket = $this->workflow->hold($ticket, $this->ali, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
+        $ticket = $this->workflow->hold($ticket, $this->ali, 'awaiting_parts', 'Kompresör bekleniyor.');
         $this->wait(600);
         $ticket = $this->workflow->resume($ticket, $this->ali);
         $this->wait(50);
