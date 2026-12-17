@@ -921,15 +921,62 @@ class TicketWorkflowService
     public function remainingResponseMinutes(TicketSlaCycle $cycle, ?CarbonImmutable $now = null): int
     {
         return $cycle->response_minutes
-            - $this->calculator->workingMinutesBetween($cycle->started_at, $now ?? CarbonImmutable::now(), $cycle->workCalendar);
+            - $this->calculator->workingMinutesBetween($cycle->started_at, $now ?? CarbonImmutable::now(), $cycle->clock());
     }
 
     private function usedWorkingMinutes(TicketSlaCycle $cycle, ?CarbonImmutable $now = null): int
     {
         $until = $cycle->paused_since ?? ($now ?? CarbonImmutable::now());
 
-        return max(0, $this->calculator->workingMinutesBetween($cycle->started_at, $until, $cycle->workCalendar)
+        return max(0, $this->calculator->workingMinutesBetween($cycle->started_at, $until, $cycle->clock())
             - $cycle->paused_minutes);
+    }
+
+    /**
+     * Works the deadlines of open requests out again on today's team
+     * clocks (after HR's plans change). Only what is still ahead moves: a
+     * deadline already missed stays missed. Pauses and the grace after
+     * "Çözülmedi" are kept.
+     *
+     * @return int requests whose deadline moved
+     */
+    public function refreshDeadlines(): int
+    {
+        app(TeamClocks::class)->forget();
+        $moved = 0;
+
+        TicketSlaCycle::query()
+            ->whereNull('ended_at')
+            ->whereNull('outcome')
+            ->whereHas('ticket', fn ($query) => $query->whereIn('status', [
+                TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD,
+            ]))
+            ->with(['ticket', 'team', 'workCalendar'])
+            ->get()
+            ->filter(fn (TicketSlaCycle $cycle): bool => $cycle->ticket?->currentCycle?->id === $cycle->id)
+            ->each(function (TicketSlaCycle $cycle) use (&$moved): void {
+                $clock = $cycle->clock();
+
+                if ($cycle->responded_at === null && ! $cycle->response_breached) {
+                    $cycle->response_due_at = $this->calculator->addWorkingMinutes($cycle->started_at, $cycle->response_minutes, $clock);
+                }
+
+                if (! $cycle->resolution_breached) {
+                    $cycle->resolution_due_at = $this->calculator->addWorkingMinutes(
+                        $cycle->started_at,
+                        $cycle->resolution_minutes + (int) $cycle->paused_minutes + (int) $cycle->grace_minutes,
+                        $clock,
+                    );
+                }
+
+                if ($cycle->isDirty(['response_due_at', 'resolution_due_at'])) {
+                    $cycle->save();
+                    $this->mirror($cycle->ticket, $cycle);
+                    $moved++;
+                }
+            });
+
+        return $moved;
     }
 
     // ── Internals ───────────────────────────────────────────────────────
@@ -939,6 +986,7 @@ class TicketWorkflowService
         $team->loadMissing('slaPolicies', 'workCalendar');
         $policy = $team->slaPolicyFor($priority) ?? throw TicketWorkflowException::noSlaPolicy();
         $calendar = $team->workCalendar;
+        $clock = $team->clock();
 
         return TicketSlaCycle::create([
             'ticket_id' => $ticket->id,
@@ -950,8 +998,8 @@ class TicketWorkflowService
             'success_threshold' => $policy->success_threshold,
             'work_calendar_id' => $calendar?->id,
             'started_at' => $at,
-            'response_due_at' => $this->calculator->addWorkingMinutes($at, $policy->response_minutes, $calendar),
-            'resolution_due_at' => $this->calculator->addWorkingMinutes($at, $policy->resolution_minutes, $calendar),
+            'response_due_at' => $this->calculator->addWorkingMinutes($at, $policy->response_minutes, $clock),
+            'resolution_due_at' => $this->calculator->addWorkingMinutes($at, $policy->resolution_minutes, $clock),
         ]);
     }
 
@@ -1141,7 +1189,7 @@ class TicketWorkflowService
         }
 
         $until = $assignment->ended_at ?? $cycle->paused_since ?? ($now ?? CarbonImmutable::now());
-        $team = fn (): int => max(0, $this->calculator->workingMinutesBetween($assignment->started_at, $until, $cycle->workCalendar)
+        $team = fn (): int => max(0, $this->calculator->workingMinutesBetween($assignment->started_at, $until, $cycle->clock())
             - max(0, $cycle->paused_minutes - $assignment->paused_minutes_at_start));
 
         // With HR's work calendar the person's own working hours count,
@@ -1246,7 +1294,7 @@ class TicketWorkflowService
         $cycle->grace_minutes += $extra;
 
         if (! $cycle->resolution_breached) {
-            $cycle->resolution_due_at = $this->calculator->addWorkingMinutes($cycle->resolution_due_at, $extra, $cycle->workCalendar);
+            $cycle->resolution_due_at = $this->calculator->addWorkingMinutes($cycle->resolution_due_at, $extra, $cycle->clock());
         }
     }
 
@@ -1275,7 +1323,7 @@ class TicketWorkflowService
 
         $hold?->update([
             'ended_at' => $at,
-            'working_minutes' => $this->calculator->workingMinutesBetween($hold->started_at, $at, $cycle->workCalendar),
+            'working_minutes' => $this->calculator->workingMinutesBetween($hold->started_at, $at, $cycle->clock()),
         ]);
     }
 
@@ -1284,7 +1332,7 @@ class TicketWorkflowService
      */
     public function holdWorkingMinutes(TicketHold $hold, ?CarbonImmutable $now = null): int
     {
-        return $this->calculator->workingMinutesBetween($hold->started_at, $now ?? CarbonImmutable::now(), $hold->team?->workCalendar);
+        return $this->calculator->workingMinutesBetween($hold->started_at, $now ?? CarbonImmutable::now(), $hold->team?->clock());
     }
 
     private function unpause(TicketSlaCycle $cycle, CarbonImmutable $at): int
@@ -1293,7 +1341,7 @@ class TicketWorkflowService
             return 0;
         }
 
-        $calendar = $cycle->workCalendar;
+        $calendar = $cycle->clock();
         $minutes = $this->calculator->workingMinutesBetween($cycle->paused_since, $at, $calendar);
         $this->closePause($cycle, $at);
 

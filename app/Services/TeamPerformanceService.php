@@ -187,7 +187,7 @@ class TeamPerformanceService
             'count' => $holds->count(),
             'open' => $holds->whereNull('ended_at')->count(),
             'minutes' => (int) $holds->sum(fn (TicketHold $hold): int => $hold->working_minutes
-                ?? $this->calculator->workingMinutesBetween($hold->started_at, $now, $hold->team?->workCalendar)),
+                ?? $this->calculator->workingMinutesBetween($hold->started_at, $now, $hold->team?->clock())),
             'overdue' => $holds->whereNotNull('alerted_at')->count(),
             'reasons' => $holds->groupBy(fn (TicketHold $hold): string => $hold->reasonLabel())
                 ->map->count()->sortDesc()->all(),
@@ -359,7 +359,7 @@ class TeamPerformanceService
             'rejections' => $counts ? $cycle->resolution_rejections : 0,
             'satisfaction' => $counts ? $cycle->satisfaction_score : null,
             'resolution_minutes' => $counts && $cycle->resolved_at
-                ? max(0, $this->calculator->workingMinutesBetween($cycle->started_at, $cycle->resolved_at, $cycle->workCalendar) - $cycle->paused_minutes)
+                ? max(0, $this->calculator->workingMinutesBetween($cycle->started_at, $cycle->resolved_at, $cycle->clock()) - $cycle->paused_minutes)
                 : null,
             'resolver_minutes' => $resolver === null ? null : (int) $cycle->assignments
                 ->filter(fn (TicketAssignment $assignment): bool => $assignment->employee?->personKey() === $resolver->personKey())

@@ -84,7 +84,7 @@ footer{font-size:14px;color:var(--mute)}
       <div><b>Yeniden Aç</b> · Kapandıktan sonra 7 gün içinde talep sahibi açabilir.</div>
       <div><b>İptal Edildi / Reddedildi</b> · Talep yapılmadan sonlanır.</div>
     </div>
-    <p class="clock">Ekibin süresi ekibin çalışma takvimine göre işler: mesai dışı saatler ve resmi tatiller sayılmaz (7/24 ekipler hariç). Talep birine atanınca o kişinin süresi İK'daki vardiyasına göre işler.</p>
+    <p class="clock">Ekibin süresi, ekipten (amir dahil) en az bir kişinin İK planına göre çalıştığı saatlerde işler; gece kimse çalışmıyorsa durur. İK planı olmayan kişi ve günlerde ekibin seçili takvimi geçerlidir. Talep birine atanınca o kişinin süresi kendi vardiyasına göre işler. Süre durduğunda ekranda "Çalışma saati dışı" ya da "Vardiya dışı · süre durdu" yazar.</p>
   </div>
 </div>
 
@@ -239,7 +239,7 @@ footer{font-size:14px;color:var(--mute)}
     <div class="scroll"><table class="stack">
       <thead><tr><th>Ekran</th><th>Ne yapılır</th></tr></thead>
       <tbody>
-        <tr><td data-l="Ekran"><b>Talep Ayarları › Çalışma Takvimleri</b></td><td data-l="Ne yapılır">Haftanın her günü için mesai saatleri ya da 7/24. Resmi tatillerde sürenin durup durmayacağı seçilir.</td></tr>
+        <tr><td data-l="Ekran"><b>Talep Ayarları › Çalışma Takvimleri</b></td><td data-l="Ne yapılır">Haftanın her günü için mesai saatleri ya da 7/24. Resmi tatillerde sürenin durup durmayacağı seçilir. Üyeleri İK'dan planı gelen ekiplerde süre vardiyalara göre işler; takvim yalnızca planı olmayan kişi ve günler için kullanılır.</td></tr>
         <tr><td data-l="Ekran"><b>Talep Ayarları › Resmi Tatiller</b></td><td data-l="Ne yapılır">2027 tatilleri kurulumda yüklüdür. Şirketin ek tatil ya da köprü günlerini buradan ekleyin; yeni yılın tatillerini Ekim'de girin.</td></tr>
         <tr><td data-l="Ekran"><b>Talep Ayarları › Talep Tipleri</b></td><td data-l="Ne yapılır">Ad, ek form alanları, lokasyon kuralı, bilgi verilecek kişi zorunluluğu ve çözümde seçilecek çözüm konuları.</td></tr>
         <tr><td data-l="Ekran"><b>Talep Ayarları › Ekipler</b></td><td data-l="Ne yapılır">Tip, amir, üyeler, çalışma takvimi (boşsa 7/24), üyelerin üzerine alma izni ve dört önceliğin yanıt ve çözüm süreleri. <b>İK birimleri</b> seçilirse o birimlerde çalışanlar ekibe kendiliğinden eklenir, birimden ayrılanlar çıkar. Ayrılanın üzerindeki talepler kendisinde kalır; amire bildirim gider, isterse devreder. Birim dışından elle eklenenlere dokunulmaz, amir önerilir.</td></tr>
@@ -286,7 +286,7 @@ footer{font-size:14px;color:var(--mute)}
     <h2>Sık sorulanlar</h2>
     <details><summary>Önceliği yanlış seçtim, değiştirebilir miyim?</summary><p>Hayır. Ekip talebi olduğu gibi yürütür; gerekirse amir "Hatalı öncelik" nedeniyle muafiyet ister.</p></details>
     <details><summary>Talebim yanlış ekibe gitti.</summary><p>Ekip amiri talebi doğru ekibe aktarır. Siz iptal edip yeniden açmak zorunda değilsiniz.</p></details>
-    <details><summary>Mesai sonrası açtığım talepte süre işliyor mu?</summary><p>Hayır, ekibin çalışma takvimi dışında süre işlemez. 7/24 çalışan ekiplerde işler.</p></details>
+    <details><summary>Mesai sonrası açtığım talepte süre işliyor mu?</summary><p>Ekipten o saatte çalışan kimse yoksa hayır; süre ilk vardiya başladığında başlar. Gece vardiyası olan ekiplerde işler. Talep ekranında süre durduğunda "Çalışma saati dışı" yazar.</p></details>
     <details><summary>Yöneticim talebimden haberdar olsun istiyorum.</summary><p>Talep açarken <b>Yöneticimi bilgilendir</b> kutusunu işaretleyin. Talebi açtıktan sonra aklınıza gelirse talep ekranında <span class="btn">Kişi Ekle</span> › <b>Yöneticimi de ekle</b> deyin. Kutu görünmüyorsa İK kaydınızda yöneticiniz tanımlı değildir; yöneticinizi adıyla arayıp ekleyebilirsiniz.</p></details>
     <details><summary>Yanlış kişiyi bilgilendirdim.</summary><p>Talep ekranında <b>Diğer İşlemler › Kişi Çıkar</b> ile çıkarın. Kişi talebi artık görmez ve bildirim almaz; ekleme ve çıkarma geçmişte kayıtlı kalır. Bilgi verilecek kişi zorunlu olan tiplerde son kişiyi çıkarmadan önce başka birini ekleyin.</p></details>
     <details><summary>Neden e-posta almıyorum?</summary><p>İK kaydınızda kurumsal e-posta yoksa yalnızca zil bildirimi alırsınız. E-postanızın güncellenmesi için İK'ya başvurun.</p></details>

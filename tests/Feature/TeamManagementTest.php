@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TaskStatusEnum;
+use App\Enums\UserStatusEnum;
 use App\Filament\Resources\TeamResource;
 use App\Filament\Resources\TeamResource\Pages\CreateTeam;
 use App\Filament\Resources\TeamResource\Pages\EditTeam;
@@ -15,6 +16,9 @@ use App\Models\Ticket;
 use App\Models\TicketType;
 use App\Models\User;
 use App\Models\WorkCalendar;
+use App\Services\SupervisorRoleService;
+use App\Services\WorkingTimeCalculator;
+use Carbon\CarbonImmutable;
 use Filament\Forms\Components\Repeater;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -166,9 +170,12 @@ class TeamManagementTest extends TestCase
         $officeHours = Team::factory()->withCalendar()->create();
         $allDay = Team::factory()->withCalendar(WorkCalendar::factory()->aroundTheClock()->create())->create();
 
-        $this->assertTrue($noCalendar->runsAroundTheClock());
-        $this->assertFalse($officeHours->runsAroundTheClock());
-        $this->assertTrue($allDay->runsAroundTheClock());
+        $night = CarbonImmutable::parse('2026-12-16 03:00:00');
+        $calculator = app(WorkingTimeCalculator::class);
+
+        $this->assertTrue($calculator->runsAt($noCalendar->clock(), $night));
+        $this->assertFalse($calculator->runsAt($officeHours->clock(), $night));
+        $this->assertTrue($calculator->runsAt($allDay->clock(), $night));
     }
 
     public function test_employee_label_shows_the_company(): void
@@ -253,13 +260,13 @@ class TeamManagementTest extends TestCase
     public function test_switching_a_team_off_takes_the_supervisor_role_away(): void
     {
         $supervisor = Employee::factory()->create();
-        $user = User::factory()->create(['email' => $supervisor->email, 'username' => 'amir1', 'status' => \App\Enums\UserStatusEnum::ACTIVE]);
+        $user = User::factory()->create(['email' => $supervisor->email, 'username' => 'amir1', 'status' => UserStatusEnum::ACTIVE]);
         $team = Team::factory()->create(['ticket_type_id' => $this->type->id, 'supervisor_employee_id' => $supervisor->id]);
-        $this->assertTrue($user->fresh()->hasRole(\App\Services\SupervisorRoleService::ROLE));
+        $this->assertTrue($user->fresh()->hasRole(SupervisorRoleService::ROLE));
 
         $team->update(['is_active' => false]);
 
-        $this->assertFalse($user->fresh()->hasRole(\App\Services\SupervisorRoleService::ROLE));
+        $this->assertFalse($user->fresh()->hasRole(SupervisorRoleService::ROLE));
     }
 
     public function test_team_list_warns_about_people_without_email(): void

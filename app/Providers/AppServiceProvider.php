@@ -2,28 +2,40 @@
 
 namespace App\Providers;
 
+use App\Http\Controllers\KeycloakController;
+use App\Http\Responses\LogoutResponse;
 use App\Ldap\AttributeHandler;
 use App\Listeners\UserAuthenticated;
+use App\Services\DelegationService;
+use App\Services\OrgUnitService;
+use App\Services\TeamClocks;
+use App\Support\KeycloakProvider;
 use Carbon\Carbon;
 use Filament\Infolists\Infolist;
 use Filament\Tables\Table;
+use Illuminate\Auth\Events\Logout;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Number;
 use Illuminate\Support\ServiceProvider;
 use LdapRecord\Laravel\Events\Import\Synchronized;
+use SocialiteProviders\Manager\SocialiteWasCalled;
 
 class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
         // One request asks for the same units and people several times.
-        $this->app->scoped(\App\Services\OrgUnitService::class);
-        $this->app->scoped(\App\Services\DelegationService::class);
+        $this->app->scoped(OrgUnitService::class);
+        $this->app->scoped(DelegationService::class);
+        $this->app->scoped(TeamClocks::class);
 
         $this->app->bind(
             \Filament\Http\Responses\Auth\Contracts\LogoutResponse::class,
-            \App\Http\Responses\LogoutResponse::class,
+            LogoutResponse::class,
         );
     }
 
@@ -60,26 +72,26 @@ class AppServiceProvider extends ServiceProvider
 
         // LDAP sync → save custom attributes
         Event::listen(Synchronized::class, function (Synchronized $event) {
-            $handler = new AttributeHandler();
+            $handler = new AttributeHandler;
             $handler->handle($event->object, $event->model);
             $event->model->save();
         });
 
-        Event::listen(function (\SocialiteProviders\Manager\SocialiteWasCalled $event): void {
-            $event->extendSocialite('keycloak', \App\Support\KeycloakProvider::class);
+        Event::listen(function (SocialiteWasCalled $event): void {
+            $event->extendSocialite('keycloak', KeycloakProvider::class);
         });
 
         // The session is wiped right after logout; keep the Keycloak ID
         // token for this request so LogoutResponse can sign out there too.
-        Event::listen(function (\Illuminate\Auth\Events\Logout $event): void {
+        Event::listen(function (Logout $event): void {
             request()->attributes->set(
-                \App\Http\Responses\LogoutResponse::ID_TOKEN_ATTRIBUTE,
-                session()->pull(\App\Http\Controllers\KeycloakController::ID_TOKEN_SESSION_KEY),
+                LogoutResponse::ID_TOKEN_ATTRIBUTE,
+                session()->pull(KeycloakController::ID_TOKEN_SESSION_KEY),
             );
         });
 
         // Mobile API: per person (or address before sign-in), per minute.
-        \Illuminate\Support\Facades\RateLimiter::for('mobile', fn (\Illuminate\Http\Request $request) => \Illuminate\Cache\RateLimiting\Limit::perMinute(max(1, (int) config('mobile.rate_limit')))
+        RateLimiter::for('mobile', fn (Request $request) => Limit::perMinute(max(1, (int) config('mobile.rate_limit')))
             ->by((string) ($request->user()?->id ?? $request->ip()))
             ->response(fn () => response()->json(['message' => __('ui.mobile_too_many_requests'), 'code' => 'too_many_requests'], 429)));
 

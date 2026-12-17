@@ -48,7 +48,7 @@ Several relations always eager-load: `Ticket::area` (+company, subAreas), `Compa
 
 ## Request model (Phase 1)
 - **TicketType**: teams, activeTeams, tickets; scopes `active()`, `ordered()`; casts `location_requirement` → `LocationRequirementEnum`, `form_fields` → array
-- **Team**: ticketType, supervisor (Employee), workCalendar, members (BelongsToMany Employee via `team_members`), slaPolicies (ordered by priority), tickets; `slaPolicyFor(TaskPriorityEnum)`, `runsAroundTheClock()`; scope `active()`
+- **Team**: ticketType, supervisor (Employee), workCalendar, members (BelongsToMany Employee via `team_members`), slaPolicies (ordered by priority), tickets; `slaPolicyFor(TaskPriorityEnum)`, `clock()` (TeamClocks: people's HR plans, calendar as fallback); scope `active()`
 - **TeamSlaPolicy**: team; `priority` cast to `TaskPriorityEnum`
 - **WorkCalendar**: teams; `hoursFor(int $isoWeekday): ?array{start,end}` (24/7 → 00:00–24:00, closed → null)
 - **Holiday**: `date` is stored as plain `Y-m-d` (set mutator) so the unique rule works on every driver

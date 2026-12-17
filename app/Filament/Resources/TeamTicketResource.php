@@ -15,12 +15,14 @@ use App\Models\Ticket;
 use App\Models\TicketTopic;
 use App\Models\TicketType;
 use App\Models\User;
+use App\Models\WorkCalendar;
 use App\Services\TicketWorkflowService;
 use App\Services\WorkCalendarService;
 use App\Support\AreaOptions;
 use App\Support\CompanyEmail;
 use App\Support\RichText;
 use App\Support\SlaSummary;
+use App\Support\TeamClock;
 use BezhanSalleh\FilamentShield\Contracts\HasShieldPermissions;
 use Closure;
 use Filament\Forms;
@@ -434,7 +436,7 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
         return new HtmlString(e(__('ui.request_sla_preview', [
             'response' => self::humanMinutes($policy->response_minutes),
             'resolution' => self::humanMinutes($policy->resolution_minutes),
-            'calendar' => $team->workCalendar?->name ?? __('ui.around_the_clock'),
+            'calendar' => self::clockLabel($team->clock()),
         ])));
     }
 
@@ -644,6 +646,18 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
     /**
      * "8 sa 15 dk kaldı" / "2 sa gecikti" — always in working time.
      */
+    /**
+     * What a team's SLA time runs on, in words.
+     */
+    public static function clockLabel(WorkCalendar|TeamClock|null $clock): string
+    {
+        return match (true) {
+            $clock instanceof TeamClock => __('ui.clock_team_shifts'),
+            $clock !== null => $clock->name,
+            default => __('ui.around_the_clock'),
+        };
+    }
+
     public static function remainingLabel(int $remainingMinutes): string
     {
         return $remainingMinutes > 0

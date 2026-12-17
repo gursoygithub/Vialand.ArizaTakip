@@ -34,14 +34,20 @@ class SlaSummary
     }
 
     /**
-     * none (nothing to show), running, paused, on_time, breached, exempted.
+     * none (nothing to show), running, idle (running, but nobody of the
+     * team is at work now, so no time passes), paused, on_time, breached,
+     * exempted.
      */
     public function state(): string
     {
         return match (true) {
             $this->cycle === null,
             in_array($this->ticket->status, [TaskStatusEnum::CANCELLED, TaskStatusEnum::REJECTED], true) => 'none',
-            $this->ticket->isLive() => $this->cycle->isPaused() ? 'paused' : 'running',
+            $this->ticket->isLive() => match (true) {
+                $this->cycle->isPaused() => 'paused',
+                ! $this->calculator->runsAt($this->cycle->clock()) => 'idle',
+                default => 'running',
+            },
             (bool) $this->cycle->exempted => 'exempted',
             (bool) $this->cycle->resolution_breached => 'breached',
             default => 'on_time',
@@ -50,7 +56,7 @@ class SlaSummary
 
     public function isCounting(): bool
     {
-        return in_array($this->state(), ['running', 'paused'], true);
+        return in_array($this->state(), ['running', 'idle', 'paused'], true);
     }
 
     public function label(): ?string
@@ -58,6 +64,7 @@ class SlaSummary
         return match ($this->state()) {
             'none' => null,
             'running' => TeamTicketResource::remainingLabel($this->remaining()),
+            'idle' => __('ui.sla_idle', ['left' => TeamTicketResource::remainingLabel($this->remaining())]),
             'paused' => $this->remaining() > 0
                 ? __('ui.sla_paused_left', ['time' => TeamTicketResource::workingDuration($this->remaining())])
                 : __('ui.sla_paused'),
@@ -81,6 +88,7 @@ class SlaSummary
                 $this->workflow->elapsedRatio($this->cycle) >= $this->workflow->warningRatio() => 'warning',
                 default => 'success',
             },
+            'idle' => $this->isBreached() ? 'danger' : 'gray',
             default => 'gray',
         };
     }
@@ -93,7 +101,7 @@ class SlaSummary
 
         return match ($this->state()) {
             'breached' => true,
-            'running' => $this->cycle->resolution_breached || $this->cycle->resolution_due_at->isPast(),
+            'running', 'idle' => $this->cycle->resolution_breached || $this->cycle->resolution_due_at->isPast(),
             'paused' => $this->cycle->resolution_breached,
             default => false,
         };
@@ -115,9 +123,9 @@ class SlaSummary
             return $due;
         }
 
-        $paused = $this->calculator->workingMinutesBetween($this->cycle->paused_since, CarbonImmutable::now(), $this->cycle->workCalendar);
+        $paused = $this->calculator->workingMinutesBetween($this->cycle->paused_since, CarbonImmutable::now(), $this->cycle->clock());
 
-        return $paused > 0 ? $this->calculator->addWorkingMinutes($due, $paused, $this->cycle->workCalendar) : $due;
+        return $paused > 0 ? $this->calculator->addWorkingMinutes($due, $paused, $this->cycle->clock()) : $due;
     }
 
     /**
@@ -160,8 +168,8 @@ class SlaSummary
         $due = $this->cycle->response_due_at;
         $late = $now->greaterThan($due);
         $minutes = $late
-            ? -$this->calculator->workingMinutesBetween($due, $now, $this->cycle->workCalendar)
-            : $this->calculator->workingMinutesBetween($now, $due, $this->cycle->workCalendar);
+            ? -$this->calculator->workingMinutesBetween($due, $now, $this->cycle->clock())
+            : $this->calculator->workingMinutesBetween($now, $due, $this->cycle->clock());
 
         return [
             'state' => $late ? 'overdue' : 'waiting',

@@ -5,6 +5,8 @@ namespace App\Models;
 use App\Enums\TaskPriorityEnum;
 use App\Models\Concerns\RecordsAuthors;
 use App\Services\SupervisorRoleService;
+use App\Services\TeamClocks;
+use App\Support\TeamClock;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -108,6 +110,15 @@ class Team extends Model
         return $this->belongsTo(WorkCalendar::class);
     }
 
+    /**
+     * The team's working time now: its people's HR plans, the calendar for
+     * whatever HR does not plan (see TeamClocks).
+     */
+    public function clock(): WorkCalendar|TeamClock|null
+    {
+        return app(TeamClocks::class)->for($this);
+    }
+
     public function members(): BelongsToMany
     {
         return $this->belongsToMany(Employee::class, 'team_members')->withTimestamps();
@@ -142,11 +153,6 @@ class Team extends Model
     public function slaPolicyFor(TaskPriorityEnum $priority): ?TeamSlaPolicy
     {
         return $this->slaPolicies->firstWhere('priority', $priority);
-    }
-
-    public function runsAroundTheClock(): bool
-    {
-        return $this->workCalendar === null || $this->workCalendar->is_24_7;
     }
 
     public function scopeActive(Builder $query): Builder

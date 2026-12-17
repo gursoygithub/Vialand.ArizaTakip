@@ -23,6 +23,7 @@ use App\Services\TicketActionRules;
 use App\Services\TicketCommentService;
 use App\Services\TicketWorkflowService;
 use App\Services\WorkCalendarService;
+use App\Services\WorkingTimeCalculator;
 use App\Support\AreaOptions;
 use App\Support\RequesterManagers;
 use App\Support\RichText;
@@ -603,6 +604,12 @@ class ViewTeamTicket extends ViewRecord
         $running = $cycle->outcome === null;
         $ratio = $running ? $workflow->elapsedRatio($cycle) : null;
         $remaining = $running ? $workflow->remainingWorkingMinutes($cycle) : 0;
+        $clock = $cycle->clock();
+        // Running, but nobody of the team is at work now: no time passes.
+        $idle = $running && ! $cycle->isPaused() && ! app(WorkingTimeCalculator::class)->runsAt($clock);
+        // The assignee off shift or on leave now (HR plan): their time stands.
+        $personOff = $running && $this->ticket()->employee !== null
+            && in_array(app(WorkCalendarService::class)->statusAt($this->ticket()->employee), [WorkCalendarService::OFF, WorkCalendarService::LEAVE], true);
 
         return [
             Infolists\Components\TextEntry::make('sla_response')
@@ -626,13 +633,14 @@ class ViewTeamTicket extends ViewRecord
                         ? __('ui.sla_resolved_at', ['time' => $cycle->resolved_at->translatedFormat('d M H:i')])
                         : $cycle->outcome->getLabel(),
                     $cycle->isPaused() => __('ui.sla_paused_left', ['time' => TeamTicketResource::workingDuration(max(0, $remaining))]),
+                    $idle => __('ui.sla_idle', ['left' => TeamTicketResource::remainingLabel($remaining)]),
                     default => TeamTicketResource::remainingLabel($remaining),
                 })
                 ->size(Infolists\Components\TextEntry\TextEntrySize::Large)
                 ->weight('bold')
-                ->icon($running && ! $cycle->isPaused() ? 'heroicon-o-clock' : null)
-                ->color($this->slaTone($cycle, $ratio, $remaining))
-                ->helperText(! $running ? null : __($cycle->workCalendar && ! $cycle->workCalendar->is_24_7 ? 'ui.sla_deadline_hint_working' : 'ui.sla_deadline_hint', [
+                ->icon($running && ! $cycle->isPaused() && ! $idle ? 'heroicon-o-clock' : null)
+                ->color($idle && $remaining > 0 ? 'gray' : $this->slaTone($cycle, $ratio, $remaining))
+                ->helperText(! $running ? null : __(app(WorkingTimeCalculator::class)->isContinuous($clock) ? 'ui.sla_deadline_hint' : 'ui.sla_deadline_hint_working', [
                     'time' => $cycle->resolution_due_at->translatedFormat('d M Y H:i'),
                 ])),
 
@@ -642,12 +650,14 @@ class ViewTeamTicket extends ViewRecord
                 ->state(match (true) {
                     ! $running || ($own ?? null) === null => null,
                     $cycle->isPaused() => __('ui.sla_paused_left', ['time' => TeamTicketResource::workingDuration(max(0, $own))]),
+                    $personOff => __('ui.sla_personal_off', ['left' => TeamTicketResource::remainingLabel($own)]),
                     default => TeamTicketResource::remainingLabel($own),
                 })
                 ->badge()
                 ->color(match (true) {
                     $cycle->exempted => 'gray',
                     ($own ?? 0) < 0 => 'danger',
+                    $personOff || $cycle->isPaused() => 'gray',
                     default => 'success',
                 })
                 ->helperText(__('ui.sla_personal_hint')),
@@ -658,6 +668,7 @@ class ViewTeamTicket extends ViewRecord
                     $cycle->exempted => __('ui.sla_exempted'),
                     $cycle->outcome !== null => $cycle->outcome->getLabel(),
                     $cycle->isPaused() => __('ui.sla_paused'),
+                    $idle => __('ui.sla_idle_state'),
                     $cycle->resolution_breached => __('ui.sla_breached'),
                     default => __('ui.sla_running_plain'),
                 })
@@ -679,7 +690,7 @@ class ViewTeamTicket extends ViewRecord
                 ->badge()
                 ->color('gray')
                 ->helperText(collect([
-                    ($cycle->workCalendar?->name ?? __('ui.around_the_clock')),
+                    TeamTicketResource::clockLabel($clock),
                     $cycle->paused_minutes > 0 ? __('ui.sla_paused_total', ['time' => TeamTicketResource::humanMinutes($cycle->paused_minutes)]) : null,
                     $cycle->cycle_no > 1 ? __('ui.sla_cycle_no', ['no' => $cycle->cycle_no]) : null,
                 ])->filter()->implode(' · ')),

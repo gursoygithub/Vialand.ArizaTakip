@@ -5,6 +5,8 @@ namespace App\Models;
 use App\Enums\BreachAttributionEnum;
 use App\Enums\SlaCycleOutcomeEnum;
 use App\Enums\TaskPriorityEnum;
+use App\Services\TeamClocks;
+use App\Support\TeamClock;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -114,6 +116,15 @@ class TicketSlaCycle extends Model
     public function workCalendar(): BelongsTo
     {
         return $this->belongsTo(WorkCalendar::class);
+    }
+
+    /**
+     * What the team's SLA time runs on: the team's people's HR plans, with
+     * the calendar this cycle started with for whatever HR does not plan.
+     */
+    public function clock(): WorkCalendar|TeamClock|null
+    {
+        return app(TeamClocks::class)->for($this->team, $this->workCalendar);
     }
 
     public function breachEmployee(): BelongsTo

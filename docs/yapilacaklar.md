@@ -9,7 +9,7 @@ Talep Yönetim Sistemi · 17 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 | 2 | **Test sitesini temizle:** pasif demo ekiplerdeki 9 bitmemiş test talebini iptal et (TKT-2026-00001, 02, 03, 07, 12, 14, 15, 16, 18) | Raporlar ve bildirimler karışmasın | Bekliyor |
 | 4 | **Yayındaki eski sayfalar:** claude.ai'deki Mutabakat (17.11) ve Yönetici Özeti (17.11) eski kuralları anlatıyor → paylaşımı kapat. Kılavuz ve Performans sayfası repodaki güncel hâlle yeniden yayınlanacak | Yanlış bilgi yayılmasın | Paylaşımı kapatmak sende; yeniden yayın onayını bekliyor |
 | 5 | **Test sitesini yeni sunucuya taşı** (172.23.43.115); prova kopyası hazır, temiz veriyle yeniden doldurulacak | Eski sunucu kapanacak | Yeni sunucunun Kafka erişimi bekleniyor |
-| 6 | **Vardiya entegrasyonu (2. aşama):** canlıda takvim topic'i ve izni; GYS'nin açık sorularının cevabı | Test sitesinde 1.564 kişinin planı geliyor; canlı için ayrı topic/izin gerekir | Canlı izni bekleniyor |
+| 6 | **Vardiya (canlı):** canlıda takvim topic'i ve izni | Test sitesinde 1.564 kişinin planı geliyor; ekip süresi artık vardiyalara göre | Canlı izni bekleniyor |
 | 7 | **TM-05 formlarını sisteme gir:** ek form alanları, yetkiler, varsa ek lokasyonlar | Ekipler kuruldu, kalan tanımlar formdan gelecek | Formlar 16.12'de, giriş 19.12 |
 | 8 | **Vekalet:** "Vekalet verebilir" yetkisini kimlerin alacağını belirle (Roller ekranı); test sitesinde dene. İleride: amir izindeyken ve vekaleti yokken bildirimleri İK'daki üst yöneticiye çıkarmak (vardiya ile) | Vekalet altyapısı hazır, yetki dağıtılmadı | İş analistine soruldu (17.12) |
 | 9 | **Yetkileri dağıt:** SLA muafiyeti onaylayacaklar, ihlal üst bildirimi alacaklar, sistem uyarıları alacaklar, panel yöneticileri (tip, ekip, takvim) | Şu an bu yetkiler yalnızca SA'da ve bizde; kimse onaylamazsa muafiyet bekler, ihlal kimseye çıkmaz | İş analistine soruldu (17.12) |
@@ -22,6 +22,7 @@ Talep Yönetim Sistemi · 17 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 | İş | Kimde | Not |
 |---|---|---|
 | Uygulama her açılışta ve token yenilendiğinde cihazı GYS'ye yeniden kaydetsin, çıkışta silsin | GYS mobil ekibi | Hesap değiştirince bildirim eski hesaba gidiyordu; çıkış-giriş ile düzeldi |
+| `sla.state` için yeni değer `idle` (çalışma saati dışı, süre durdu) | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | Bekleme nedenlerini `lookups.hold_reasons`'tan almak (sabit liste değil), `note_hint`'i göstermek | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | `self_assign` artık talebi Devam Ediyor yapar; `hold` için `note` zorunlu; yeni bildirim tipi `requester_replied` | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | Talep ekranında `add_watchers` / `remove_watcher` adımları ve geçmişte `kind` = `watchers` satırları | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
@@ -39,6 +40,7 @@ Talep Yönetim Sistemi · 17 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 
 ## Tamamlananlar (son günler)
 
+- **Ekip SLA'sı vardiyalara göre:** ekibin süresi, ekipten (amir dahil) en az bir kişinin İK planına göre çalıştığı saatlerde işler; plan yoksa ekip takvimi. Plan değişince açık taleplerin son tarihleri yenilenir (geçmiş ihlal değişmez). Ekranda "Çalışma saati dışı" ve "Vardiya dışı · süre durdu" (17.12).
 - **Bekleme nedenleri panelden** (Talep Ayarları › Bekleme Nedenleri): ad, ipucu, sıra, aktif/pasif, "talep sahibini bekler"; silinmez, pasife alınır; sistem nedeni kapatılamaz. Mevcut kodlar aynı kaldı (17.12).
 - **Üzerime Al** tek adım: talep doğrudan Devam Ediyor, yanıt süresi durur; talep sahibine tek bildirim. **Beklet**: her nedende not zorunlu, pencerede kural yazıyor; "talep sahibinden bilgi" bekletmesinde talep sahibi not yazınca talep kendiliğinden devam eder (17.12).
 - Talep sürerken **Kişi Ekle / Kişi Çıkar** (talep sahibi ve amir; geçmişte görünür, eklenene bildirim). Bildirim metinleri okuyana göre: talep sahibi "Talebiniz alındı", CC "Bilgilendirildiğiniz yeni talep" (önceden herkese "Ekibinize yeni talep, atayın" gidiyordu). CC satırındaki fazla "—" kalktı (17.12).

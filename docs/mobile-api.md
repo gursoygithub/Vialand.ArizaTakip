@@ -30,7 +30,7 @@ Paneldeki talep işlemlerinin tamamı bu API ile mobilde yapılabilir. Yetkiler 
 type Tone = 'success' | 'warning' | 'danger' | 'gray';
 
 interface Sla {                       // liste ve detayda: ticket.sla
-  state: 'none' | 'running' | 'paused' | 'on_time' | 'breached' | 'exempted';
+  state: 'none' | 'running' | 'idle' | 'paused' | 'on_time' | 'breached' | 'exempted';
   label: string | null;
   tone: Tone;
   due_at: string | null;              // yalnızca bilgi; süre hesaplamada KULLANMA
@@ -75,7 +75,7 @@ Renkler: `success` yeşil, `warning` turuncu, `danger` kırmızı, `gray` gri.
 
 **3b. Sorumlunun kendi süresi.** Detayda `assignee_sla` null değilse SLA kartına "Kişisel süre" satırı ekle: `assignee_sla.label`, renk `assignee_sla.tone`. Null ise satırı gösterme. Kişinin performansına ekibin süresi değil bu süre yazılır.
 
-**4. Değerin güncel kalması.** Metin sunucudan geldiği için liste ve detay şu durumlarda yeniden istenmeli: ekran açılınca, uygulama ön plana dönünce, aşağı çekince. Detay ekranı açıkken ve `sla.state` = `running` ise ayrıca 60 saniyede bir sessizce yenile; ekran kapanınca durdur. Yenilerken kullanıcının yazmakta olduğu notu silme.
+**4. Değerin güncel kalması.** Metin sunucudan geldiği için liste ve detay şu durumlarda yeniden istenmeli: ekran açılınca, uygulama ön plana dönünce, aşağı çekince. Detay ekranı açıkken ve `sla.state` = `running` ya da `idle` ise ayrıca 60 saniyede bir sessizce yenile; ekran kapanınca durdur. Yenilerken kullanıcının yazmakta olduğu notu silme.
 
 **5. Sorumlu satırı.** `assignee_label` varsa onu göster; null ise satırı gizle. Uygulamadaki sabit "Atama bekliyor" metnini kaldır.
 
@@ -272,11 +272,12 @@ Sonsuz kaydırma için `links.next` null olana kadar sonraki sayfayı isteyin.
 | `sla.state` | Anlamı | Ekranda |
 |---|---|---|
 | `running` | Süre işliyor | `label` + çubuk |
+| `idle` | Talep açık ama ekipte şu an çalışan yok, süre durdu ("Çalışma saati dışı · …") | `label` + çubuk (geri sayım yok) |
 | `paused` | Beklemede, süre durdu | `label` + çubuk (geri sayım yok) |
 | `on_time` / `breached` / `exempted` | Çözüldü ya da kapandı, sonuç belli | yalnızca `label` |
 | `none` | İptal ya da ret | **SLA alanını hiç göstermeyin** |
 
-Süre işlemiyorsa (`running` ve `paused` dışında) `due_at`, `remaining_minutes`, `percent` ve detaydaki `sla_cycle` **null** gelir. Sorumlu için `assignee_label` gösterin; null ise satırı gizleyin.
+Süre işlemiyorsa (`running`, `idle` ve `paused` dışında) `due_at`, `remaining_minutes`, `percent` ve detaydaki `sla_cycle` **null** gelir. Sorumlu için `assignee_label` gösterin; null ise satırı gizleyin.
 
 ### `GET /tickets/{id}`
 

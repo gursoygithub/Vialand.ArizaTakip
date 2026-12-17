@@ -85,6 +85,14 @@ class WorkCalendarService
     }
 
     /**
+     * Whether HR has sent a work calendar for the person at all.
+     */
+    public function hasPlan(Employee $employee): bool
+    {
+        return $this->state($employee) !== null;
+    }
+
+    /**
      * working, off or leave right now; null when HR has no plan for today.
      */
     public function statusAt(Employee $employee, ?CarbonInterface $at = null): ?string

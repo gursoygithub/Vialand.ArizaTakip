@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Exceptions\InvalidPersonnelMessageException;
 use App\Services\PersonnelEventHandler;
+use App\Services\TicketWorkflowService;
 use App\Services\WorkCalendarEventHandler;
 use App\Support\HrKafka;
 use App\Support\HrPayloadMask;
@@ -66,7 +67,15 @@ class ConsumeWorkCalendarCommand extends Command
             return self::FAILURE;
         }
 
-        $labels = ['processed' => 'işlendi', 'duplicate' => 'tekrar', 'stale' => 'eski', 'ignored' => 'yok sayıldı', 'failed' => 'hatalı'];
+        // New plans move the team clocks: open requests get their
+        // deadlines worked out again.
+        if (($outcomes['processed'] ?? 0) > 0) {
+            if (($moved = app(TicketWorkflowService::class)->refreshDeadlines()) > 0) {
+                $outcomes['deadlines'] = $moved;
+            }
+        }
+
+        $labels = ['processed' => 'işlendi', 'duplicate' => 'tekrar', 'stale' => 'eski', 'ignored' => 'yok sayıldı', 'failed' => 'hatalı', 'deadlines' => 'son tarih yenilendi'];
         $summary = collect($outcomes)->map(fn (int $count, string $outcome): string => number_format($count, 0, ',', '.').' '.($labels[$outcome] ?? $outcome))->implode(' · ');
         $this->components->info('Çalışma takvimi okundu'.($summary !== '' ? ' · '.$summary : ' · yeni mesaj yok'));
 

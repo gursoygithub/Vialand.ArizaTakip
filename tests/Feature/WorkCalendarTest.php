@@ -12,10 +12,12 @@ use App\Filament\Resources\EmployeeResource\Pages\ViewEmployee;
 use App\Filament\Resources\TeamResource\Pages\EditTeam;
 use App\Filament\Resources\TeamResource\Pages\ViewTeam;
 use App\Filament\Resources\TeamResource\RelationManagers\MembersTodayRelationManager;
+use App\Filament\Resources\TeamTicketResource\Pages\ViewTeamTicket;
 use App\Models\Company;
 use App\Models\Employee;
 use App\Models\Team;
 use App\Models\User;
+use App\Models\WorkCalendar;
 use App\Notifications\TeamTicketNotification;
 use App\Services\PersonnelEventHandler;
 use App\Services\TeamTicketNotifier;
@@ -23,6 +25,9 @@ use App\Services\TicketActionRules;
 use App\Services\TicketWorkflowService;
 use App\Services\WorkCalendarEventHandler;
 use App\Services\WorkCalendarService;
+use App\Services\WorkingTimeCalculator;
+use App\Support\SlaSummary;
+use App\Support\TeamClock;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PermissionSeeder;
 use Filament\Notifications\DatabaseNotification;
@@ -347,5 +352,160 @@ class WorkCalendarTest extends TestCase
             ->assertTableColumnStateSet('today_plan', __('ui.availability_no_plan'), $withoutPlan);
 
         $this->assertFalse(MembersTodayRelationManager::canViewForRecord($team, EditTeam::class));
+    }
+
+    // ── The team's clock ────────────────────────────────────────────────
+
+    /**
+     * A team whose supervisor and members HR plans.
+     *
+     * @param  array<int, array<int, array<string, mixed>>>  $plans  one list of days per member
+     * @return array{0: Team, 1: User, 2: User}
+     */
+    private function plannedTeam(array $plans, ?array $supervisorDays = null): array
+    {
+        [, $requester] = $this->person();
+        [$supervisorEmployee, $supervisor] = $this->person();
+        $team = Team::factory()->create(['supervisor_employee_id' => $supervisorEmployee->id]);
+        $this->send($supervisorEmployee, $supervisorDays ?? [$this->dayShift('2026-12-15'), $this->dayShift('2026-12-16')]);
+
+        foreach ($plans as $days) {
+            [$member] = $this->person();
+            $team->members()->attach($member->id);
+            $this->send($member, $days);
+        }
+
+        $this->app->forgetScopedInstances();
+        Notification::fake();
+
+        return [$team->fresh(), $requester, $supervisor];
+    }
+
+    /**
+     * An evening shift 16:00–23:00.
+     *
+     * @return array<string, mixed>
+     */
+    private function eveningShift(string $date): array
+    {
+        return [
+            'date' => $date, 'isWorkingDay' => true, 'isOnLeave' => false, 'isHoliday' => false,
+            'shift' => ['name' => 'Akşam', 'startTime' => '16:00', 'endTime' => '23:00', 'crossesMidnight' => false, 'netWorkingMinutes' => 420],
+            'intervals' => [['start' => '16:00', 'end' => '23:00', 'type' => 'WORK']],
+        ];
+    }
+
+    public function test_the_team_clock_runs_only_while_someone_of_the_team_works(): void
+    {
+        [$team, $requester] = $this->plannedTeam([[$this->dayShift('2026-12-15'), $this->dayShift('2026-12-16')]]);
+
+        // Opened at 07:00, before anyone starts: the clock starts at 08:30.
+        $ticket = app(TicketWorkflowService::class)->open($requester, $team, TaskPriorityEnum::Urgent, 'Turnike çalışmıyor.');
+        $cycle = $ticket->currentCycle;
+
+        [$response, $resolution] = Team::DEFAULT_SLA_MINUTES[TaskPriorityEnum::Urgent->value];
+        $this->assertEquals($this->at('2026-12-15 08:30')->addMinutes($response), $cycle->response_due_at);
+        // 08:30–12:00 is 210 minutes; the rest after lunch.
+        $this->assertEquals($resolution <= 210
+            ? $this->at('2026-12-15 08:30')->addMinutes($resolution)
+            : $this->at('2026-12-15 13:00')->addMinutes($resolution - 210), $cycle->resolution_due_at);
+    }
+
+    public function test_shifts_of_different_people_add_up(): void
+    {
+        [$team, $requester] = $this->plannedTeam([
+            [$this->dayShift('2026-12-15'), $this->dayShift('2026-12-16')],
+            [$this->eveningShift('2026-12-15'), $this->eveningShift('2026-12-16')],
+        ]);
+        $clock = $team->clock();
+        $calculator = app(WorkingTimeCalculator::class);
+
+        $this->assertInstanceOf(TeamClock::class, $clock);
+        // Lunch 12–13 is covered by nobody, 16–18 by both, 18–23 by the evening shift.
+        $this->assertFalse($calculator->runsAt($clock, $this->at('2026-12-15 12:30')));
+        $this->assertTrue($calculator->runsAt($clock, $this->at('2026-12-15 17:00')));
+        $this->assertTrue($calculator->runsAt($clock, $this->at('2026-12-15 22:00')));
+        $this->assertFalse($calculator->runsAt($clock, $this->at('2026-12-15 23:30')));
+        $this->assertFalse($calculator->runsAt($clock, $this->at('2026-12-16 03:00')));
+        // 08:30–12:00 + 13:00–23:00 = 210 + 600 minutes.
+        $this->assertSame(810, $calculator->workingMinutesBetween($this->at('2026-12-15 00:00'), $this->at('2026-12-16 00:00'), $clock));
+    }
+
+    public function test_someone_without_a_plan_works_on_the_team_calendar(): void
+    {
+        [$team, $requester] = $this->plannedTeam([[$this->dayShift('2026-12-15')]]);
+        $team->members()->attach(Employee::factory()->create(['status' => ActiveStatusEnum::ACTIVE])->id);
+        $this->app->forgetScopedInstances();
+
+        // No team calendar = around the clock: the unplanned person keeps it running.
+        $this->assertTrue(app(WorkingTimeCalculator::class)->runsAt($team->fresh()->clock(), $this->at('2026-12-15 03:00')));
+    }
+
+    public function test_a_day_hr_did_not_plan_follows_the_team_calendar(): void
+    {
+        $officeHours = WorkCalendar::factory()->create();
+        [$team] = $this->plannedTeam([[$this->dayShift('2026-12-15')]], [$this->dayShift('2026-12-15')]);
+        $team->update(['work_calendar_id' => $officeHours->id]);
+        $this->app->forgetScopedInstances();
+        $calculator = app(WorkingTimeCalculator::class);
+        $clock = $team->fresh()->clock();
+
+        // 16 December has no plan: the team's own office hours count.
+        $this->assertSame(
+            $calculator->workingMinutesBetween($this->at('2026-12-16 00:00'), $this->at('2026-12-17 00:00'), $officeHours),
+            $calculator->workingMinutesBetween($this->at('2026-12-16 00:00'), $this->at('2026-12-17 00:00'), $clock),
+        );
+    }
+
+    public function test_the_request_shows_that_no_time_passes_while_nobody_works(): void
+    {
+        [$team, $requester] = $this->plannedTeam([[$this->dayShift('2026-12-15')]]);
+        $ticket = app(TicketWorkflowService::class)->open($requester, $team, TaskPriorityEnum::Low, 'Klima.');
+
+        $summary = SlaSummary::for($ticket->fresh());
+        $this->assertSame('idle', $summary->state());
+        $this->assertStringStartsWith('Çalışma saati dışı', $summary->label());
+        $this->assertSame('gray', $summary->tone());
+
+        $this->travelTo($this->at('2026-12-15 10:00'));
+        $this->app->forgetScopedInstances();
+        $this->assertSame('running', SlaSummary::for($ticket->fresh())->state());
+    }
+
+    public function test_new_plans_move_open_deadlines_but_never_a_missed_one(): void
+    {
+        [$team, $requester] = $this->plannedTeam([[$this->dayShift('2026-12-15'), $this->dayShift('2026-12-16')]]);
+        $workflow = app(TicketWorkflowService::class);
+        $ticket = $workflow->open($requester, $team, TaskPriorityEnum::Low, 'Klima.');
+        $before = $ticket->currentCycle->resolution_due_at;
+
+        // HR adds an evening shift today: more working time, earlier deadline.
+        [$evening] = $this->person();
+        $team->members()->attach($evening->id);
+        $this->send($evening, [$this->eveningShift('2026-12-15'), $this->eveningShift('2026-12-16')]);
+
+        $this->assertSame(1, $workflow->refreshDeadlines());
+        $after = $ticket->fresh()->currentCycle->resolution_due_at;
+        $this->assertTrue($after->lessThan($before));
+        $this->assertEquals($after, $ticket->fresh()->sla_deadline);
+
+        $ticket->currentCycle->forceFill(['resolution_breached' => true])->save();
+        $this->assertSame(0, $workflow->refreshDeadlines());
+    }
+
+    public function test_the_assignee_off_shift_is_shown_as_standing(): void
+    {
+        [$team, $requester, $supervisor] = $this->plannedTeam([[$this->dayShift('2026-12-15')]]);
+        $workflow = app(TicketWorkflowService::class);
+        $tech = $team->members->first();
+        $ticket = $workflow->assign($workflow->open($requester, $team, TaskPriorityEnum::Low, 'Klima.'), $tech, $supervisor);
+
+        $this->actingAs($supervisor);
+        $supervisor->givePermissionTo(['view_any_team::ticket', 'view_team::ticket']);
+
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertSee('Vardiya dışı · süre durdu')
+            ->assertSee(__('ui.sla_idle_state'))
+            ->assertSee(__('ui.clock_team_shifts'));
     }
 }
