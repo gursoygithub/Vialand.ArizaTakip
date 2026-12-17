@@ -13,9 +13,11 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        // InitSeeder first: it creates the screens' permission rows, so
+        // PermissionSeeder's super_admin sync includes a new screen at once.
         $this->call([
-            PermissionSeeder::class,
             InitSeeder::class,
+            PermissionSeeder::class,
             HolidaySeeder::class,
         ]);
     }

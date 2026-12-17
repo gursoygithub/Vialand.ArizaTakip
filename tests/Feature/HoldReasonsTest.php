@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 use Mockery\MockInterface;
 use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 /**
@@ -182,5 +183,18 @@ class HoldReasonsTest extends TestCase
         $this->assertSame('awaiting_requester', $reasons[0]['value']);
         $this->assertSame('Onay bekleniyor', $reasons[3]['label']);
         $this->assertSame('Kimin onayının beklendiğini yazın.', $reasons[3]['note_hint']);
+    }
+
+    public function test_whoever_manages_ticket_types_gets_the_screen_once(): void
+    {
+        $typeAdmin = Role::findOrCreate('Tanım Yöneticisi', 'web');
+        $typeAdmin->givePermissionTo(Permission::findOrCreate('update_ticket::type', 'web'));
+        $other = Role::findOrCreate('Ekip Amiri', 'web');
+
+        (require database_path('migrations/2026_12_17_030000_grant_hold_reasons_to_ticket_type_managers.php'))->up();
+
+        $this->assertTrue($typeAdmin->fresh()->hasPermissionTo('view_any_hold::reason'));
+        $this->assertTrue($typeAdmin->fresh()->hasPermissionTo('update_hold::reason'));
+        $this->assertFalse($other->fresh()->hasPermissionTo('view_any_hold::reason'));
     }
 }
