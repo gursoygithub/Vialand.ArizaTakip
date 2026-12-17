@@ -364,7 +364,7 @@ class TicketWatchersTest extends TestCase
         $this->assertSame($this->requester->id, $ticket->watchers()->first()->pivot->added_by);
         $this->assertTrue(Ticket::visibleInTeamWorkflow($this->manager)->whereKey($ticket->id)->exists());
 
-        $history = $ticket->statusHistories()->latest('id')->first();
+        $history = $ticket->statusHistories()->reorder('id', 'desc')->first();
         $this->assertSame('watchers', $history->kind);
         $this->assertSame(__('ui.history_watchers_added', ['names' => $this->manager->employee->name]), $history->note);
 
@@ -455,7 +455,7 @@ class TicketWatchersTest extends TestCase
 
         $this->assertSame(0, $ticket->watchers()->count());
         $this->assertFalse(Ticket::visibleInTeamWorkflow($this->manager)->whereKey($ticket->id)->exists());
-        $this->assertSame(__('ui.history_watchers_removed', ['names' => $this->manager->employee->name]), $ticket->statusHistories()->latest('id')->value('note'));
+        $this->assertSame(__('ui.history_watchers_removed', ['names' => $this->manager->employee->name]), $ticket->statusHistories()->reorder('id', 'desc')->value('note'));
 
         Notification::fake();
         app(TicketCommentService::class)->addComment($ticket->fresh(), $this->requester, 'Ek bilgi.');

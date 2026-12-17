@@ -162,7 +162,7 @@ class TeamTicketNotificationsTest extends TestCase
 
     public function test_other_holds_only_inform_the_requester(): void
     {
-        $this->workflow()->hold($this->started(), $this->tech, HoldReasonEnum::AwaitingParts);
+        $this->workflow()->hold($this->started(), $this->tech, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
 
         $this->assertNotified($this->requester, TeamTicketEventEnum::Held, ['database']);
     }
@@ -234,7 +234,7 @@ class TeamTicketNotificationsTest extends TestCase
         TicketMute::create(['ticket_id' => $ticket->id, 'user_id' => $this->requester->id]);
         Notification::fake();
 
-        $ticket = $this->workflow()->hold($ticket, $this->tech, HoldReasonEnum::AwaitingParts);
+        $ticket = $this->workflow()->hold($ticket, $this->tech, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
         $ticket = $this->workflow()->resume($ticket, $this->tech);
         $this->workflow()->resolve($ticket, $this->tech);
 

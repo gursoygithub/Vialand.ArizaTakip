@@ -150,7 +150,7 @@ class PersonRecordsTest extends TestCase
 
         $this->actingAs($this->requester);
         $before = $this->workflow->assign($this->workflow->open($this->requester, $team, TaskPriorityEnum::High, 'Eski kayıtla tutulan iş.'), $old, $this->supervisor);
-        $before = $this->workflow->hold($this->workflow->startWork($before, $tech), $tech, HoldReasonEnum::AwaitingParts);
+        $before = $this->workflow->hold($this->workflow->startWork($before, $tech), $tech, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
         $after = $this->workflow->assign($this->workflow->open($this->requester, $team, TaskPriorityEnum::High, 'Yeni kayıtla tutulan iş.'), $new, $this->supervisor);
 
         $service = app(TeamPerformanceService::class);

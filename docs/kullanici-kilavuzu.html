@@ -73,13 +73,13 @@ footer{font-size:14px;color:var(--mute)}
     <h2>Bir talebin yolu</h2>
     <div class="route">
       <div class="st"><b>Açık</b><span>Talep ekibe ulaştı, süre başladı</span></div><div class="arrow">→</div>
-      <div class="st"><b>Atandı</b><span>Amir atadı ya da üye üzerine aldı</span></div><div class="arrow">→</div>
-      <div class="st"><b>Devam Ediyor</b><span>İşleme alındı, yanıt süresi durdu</span></div><div class="arrow">→</div>
+      <div class="st"><b>Atandı</b><span>Amir birine atadı</span></div><div class="arrow">→</div>
+      <div class="st"><b>Devam Ediyor</b><span>İşleme alındı ya da üye üzerine aldı; yanıt süresi durdu</span></div><div class="arrow">→</div>
       <div class="st"><b>Çözüldü</b><span>Talep sahibinin onayı bekleniyor</span></div><div class="arrow">→</div>
       <div class="st end"><b>Kapatıldı</b><span>Onaylandı ya da 3 gün sonra kendiliğinden</span></div>
     </div>
     <div class="side">
-      <div><b>Beklemede</b> · Devam Ediyor iken bekletilir; bu sırada süre işlemez.</div>
+      <div><b>Beklemede</b> · Devam Ediyor iken neden ve not yazılarak bekletilir; bu sırada süre işlemez.</div>
       <div><b>Çözülmedi</b> · Talep sahibi çözümü kabul etmezse talep Devam Ediyor'a döner.</div>
       <div><b>Yeniden Aç</b> · Kapandıktan sonra 7 gün içinde talep sahibi açabilir.</div>
       <div><b>İptal Edildi / Reddedildi</b> · Talep yapılmadan sonlanır.</div>
@@ -122,7 +122,7 @@ footer{font-size:14px;color:var(--mute)}
         <tr><td data-l="Kavram"><b>Talep tipi</b></td><td data-l="Anlamı">Talebin konusu: BT Destek, Teknik Arıza gibi. Her tip kendi ek alanlarını ve lokasyon kuralını getirir.</td></tr>
         <tr><td data-l="Kavram"><b>Ekip</b></td><td data-l="Anlamı">Talebi yapan grup. Bir amiri ve üyeleri vardır; üyeler farklı şirketlerden olabilir.</td></tr>
         <tr><td data-l="Kavram"><b>Öncelik</b></td><td data-l="Anlamı">Düşük, Orta, Yüksek, Acil. Talep açılırken seçilir ve sonradan değişmez; süre sözü buna göre verilir.</td></tr>
-        <tr><td data-l="Kavram"><b>Yanıt süresi</b></td><td data-l="Anlamı">Talebin ekibe ulaşmasından ilk kez <span class="btn">İşleme Al</span> denmesine kadar geçen süre.</td></tr>
+        <tr><td data-l="Kavram"><b>Yanıt süresi</b></td><td data-l="Anlamı">Talebin ekibe ulaşmasından işe ilk kez başlanmasına (<span class="btn">İşleme Al</span> ya da <span class="btn">Üzerime Al</span>) kadar geçen süre.</td></tr>
         <tr><td data-l="Kavram"><b>Çözüm süresi</b></td><td data-l="Anlamı">Talebin ekibe ulaşmasından <span class="btn">Çözüldü Yap</span> denmesine kadar geçen süre. Bekletilen süre sayılmaz.</td></tr>
         <tr><td data-l="Kavram"><b>SLA ihlali</b></td><td data-l="Anlamı">Sürenin aşılması. Kişi yalnızca talep kendisindeyken geçen süreden sorumludur; süresi, talep ona atandığında tam olarak başlar. Amirin beklettiği süre ekibe yazılır.</td></tr>
         <tr><td data-l="Kavram"><b>Bilgi verilecek kişiler</b></td><td data-l="Anlamı">Talebi açan kişinin eklediği kişiler (CC). Talebin tamamını görür, not yazabilir, önemli adımlarda bilgilendirilir. Yalnızca kurumsal e-postası olanlar eklenebilir. <b>Yöneticimi bilgilendir</b> kutusu İK'daki yöneticinizi buraya kendiliğinden ekler.</td></tr>
@@ -170,7 +170,7 @@ footer{font-size:14px;color:var(--mute)}
       <li>Kapanan talebi <b>7 gün</b> içinde <span class="btn">Yeniden Aç</span> ile açabilirsiniz; talep önce çözen kişiye döner.</li>
       <li>Ekip işe başlamadan önce talebinizi <span class="btn">İptal Et</span> ile geri çekebilirsiniz. İşe başlandıktan sonra iptal için ekip amirine yazın.</li>
     </ul>
-    <div class="note w">Ekip sizden bilgi beklediği için talebi bekletirse size bildirim gelir. Talebe not olarak cevap verin; ekip talebi devam ettirir.</div>
+    <div class="note w">Ekip sizden bilgi beklediği için talebi bekletirse size bildirim gelir. Talebe <span class="btn">Not Ekle</span> ile cevap verin: talep kendiliğinden devam eder, süre yeniden işler ve ekipteki kişiye haber gider.</div>
   </div>
 </section>
 
@@ -181,10 +181,10 @@ footer{font-size:14px;color:var(--mute)}
     <div class="scroll"><table class="stack">
       <thead><tr><th>Düğme</th><th>Ne zaman</th><th>Ne olur</th></tr></thead>
       <tbody>
-        <tr><td data-l="Düğme"><span class="btn">Üzerime Al</span></td><td data-l="Ne zaman">Talep Açık ve ekip buna izin veriyorsa</td><td data-l="Ne olur">Talep size atanır. Süre sıfırlanmaz.</td></tr>
-        <tr><td data-l="Düğme"><span class="btn">İşleme Al</span></td><td data-l="Ne zaman">Talep size Atandı iken</td><td data-l="Ne olur">Devam Ediyor olur. İlk seferde yanıt süresi durur.</td></tr>
-        <tr><td data-l="Düğme"><span class="btn">Beklet</span></td><td data-l="Ne zaman">Devam Ediyor iken, elinizde olmayan bir nedenle</td><td data-l="Ne olur">Süre durur. Neden seçmek zorunludur.</td></tr>
-        <tr><td data-l="Düğme"><span class="btn">Devam Et</span></td><td data-l="Ne zaman">Bekleme bittiğinde</td><td data-l="Ne olur">Süre kaldığı yerden devam eder.</td></tr>
+        <tr><td data-l="Düğme"><span class="btn">Üzerime Al</span></td><td data-l="Ne zaman">Talep Açık ve ekip buna izin veriyorsa</td><td data-l="Ne olur">Talep size atanır ve doğrudan Devam Ediyor olur; ayrıca İşleme Al demeniz gerekmez. Yanıt süresi durur, süre sıfırlanmaz.</td></tr>
+        <tr><td data-l="Düğme"><span class="btn">İşleme Al</span></td><td data-l="Ne zaman">Amir talebi size atadığında (Atandı)</td><td data-l="Ne olur">Devam Ediyor olur. İlk seferde yanıt süresi durur.</td></tr>
+        <tr><td data-l="Düğme"><span class="btn">Beklet</span></td><td data-l="Ne zaman">Devam Ediyor iken, elinizde olmayan bir nedenle</td><td data-l="Ne olur">Sizin ve ekibin süresi durur. Neden ve neyi beklediğinizi yazan not zorunludur.</td></tr>
+        <tr><td data-l="Düğme"><span class="btn">Devam Et</span></td><td data-l="Ne zaman">Bekleme bittiğinde</td><td data-l="Ne olur">Süre kaldığı yerden devam eder. Talep sahibinden bilgi bekleniyorsa, cevap yazınca talep kendiliğinden devam eder.</td></tr>
         <tr><td data-l="Düğme"><span class="btn">Çözüldü Yap</span></td><td data-l="Ne zaman">İş bittiğinde</td><td data-l="Ne olur">Çözüm konusunu (ve tip istiyorsa lokasyonu) seçersiniz; talep sahibinin onayına gider. Çözüm süresi burada ölçülür.</td></tr>
       </tbody>
     </table></div>
@@ -195,6 +195,7 @@ footer{font-size:14px;color:var(--mute)}
       <li>Dış firma bekleniyor</li>
       <li>Onay bekleniyor</li>
     </ul>
+    <p>Her bekletmede neyi ya da kimi beklediğinizi yazmanız gerekir (ör. "X firmasından kompresör, teslim 19.12"). Bekletme ekibin uyarı süresini (kurulumda 8 iş saati) geçerse amire bildirilir.</p>
     <div class="note">Talebi gerçekten beklemediğiniz bir anda bekletmeyin: bekletmeler geçmişte görünür ve raporlarda incelenir.</div>
   </div>
 </section>
@@ -269,7 +270,7 @@ footer{font-size:14px;color:var(--mute)}
     <p>Bildirimler sağ üstteki zil simgesine düşer; önemli olanlar e-posta ile de gelir. E-posta yalnızca kurumsal adresi olan kişilere gönderilir. Ayrıca <b>Gürsoy Ailem</b> uygulamasına telefon bildirimi, tarayıcıda izin verdiyseniz masaüstü bildirimi gelir; bildirime dokununca ilgili talep açılır. Telefon bildirimi için uygulamada kendi hesabınızla oturum açık olmalıdır. <b>Sistem › Bildirim Tercihlerim</b> ekranından bilgi amaçlı bildirimleri kapatabilirsiniz; size iş düşüren bildirimler (atama, sizden bilgi bekleme gibi) kapatılamaz.</p>
     <ul>
       <li><b>Amire</b>: yeni talep, başka ekipten aktarılan talep, ayrılan çalışandan havuza dönen talep, ihlal; atanmamış talepte süre uyarısı (varsayılan %80).</li>
-      <li><b>Atanan kişiye</b>: atama, yeniden açılma, çözülmedi bildirimi, süre uyarısı (varsayılan %80) ve ihlal.</li>
+      <li><b>Atanan kişiye</b>: atama, yeniden açılma, çözülmedi bildirimi, beklettiği talebe talep sahibinin cevabı, süre uyarısı (varsayılan %80) ve ihlal.</li>
       <li><b>Talep sahibine</b>: talep alındı, atandı, işleme alındı, sizden bilgi bekleniyor, çözüldü, reddedildi ya da iptal edildi.</li>
       <li><b>Bilgi verilecek kişilere</b> (yönetici dahil): talebe eklendiklerinde; talep açıldı, çözüldü, reddedildi ya da iptal edildi; yazılan notlar. Atama, işleme alma, bekletme, kapanma gibi adımlar bilgi amaçlıdır.</li>
       <li><b>Vekile</b>: vekalette seçilen ekiplerin amir bildirimleri, verenin seçtiği şekilde.</li>

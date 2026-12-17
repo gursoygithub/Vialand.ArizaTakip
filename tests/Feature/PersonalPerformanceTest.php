@@ -211,7 +211,7 @@ class PersonalPerformanceTest extends TestCase
     {
         $ticket = $this->workflow->startWork($this->give($this->open(), $this->ali), $this->ali);
         $this->wait(60);
-        $ticket = $this->workflow->hold($ticket, $this->ali, HoldReasonEnum::AwaitingParts);
+        $ticket = $this->workflow->hold($ticket, $this->ali, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
         $this->wait(600);
         $ticket = $this->workflow->resume($ticket, $this->ali);
         $this->wait(50);

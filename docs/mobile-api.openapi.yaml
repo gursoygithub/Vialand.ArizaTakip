@@ -207,10 +207,10 @@ paths:
 
         | action | Alanlar |
         |---|---|
-        | self_assign | – |
+        | self_assign | – (talep doğrudan Devam Ediyor olur) |
         | assign | `employee_id` (zorunlu, `/options` assignees), `note` |
         | start_work | – |
-        | hold | `reason` (zorunlu, `lookups.hold_reasons`), `note` (`awaiting_approval` ise zorunlu) |
+        | hold | `reason` (zorunlu, `lookups.hold_reasons`), `note` (zorunlu) |
         | resume | – |
         | resolve | `note` (zorunlu), `topic_id` (ekibin konusu varsa zorunlu), `area_id`, `sub_area_id` (tipe göre) |
         | confirm | `satisfaction` (1–5, isteğe bağlı), `comment` (puan 1–2 ise zorunlu) |

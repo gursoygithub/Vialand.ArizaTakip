@@ -10,6 +10,7 @@ use App\Enums\RejectionReasonEnum;
 use App\Enums\SlaCycleOutcomeEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TaskStatusEnum;
+use App\Enums\TeamTicketEventEnum;
 use App\Enums\UserStatusEnum;
 use App\Exceptions\TicketWorkflowException;
 use App\Filament\Resources\TeamTicketResource;
@@ -18,9 +19,13 @@ use App\Models\Team;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Models\WorkCalendar;
+use App\Notifications\TeamTicketNotification;
+use App\Notifications\TicketCommentNotification;
+use App\Services\TicketCommentService;
 use App\Services\TicketWorkflowService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 /**
@@ -169,10 +174,38 @@ class TicketWorkflowTest extends TestCase
 
     public function test_member_takes_a_ticket_from_the_pool(): void
     {
+        $this->travel(5)->minutes();
         $ticket = $this->workflow->selfAssign($this->open(), $this->tech2);
 
         $this->assertSame($this->tech2->employee->id, $ticket->employee_id);
         $this->assertTrue($ticket->currentAssignment->self_assigned);
+        // Taking it is starting on it: no stop at "Atandı", the response is in.
+        $this->assertSame(TaskStatusEnum::IN_PROGRESS, $ticket->status);
+        $this->assertNotNull($this->cycleOf($ticket)->responded_at);
+        $this->assertFalse($this->cycleOf($ticket)->response_breached);
+        $this->assertSame(
+            [TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS],
+            $ticket->statusHistories()->orderBy('id')->get()->map(fn ($history) => $history->to_status)->all(),
+        );
+    }
+
+    public function test_requester_hears_once_when_a_member_takes_the_ticket(): void
+    {
+        $ticket = $this->open();
+        Notification::fake();
+
+        $this->workflow->selfAssign($ticket, $this->tech2);
+
+        $events = Notification::sent($this->requester, TeamTicketNotification::class)->map(fn (TeamTicketNotification $notification) => $notification->event)->all();
+        $this->assertSame([TeamTicketEventEnum::Started], $events);
+    }
+
+    public function test_supervisor_assignment_still_waits_for_the_start(): void
+    {
+        $ticket = $this->workflow->assign($this->open(), $this->tech1->employee, $this->supervisor);
+
+        $this->assertSame(TaskStatusEnum::ASSIGNED, $ticket->status);
+        $this->assertNull($this->cycleOf($ticket)->responded_at);
     }
 
     public function test_pool_is_closed_when_the_team_disables_self_assign(): void
@@ -241,7 +274,7 @@ class TicketWorkflowTest extends TestCase
         $deadline = $this->cycleOf($ticket)->resolution_due_at;
 
         $this->travel(30)->minutes();
-        $ticket = $this->workflow->hold($ticket, $this->tech1, HoldReasonEnum::AwaitingParts);
+        $ticket = $this->workflow->hold($ticket, $this->tech1, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
         $this->assertSame(TaskStatusEnum::ON_HOLD, $ticket->status);
         $this->assertSame(HoldReasonEnum::AwaitingParts, $ticket->hold_reason);
 
@@ -253,6 +286,50 @@ class TicketWorkflowTest extends TestCase
         $this->assertEquals($deadline->addMinutes(500), $cycle->resolution_due_at);
         $this->assertFalse($cycle->resolution_breached);
         $this->assertSame(500, $ticket->total_on_hold_minutes);
+    }
+
+    public function test_every_hold_says_what_it_waits_for(): void
+    {
+        foreach (HoldReasonEnum::cases() as $reason) {
+            try {
+                $this->workflow->hold($this->openAssignedAndStarted(), $this->tech1, $reason, '  ');
+                $this->fail("A note is required for {$reason->value}.");
+            } catch (TicketWorkflowException $exception) {
+                $this->assertSame(__('ui.workflow_reason_required'), $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_requester_answer_puts_the_request_back_to_work(): void
+    {
+        $ticket = $this->workflow->hold($this->openAssignedAndStarted(), $this->tech1, HoldReasonEnum::AwaitingRequester, 'Hangi turnike?');
+        $this->travel(90)->minutes();
+        Notification::fake();
+
+        app(TicketCommentService::class)->addComment($ticket, $this->requester, 'B kapısındaki turnike.');
+
+        $ticket->refresh();
+        $this->assertSame(TaskStatusEnum::IN_PROGRESS, $ticket->status);
+        $this->assertNull($ticket->hold_reason);
+        $this->assertSame(90, $this->cycleOf($ticket)->paused_minutes);
+        $this->assertNull($this->cycleOf($ticket)->paused_since);
+        $this->assertSame(__('ui.history_requester_replied'), $ticket->statusHistories()->reorder('id', 'desc')->value('note'));
+
+        Notification::assertSentTo($this->tech1, TeamTicketNotification::class,
+            fn (TeamTicketNotification $notification): bool => $notification->event === TeamTicketEventEnum::RequesterReplied
+                && $notification->note === 'B kapısındaki turnike.');
+        Notification::assertNotSentTo($this->tech1, TicketCommentNotification::class);
+    }
+
+    public function test_other_holds_and_other_writers_do_not_resume(): void
+    {
+        $parts = $this->workflow->hold($this->openAssignedAndStarted(), $this->tech1, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
+        app(TicketCommentService::class)->addComment($parts, $this->requester, 'Ne zaman gelir?');
+        $this->assertSame(TaskStatusEnum::ON_HOLD, $parts->fresh()->status);
+
+        $asked = $this->workflow->hold($this->openAssignedAndStarted(), $this->tech1, HoldReasonEnum::AwaitingRequester, 'Hangi turnike?');
+        app(TicketCommentService::class)->addComment($asked, $this->supervisor, 'Talep sahibine telefonla da sordum.');
+        $this->assertSame(TaskStatusEnum::ON_HOLD, $asked->fresh()->status);
     }
 
     // ── Resolution, confirmation, auto-close ────────────────────────────
@@ -540,7 +617,7 @@ class TicketWorkflowTest extends TestCase
     {
         $ticket = $this->openAssignedAndStarted();
         $this->travel(30)->minutes();
-        $ticket = $this->workflow->hold($ticket, $this->tech1, HoldReasonEnum::AwaitingParts);
+        $ticket = $this->workflow->hold($ticket, $this->tech1, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
 
         $this->travel(300)->minutes();
 

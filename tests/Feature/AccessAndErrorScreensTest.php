@@ -104,7 +104,7 @@ class AccessAndErrorScreensTest extends TestCase
         $user->givePermissionTo('widget_RequestOverviewStats');
 
         $this->assertTrue(RequestOverviewStats::canView());
-        $this->assertFalse(\App\Filament\Widgets\RequestsByStatusChart::canView());
+        $this->assertFalse(RequestsByStatusChart::canView());
     }
 
     public function test_super_admin_sees_every_widget_even_before_its_permission_exists(): void
@@ -256,6 +256,9 @@ class AccessAndErrorScreensTest extends TestCase
             ->mountAction('hold')
             ->assertSee(__('ui.hold_after_breach_note'))
             ->setActionData(['reason' => HoldReasonEnum::AwaitingParts->value])
+            ->callMountedAction()
+            ->assertHasActionErrors(['note' => 'required'])
+            ->setActionData(['reason' => HoldReasonEnum::AwaitingParts->value, 'note' => 'Kompresör bekleniyor.'])
             ->callMountedAction()
             ->assertHasNoActionErrors();
     }

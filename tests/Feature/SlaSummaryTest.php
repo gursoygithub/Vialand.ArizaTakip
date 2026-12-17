@@ -169,7 +169,7 @@ class SlaSummaryTest extends TestCase
 
     public function test_the_deadline_stands_still_while_on_hold(): void
     {
-        $ticket = $this->workflow->hold($this->started(), $this->tech, HoldReasonEnum::AwaitingParts);
+        $ticket = $this->workflow->hold($this->started(), $this->tech, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
         $before = $this->payload($ticket);
 
         $this->travel(30)->hours();

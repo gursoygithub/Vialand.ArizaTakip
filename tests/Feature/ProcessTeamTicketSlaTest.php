@@ -109,7 +109,7 @@ class ProcessTeamTicketSlaTest extends TestCase
     {
         $ticket = $this->workflow->startWork($this->workflow->assign($this->open(), $this->tech->employee, $this->supervisor), $this->tech);
         $this->travel(60)->minutes();
-        $this->workflow->hold($ticket, $this->tech, HoldReasonEnum::AwaitingVendor);
+        $this->workflow->hold($ticket, $this->tech, HoldReasonEnum::AwaitingVendor, 'Servis firması bekleniyor.');
 
         $this->travel(600)->minutes();
         $this->runJob();

@@ -32,7 +32,13 @@ class TicketCommentService
             'note' => $note,
         ]);
 
-        $participants = $this->participants($ticket, $by);
+        // The requester's answer to "sizden bilgi bekleniyor" puts the
+        // request back to work; the assignee hears that (with the answer)
+        // instead of a plain "yeni not".
+        $resumed = app(TicketWorkflowService::class)->resumeOnRequesterReply($ticket, $by, $note);
+
+        $participants = $this->participants($resumed ?? $ticket, $by)
+            ->when($resumed !== null, fn (Collection $users) => $users->reject(fn (User $user): bool => app(TicketWorkflowService::class)->isAssignee($resumed, $user)));
         $notification = new TicketCommentNotification($ticket, $by, $note);
         $participants->each(fn (User $user) => $user->notify(clone $notification));
 

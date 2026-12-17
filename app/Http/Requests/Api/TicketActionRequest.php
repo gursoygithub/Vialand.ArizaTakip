@@ -31,7 +31,7 @@ class TicketActionRequest extends FormRequest
             Actions::ASSIGN => ['employee_id' => ['required', 'integer'], 'note' => ['nullable', ...$text]],
             Actions::HOLD => [
                 'reason' => ['required', Rule::enum(HoldReasonEnum::class)],
-                'note' => [Rule::requiredIf($this->input('reason') === HoldReasonEnum::AwaitingApproval->value), 'nullable', ...$text],
+                'note' => ['required', ...$text],
             ],
             Actions::RESOLVE => [
                 'note' => ['required', ...$text],

@@ -303,7 +303,13 @@ class TicketWorkflowService
 
         $this->ensureCanWorkInTeam($team, $employee);
 
-        return $this->handTo($ticket, $employee, $actor, selfAssigned: true);
+        // Taking it oneself means starting on it: one step, so nobody stops
+        // at "Atandı" thinking the work has begun. The requester hears once
+        // ("işleme alındı"), not "atandı" right before it.
+        return DB::transaction(fn (): Ticket => $this->startWork(
+            $this->handTo($ticket, $employee, $actor, selfAssigned: true),
+            $actor,
+        ));
     }
 
     // ── Work ────────────────────────────────────────────────────────────
@@ -339,9 +345,9 @@ class TicketWorkflowService
         $this->ensureAssignee($ticket, $actor);
         $this->ensureStatus($ticket, [TaskStatusEnum::IN_PROGRESS]);
 
-        if ($reason === HoldReasonEnum::AwaitingApproval) {
-            $this->ensureReason((string) $note);
-        }
+        // What or whom the request waits for: the clock stops, so it is
+        // always written down.
+        $this->ensureReason((string) $note);
 
         return DB::transaction(function () use ($ticket, $actor, $reason, $note): Ticket {
             $now = CarbonImmutable::now();
@@ -364,6 +370,34 @@ class TicketWorkflowService
 
             return $this->moveTo($ticket, TaskStatusEnum::ON_HOLD, $actor, trim($reason->getLabel().' '.($note ?? '')), $cycle,
                 TeamTicketEventEnum::Held, ['hold_reason' => $reason, 'note' => $note]);
+        });
+    }
+
+    /**
+     * The requester answers a request held for their information: it goes
+     * on by itself and the clock runs again, so it cannot stay on hold once
+     * the answer is in. Other holds wait for the assignee's "Devam Et".
+     */
+    public function resumeOnRequesterReply(Ticket $ticket, User $requester, ?string $reply = null): ?Ticket
+    {
+        if ($ticket->status !== TaskStatusEnum::ON_HOLD
+            || $ticket->hold_reason !== HoldReasonEnum::AwaitingRequester
+            || ! $this->isRequester($ticket, $requester)
+            || $this->isAssignee($ticket, $requester)) {
+            return null;
+        }
+
+        return DB::transaction(function () use ($ticket, $requester, $reply): Ticket {
+            $now = CarbonImmutable::now();
+            $cycle = $this->cycle($ticket);
+            $paused = $this->unpause($cycle, $now);
+
+            $ticket->hold_reason = null;
+            $ticket->on_hold_since = null;
+            $ticket->total_on_hold_minutes = (int) $ticket->total_on_hold_minutes + $paused;
+
+            return $this->moveTo($ticket, TaskStatusEnum::IN_PROGRESS, $requester, __('ui.history_requester_replied'), $cycle,
+                TeamTicketEventEnum::RequesterReplied, ['note' => $reply]);
         });
     }
 
@@ -928,7 +962,7 @@ class TicketWorkflowService
             $line = $previous ? "{$previous} → {$employee->name}" : $employee->name;
 
             return $this->moveTo($ticket, TaskStatusEnum::ASSIGNED, $actor, trim($line.($note ? "\n".$note : '')), $cycle,
-                TeamTicketEventEnum::Assigned, ['note' => $note]);
+                $selfAssigned ? null : TeamTicketEventEnum::Assigned, ['note' => $note]);
         });
     }
 

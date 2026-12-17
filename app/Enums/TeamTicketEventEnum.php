@@ -31,6 +31,7 @@ enum TeamTicketEventEnum: string
     case ExemptionRequested = 'exemption_requested';
     case ExemptionDecided = 'exemption_decided';
     case WatcherAdded = 'watcher_added';
+    case RequesterReplied = 'requester_replied';
 
     public const AUDIENCE_REQUESTER = 'requester';
 
@@ -99,6 +100,7 @@ enum TeamTicketEventEnum: string
             self::SlaBreached, self::ResponseBreached, self::SlaEscalated => 'heroicon-o-fire',
             self::ExemptionRequested, self::ExemptionDecided => 'heroicon-o-scale',
             self::WatcherAdded => 'heroicon-o-eye',
+            self::RequesterReplied => 'heroicon-o-chat-bubble-left-ellipsis',
         };
     }
 }

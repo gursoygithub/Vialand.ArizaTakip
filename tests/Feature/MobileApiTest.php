@@ -367,7 +367,8 @@ class MobileApiTest extends TestCase
         $this->api('POST', "{$path}/assign", '22222222220', ['employee_id' => $this->techPerson->id])->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::ASSIGNED->value);
         $this->api('POST', "{$path}/start_work", '33333333330')->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::IN_PROGRESS->value);
         $this->api('POST', "{$path}/hold", '33333333330', ['reason' => 'awaiting_approval'])->assertStatus(422)->assertJsonValidationErrors(['note']);
-        $this->api('POST', "{$path}/hold", '33333333330', ['reason' => 'awaiting_parts'])->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::ON_HOLD->value);
+        $this->api('POST', "{$path}/hold", '33333333330', ['reason' => 'awaiting_parts'])->assertStatus(422)->assertJsonValidationErrors(['note']);
+        $this->api('POST', "{$path}/hold", '33333333330', ['reason' => 'awaiting_parts', 'note' => 'Kompresör bekleniyor.'])->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::ON_HOLD->value);
         $this->api('POST', "{$path}/resume", '33333333330')->assertOk();
         $this->api('POST', "{$path}/comment", '11111111110', ['note' => 'Ne zaman biter?'])->assertOk();
         $this->api('POST', "{$path}/resolve", '33333333330', ['note' => 'Parça değişti.'])->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::RESOLVED->value);

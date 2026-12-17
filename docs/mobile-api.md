@@ -349,16 +349,16 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 
 | action | Buton | Gövde |
 |---|---|---|
-| `self_assign` | Üzerime Al | – |
+| `self_assign` | Üzerime Al (talep doğrudan Devam Ediyor olur; ayrıca `start_work` gerekmez) | – |
 | `assign` | Ata | `employee_id` ✔ (`options.assignees`; `signed_in: false` olan kişi sisteme hiç girmemiştir, `label` bunu "⚠ henüz giriş yapmadı" diye gösterir; `label` İK çalışma planına göre "· vardiya dışı · sonraki vardiya yarın 08:30" ya da "· izinde" ekini de taşır, olduğu gibi gösterin; o gün tam gün izinde olan kişi listede hiç gelmez), `note` |
 | `start_work` | İşleme Al | – |
-| `hold` | Beklet | `reason` ✔ (`hold_reasons`), `note` (`awaiting_approval` ise ✔) |
+| `hold` | Beklet | `reason` ✔ (`hold_reasons`), `note` ✔ (neyin beklendiği) |
 | `resume` | Devam Et | – |
 | `resolve` | Çözüldü | `note` ✔, `topic_id` (`topic_required` ise ✔; liste talep tipine göre gelir), `area_id`, `sub_area_id` |
 | `confirm` | Onayla | `satisfaction` (1–5, isteğe bağlı), `comment` (puan 1 ya da 2 ise ✔) |
 | `reject_resolution` | Çözümü Reddet | `reason` ✔ |
 | `reopen` | Yeniden Aç | `reason` ✔ |
-| `comment` | Not Ekle | `note` ✔ |
+| `comment` | Not Ekle (talep sahibi "bilgi bekleniyor" ile bekletilen talebe yazarsa talep kendiliğinden Devam Ediyor olur) | `note` ✔ |
 | `transfer` | Aktar | `team_id` ✔ (`options.transfer_teams`), `reason` ✔ |
 | `reject` | Reddet | `reason` ✔ (`rejection_reasons`), `note` |
 | `request_exemption` | SLA Muafiyeti İste | `reason` ✔ (`exemption_reasons`), `note` ✔ |
@@ -400,6 +400,7 @@ Gelen bildirimin `data` alanı (tüm değerler metindir):
 | `opened`, `transferred`, `returned_to_pool` | Amir | Yeni / aktarılan / havuza dönen talep |
 | `assigned`, `resolution_rejected`, `reopened` | Sorumlu (yeniden açılanda sorumlu yoksa amir) | Atandı / çözüm kabul edilmedi / yeniden açıldı |
 | `held`, `resolved`, `rejected`, `cancelled` | Talep sahibi | Bilgi bekleniyor / çözüldü / reddedildi / iptal |
+| `requester_replied` | Sorumlu | "Talep sahibinden bilgi bekleniyor" ile beklettiği talebe talep sahibi not yazdı; talep kendiliğinden devam ediyor |
 | `comment` | Talebin ilgilileri | Yeni not |
 | `watcher_added` | Talebe eklenen kişi | Bilgi verilecek kişi olarak eklendi |
 

@@ -467,7 +467,7 @@ class MobilePushTest extends TestCase
         $this->sweep();
         $this->assertSame(['EKIP UYESI:sla_resolution_risk'], $this->queued());
 
-        $ticket = $workflow->hold($ticket, $this->tech, HoldReasonEnum::AwaitingParts);
+        $ticket = $workflow->hold($ticket, $this->tech, HoldReasonEnum::AwaitingParts, 'Kompresör bekleniyor.');
         $this->travel(5)->hours();
         $this->sweep();
         $workflow->resume($ticket, $this->tech);

@@ -135,6 +135,9 @@ class TeamTicketNotifier
             TeamTicketEventEnum::ExemptionDecided => [
                 [$context['requester'] ?? null, 'important', false],
             ],
+            TeamTicketEventEnum::RequesterReplied => [
+                [$assignee, 'action', true],
+            ],
             TeamTicketEventEnum::WatcherAdded => collect($context['recipients'] ?? [])
                 ->map(fn (User $user): array => [$user, 'important', true, null, TeamTicketEventEnum::AUDIENCE_WATCHER])
                 ->all(),

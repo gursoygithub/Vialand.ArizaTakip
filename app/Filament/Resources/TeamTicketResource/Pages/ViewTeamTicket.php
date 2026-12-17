@@ -93,6 +93,24 @@ class ViewTeamTicket extends ViewRecord
         ];
     }
 
+    /**
+     * What holding means, said before it is done; after a breach also that
+     * holding does not lift it.
+     */
+    private function holdRules(): string
+    {
+        $ticket = $this->ticket();
+        $alert = (int) ($ticket->team?->hold_alert_minutes ?? 0);
+        $rules = $alert > 0
+            ? __('ui.hold_rules', ['hours' => rtrim(rtrim(number_format($alert / 60, 1, ',', ''), '0'), ',')])
+            : __('ui.hold_rules_no_alert');
+        $cycle = $ticket->currentCycle;
+
+        return $cycle && ($cycle->resolution_breached || $cycle->resolution_due_at?->isPast())
+            ? $rules.' '.__('ui.hold_after_breach_note')
+            : $rules;
+    }
+
     private function allows(string $action): bool
     {
         return app(TicketActionRules::class)->allows($action, $this->ticket(), auth()->user());
@@ -173,6 +191,7 @@ class ViewTeamTicket extends ViewRecord
                 ->color('primary')
                 ->visible(fn (): bool => $this->allows(TicketActionRules::SELF_ASSIGN))
                 ->requiresConfirmation()
+                ->modalDescription(__('ui.self_assign_confirm'))
                 ->action(fn () => $this->run(fn ($wf, $user) => $wf->selfAssign($ticket, $user), __('ui.action_done'))),
 
             Action::make('assign')
@@ -206,18 +225,19 @@ class ViewTeamTicket extends ViewRecord
                 ->icon('heroicon-o-pause')
                 ->color('gray')
                 ->visible(fn (): bool => $this->allows(TicketActionRules::HOLD))
-                ->modalDescription(fn (): ?string => ($cycle = $this->ticket()->currentCycle) && ($cycle->resolution_breached || $cycle->resolution_due_at?->isPast())
-                    ? __('ui.hold_after_breach_note')
-                    : null)
+                ->modalDescription(fn (): string => $this->holdRules())
                 ->form([
                     Forms\Components\Select::make('reason')
                         ->label(__('ui.hold_reason'))
                         ->options(HoldReasonEnum::class)
                         ->live()
                         ->required(),
-                    $this->reasonField('note', required: false)
-                        ->required(fn (Forms\Get $get): bool => $get('reason') === HoldReasonEnum::AwaitingApproval->value)
-                        ->helperText(fn (Forms\Get $get): ?string => $get('reason') === HoldReasonEnum::AwaitingApproval->value ? __('ui.hold_approval_note_help') : null),
+                    $this->reasonField('note')
+                        ->helperText(fn (Forms\Get $get): string => match ($get('reason')) {
+                            HoldReasonEnum::AwaitingApproval->value => __('ui.hold_approval_note_help'),
+                            HoldReasonEnum::AwaitingRequester->value => __('ui.hold_requester_note_help'),
+                            default => __('ui.hold_note_help'),
+                        }),
                 ])
                 ->action(fn (array $data) => $this->run(
                     fn ($wf, $user) => $wf->hold($ticket, $user, HoldReasonEnum::from($data['reason']), $data['note'] ?? null),

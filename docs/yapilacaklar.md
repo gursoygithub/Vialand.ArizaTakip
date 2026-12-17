@@ -22,6 +22,7 @@ Talep Yönetim Sistemi · 17 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 | İş | Kimde | Not |
 |---|---|---|
 | Uygulama her açılışta ve token yenilendiğinde cihazı GYS'ye yeniden kaydetsin, çıkışta silsin | GYS mobil ekibi | Hesap değiştirince bildirim eski hesaba gidiyordu; çıkış-giriş ile düzeldi |
+| `self_assign` artık talebi Devam Ediyor yapar; `hold` için `note` zorunlu; yeni bildirim tipi `requester_replied` | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | Talep ekranında `add_watchers` / `remove_watcher` adımları ve geçmişte `kind` = `watchers` satırları | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | Talep formuna "Yöneticimi bilgilendir" kutusu (`/me` → `managers`, gönderirken `notify_manager`) ve göndermeden önce kısa onay | GYS mobil ekibi (Murat) | `docs/mobile-api.md`; eski uygulama çalışmaya devam eder, alan isteğe bağlı |
 | Vardiya belgesindeki 5 sorunun cevabı | GYS | `docs/vardiya-entegrasyonu.md` |
@@ -37,6 +38,7 @@ Talep Yönetim Sistemi · 17 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 
 ## Tamamlananlar (son günler)
 
+- **Üzerime Al** tek adım: talep doğrudan Devam Ediyor, yanıt süresi durur; talep sahibine tek bildirim. **Beklet**: her nedende not zorunlu, pencerede kural yazıyor; "talep sahibinden bilgi" bekletmesinde talep sahibi not yazınca talep kendiliğinden devam eder (17.12).
 - Talep sürerken **Kişi Ekle / Kişi Çıkar** (talep sahibi ve amir; geçmişte görünür, eklenene bildirim). Bildirim metinleri okuyana göre: talep sahibi "Talebiniz alındı", CC "Bilgilendirildiğiniz yeni talep" (önceden herkese "Ekibinize yeni talep, atayın" gidiyordu). CC satırındaki fazla "—" kalktı (17.12).
 - Talep açarken **onay ekranı** (tip, ekip, öncelik, bilgilendirilecekler) ve **"Yöneticimi bilgilendir"** (İK'daki yönetici CC olur; mobil API'de `notify_manager`, `/me` içinde `managers`). Kılavuz ve performans PDF'i güncellendi (17.12).
 - Production ayar kontrolü: ilk çıkış test kısıtıyla, push log'u ayrı dosyada (`push-*.log`) (16.12).
