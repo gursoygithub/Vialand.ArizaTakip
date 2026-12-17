@@ -126,7 +126,7 @@ Durum değerleri: 10 Açık, 11 Atandı, 12 Devam Ediyor, 13 Çözüldü, 14 Kap
 
 ```json
 "approval": { "levels": 2, "steps": [
-  { "level": 1, "status": "approved", "approvers": ["AYŞE ŞEF"], "decided_by": "AYŞE ŞEF", "on_behalf_of": null, "decided_at": "2026-12-17T10:05:00+03:00", "note": "Uygundur" },
+  { "level": 1, "status": "approved", "approvers": ["AYŞE ŞEF"], "decided_by": "AYŞE ŞEF", "on_behalf_of": null, "overridden": false, "decided_at": "2026-12-17T10:05:00+03:00", "note": "Uygundur" },
   { "level": 2, "status": "pending", "approvers": ["MEHMET DİREKTÖR"], "decided_by": null, "on_behalf_of": null, "decided_at": null, "note": null }
 ] }
 ```
@@ -380,6 +380,7 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 | `cancel` | İptal Et | `reason` ✔ |
 | `approve` | Onayla (onaycı ya da vekili) | `note` – , `escalate` – (true: 1. kademe onaycı talebi üst onaya da gönderir) |
 | `decline_approval` | Reddet (onaycı ya da vekili) | `reason` ✔ |
+| `override_approval` | Onaycı adına karar ver ("Yönetici müdahalesi" yetkisi) | `decision` ✔ (`approve` / `decline`), `reason` ✔, `escalate` – |
 | `release` | Havuza Bırak (talebi tutan kişi ya da amir; Atandı veya Devam Ediyor iken) | `reason` ✔ |
 | `add_watchers` | Kişi Ekle (talep sahibi ve amir, talep sonuçlanmadan) | `watchers[]` (`/watcher-candidates`), `notify_manager` (yalnızca talep sahibi: `/me` içindeki `managers` eklenir); en az biri ✔ |
 | `remove_watcher` | Kişi Çıkar (aynı kişiler) | `employee_id` ✔ (talep detayındaki `watchers`); CC zorunlu tipte son kişi çıkarılamaz |
@@ -422,6 +423,7 @@ Gelen bildirimin `data` alanı (tüm değerler metindir):
 | `comment` | Talebin ilgilileri | Yeni not |
 | `watcher_added` | Talebe eklenen kişi | Bilgi verilecek kişi olarak eklendi |
 | `approval_requested`, `approval_reminder` | Onaycı (ve vekili) | Onayını bekleyen talep / bir iş günü sonra günlük hatırlatma |
+| `approval_overridden` | Asıl onaycı | Talep onun yerine yönetici müdahalesiyle karara bağlandı |
 | `approval_approved`, `approval_declined` | Talep sahibi | Talep onaylandı ve ekibe ulaştı / onaylanmadı (gerekçe) |
 
 Uyarı eşiği panelden ayarlanır (varsayılan %80); uygulamada sabit yazmayın, `sla.tone` = `warning` aynı eşiği izler.

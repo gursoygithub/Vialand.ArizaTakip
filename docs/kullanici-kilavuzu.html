@@ -235,6 +235,7 @@ footer{font-size:14px;color:var(--mute)}
     <h2>Onaycılar (yöneticiler)</h2>
     <p>Biriminizden onay isteyen bir talep açıldığında size bildirim (e-posta ve telefon) gelir. <b>Talepler › Onayımı Bekleyenler</b> sekmesinde talepleri görürsünüz. Talebi açıp <span class="btn">Onayla</span> ya da <span class="btn">Reddet</span> deyin (ret için gerekçe zorunlu). 1. kademe onaycıysanız gerekli gördüğünüzde <b>Üst onaya da gönder</b> ile talebi bir üst yöneticinin onayına da gönderebilirsiniz. Karar vermeden önce <span class="btn">Not Ekle</span> ile talep sahibine soru sorabilirsiniz.</p>
     <p>Bir iş gününden uzun süre karar verilmezse günde bir hatırlatma gelir. İzne çıkacaksanız <b>Vekaletler</b> ekranından "Talep onayı" yetkisini birine verin; sistem onayı kendiliğinden kimseye devretmez. Panele giremiyorsanız sistem yöneticisi sizin adınıza vekalet verebilir. Aynı kişi iki kademenin de onaycısıysa bir kez onaylaması yeter.</p>
+    <p><b>Yönetici müdahalesi:</b> Onaycıya ulaşılamıyor ve talep bekleyemiyorsa, "Yönetici müdahalesi" yetkisi olan kişi talep sayfasında <span class="btn">Onaycı Adına Karar Ver</span> ile onaylar ya da reddeder. Gerekçe zorunludur; kayıtta "yönetici müdahalesi" olarak görünür ve asıl onaycıya bildirim gider. Kimse kendi talebine müdahale edemez. Mümkünse önce vekalet tercih edilmelidir.</p>
   </div>
 </section>
 
@@ -266,17 +267,19 @@ footer{font-size:14px;color:var(--mute)}
       </tbody>
     </table></div>
     <h3>Önemli yetkiler</h3>
+    <p>Roller ekranında <b>Özel yetkiler</b> sekmesinde Türkçe adlarıyla görünürler; altındaki kod yalnızca başvuru içindir.</p>
     <div class="scroll"><table class="stack">
       <thead><tr><th>Yetki</th><th>Verdiği hak</th></tr></thead>
       <tbody>
-        <tr><td data-l="Yetki"><code>ticket.view.all</code></td><td data-l="Verdiği hak">Tüm talepleri görmek</td></tr>
-        <tr><td data-l="Yetki"><code>ticket.view.company</code></td><td data-l="Verdiği hak">Kendi şirketinin çalışanlarının taleplerini görmek</td></tr>
-        <tr><td data-l="Yetki"><code>ticket.sla.escalation</code></td><td data-l="Verdiği hak">İhlali 4 saati geçen açık taleplerde bildirim almak</td></tr>
-        <tr><td data-l="Yetki"><code>sla.exemption.approve</code></td><td data-l="Verdiği hak">Muafiyet isteklerine karar vermek</td></tr>
-        <tr><td data-l="Yetki"><code>ticket.export</code></td><td data-l="Verdiği hak">Performans raporunu dışa aktarmak</td></tr>
-        <tr><td data-l="Yetki"><code>system.alerts.receive</code></td><td data-l="Verdiği hak">Yedek ve İK veri akışı hatalarında uyarı almak</td></tr>
-        <tr><td data-l="Yetki"><code>delegation.grant</code></td><td data-l="Verdiği hak">Kendi amirlik ve onay yetkilerini bir süre için başkasına vermek (vekalet)</td></tr>
-        <tr><td data-l="Yetki"><code>ticket.approval.fallback</code></td><td data-l="Verdiği hak">Yedek onaycı: İK'da yöneticisi bulunamayan kişilerin onay isteyen taleplerine karar vermek (kimse yoksa sistem yöneticisi karar verir; kurulum bunu uyarır)</td></tr>
+        <tr><td data-l="Yetki"><b>Tüm talepleri görme</b><br><code>ticket.view.all</code></td><td data-l="Verdiği hak">Tüm talepleri görmek</td></tr>
+        <tr><td data-l="Yetki"><b>Kendi şirketinin taleplerini görme</b><br><code>ticket.view.company</code></td><td data-l="Verdiği hak">Kendi şirketinin çalışanlarının taleplerini görmek</td></tr>
+        <tr><td data-l="Yetki"><b>SLA ihlali üst bildirimi alma</b><br><code>ticket.sla.escalation</code></td><td data-l="Verdiği hak">İhlali 4 saati geçen açık taleplerde bildirim almak</td></tr>
+        <tr><td data-l="Yetki"><b>SLA muafiyetine karar verme</b><br><code>sla.exemption.approve</code></td><td data-l="Verdiği hak">Muafiyet isteklerine karar vermek</td></tr>
+        <tr><td data-l="Yetki"><b>Performans raporunu indirme</b><br><code>ticket.export</code></td><td data-l="Verdiği hak">Performans raporunu dışa aktarmak</td></tr>
+        <tr><td data-l="Yetki"><b>Sistem uyarılarını alma</b><br><code>system.alerts.receive</code></td><td data-l="Verdiği hak">Yedek ve İK veri akışı hatalarında uyarı almak</td></tr>
+        <tr><td data-l="Yetki"><b>Vekalet verebilme</b><br><code>delegation.grant</code></td><td data-l="Verdiği hak">Kendi amirlik ve onay yetkilerini bir süre için başkasına vermek (vekalet)</td></tr>
+        <tr><td data-l="Yetki"><b>Yönetici müdahalesi</b><br><code>ticket.approval.override</code></td><td data-l="Verdiği hak">Yönetici müdahalesi: onay bekleyen talebi onaycısı yerine, gerekçeyle karara bağlamak (kayıtta açıkça görünür)</td></tr>
+        <tr><td data-l="Yetki"><b>Yedek onaycı</b><br><code>ticket.approval.fallback</code></td><td data-l="Verdiği hak">Yedek onaycı: İK'da yöneticisi bulunamayan kişilerin onay isteyen taleplerine karar vermek (kimse yoksa sistem yöneticisi karar verir; kurulum bunu uyarır)</td></tr>
       </tbody>
     </table></div>
   </div>

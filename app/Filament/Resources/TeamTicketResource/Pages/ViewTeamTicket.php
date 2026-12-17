@@ -118,9 +118,11 @@ class ViewTeamTicket extends ViewRecord
                         TicketApproval::PENDING => 'warning',
                         default => 'gray',
                     },
-                    'who' => $approval->isPending() || $decider === null
-                        ? __('ui.approval_candidates', ['names' => $candidates ?: __('ui.approval_admins')])
-                        : $decider.($approval->onBehalfOf ? ' ('.__('ui.history_on_behalf_short', ['for' => $approval->onBehalfOf->name]).')' : ''),
+                    'who' => match (true) {
+                        $approval->isPending() || $decider === null => __('ui.approval_candidates', ['names' => $candidates ?: __('ui.approval_admins')]),
+                        $approval->overridden => $decider.' · '.__('ui.approval_overridden').' ('.__('ui.approval_candidates', ['names' => $candidates]).')',
+                        default => $decider.($approval->onBehalfOf ? ' ('.__('ui.history_on_behalf_short', ['for' => $approval->onBehalfOf->name]).')' : ''),
+                    },
                     'at' => $approval->decided_at?->translatedFormat('d M Y H:i'),
                     'note' => $approval->note,
                 ];
@@ -397,6 +399,32 @@ class ViewTeamTicket extends ViewRecord
                 ->form([$this->reasonField()])
                 ->action(fn (array $data) => $this->run(
                     fn ($wf, $user) => app(ApprovalService::class)->decline($ticket, $user, $data['reason']),
+                    __('ui.action_done'),
+                )),
+
+            Action::make('overrideApproval')
+                ->label(__('ui.action_override_approval'))
+                ->icon('heroicon-o-shield-exclamation')
+                ->color('warning')
+                ->visible(fn (): bool => $this->allows(TicketActionRules::OVERRIDE_APPROVAL))
+                ->modalHeading(__('ui.action_override_approval'))
+                ->modalDescription(__('ui.override_approval_help'))
+                ->form([
+                    Forms\Components\Radio::make('decision')
+                        ->label(__('ui.override_decision'))
+                        ->options(['approve' => __('ui.action_approve'), 'decline' => __('ui.action_decline_approval')])
+                        ->required()
+                        ->live(),
+                    $this->reasonField()->label(__('ui.override_reason')),
+                    Forms\Components\Toggle::make('escalate')
+                        ->label(__('ui.approve_escalate'))
+                        ->helperText(__('ui.approve_escalate_help'))
+                        ->visible(fn (Forms\Get $get): bool => $get('decision') === 'approve' && $ticket->approval_levels < 2),
+                ])
+                ->action(fn (array $data) => $this->run(
+                    fn ($wf, $user) => $data['decision'] === 'approve'
+                        ? app(ApprovalService::class)->approve($ticket, $user, $data['reason'], (bool) ($data['escalate'] ?? false), override: true)
+                        : app(ApprovalService::class)->decline($ticket, $user, $data['reason'], override: true),
                     __('ui.action_done'),
                 )),
 

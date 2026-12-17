@@ -36,6 +36,7 @@ enum TeamTicketEventEnum: string
     case ApprovalReminder = 'approval_reminder';
     case ApprovalApproved = 'approval_approved';
     case ApprovalDeclined = 'approval_declined';
+    case ApprovalOverridden = 'approval_overridden';
 
     public const AUDIENCE_REQUESTER = 'requester';
 
@@ -106,7 +107,7 @@ enum TeamTicketEventEnum: string
             self::WatcherAdded => 'heroicon-o-eye',
             self::RequesterReplied => 'heroicon-o-chat-bubble-left-ellipsis',
             self::ApprovalRequested, self::ApprovalReminder, self::ApprovalApproved => 'heroicon-o-shield-check',
-            self::ApprovalDeclined => 'heroicon-o-shield-exclamation',
+            self::ApprovalDeclined, self::ApprovalOverridden => 'heroicon-o-shield-exclamation',
         };
     }
 }

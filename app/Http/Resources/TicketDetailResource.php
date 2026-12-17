@@ -58,6 +58,7 @@ class TicketDetailResource extends TicketListResource
                         'approvers' => $approval->candidates->map(fn ($candidate): ?string => $candidate->employee?->name ?? $candidate->user?->name)->filter()->values(),
                         'decided_by' => $approval->decidedBy?->employee?->name ?? $approval->decidedBy?->name,
                         'on_behalf_of' => $approval->onBehalfOf?->name,
+                        'overridden' => (bool) $approval->overridden,
                         'decided_at' => $approval->decided_at?->toIso8601String(),
                         'note' => $approval->note,
                     ])->values(),

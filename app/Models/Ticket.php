@@ -330,6 +330,11 @@ class Ticket extends Model implements HasMedia
             // Approvers (and their delegates) see what they are or were asked to approve.
             $q->orWhereIn('id', app(ApprovalService::class)->involvedTicketIds($user));
 
+            // "Yönetici müdahalesi": whoever may decide for an approver sees what waits.
+            if ($user->can(ApprovalService::PERMISSION_OVERRIDE)) {
+                $q->orWhere('status', TaskStatusEnum::PENDING_APPROVAL);
+            }
+
             if ($companyIds !== []) {
                 $q->orWhereHas('createdBy.employee', fn (Builder $e) => $e->whereIn('company_id', $companyIds))
                     ->orWhereHas('employee', fn (Builder $e) => $e->whereIn('company_id', $companyIds));

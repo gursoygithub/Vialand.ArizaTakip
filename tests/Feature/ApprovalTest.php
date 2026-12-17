@@ -447,4 +447,66 @@ class ApprovalTest extends TestCase
         $this->assertNotNull($this->approvals()->decision($ticket->fresh(), $this->director));
         Notification::assertSentTo($this->director, TeamTicketNotification::class, fn (TeamTicketNotification $n): bool => $n->event === TeamTicketEventEnum::ApprovalRequested);
     }
+
+    // ── Yönetici müdahalesi ─────────────────────────────────────────────
+
+    public function test_an_administrator_decides_for_an_unreachable_approver_with_a_reason(): void
+    {
+        $admin = $this->account($this->top, 'BT YÖNETİCİSİ');
+        $admin->givePermissionTo(ApprovalService::PERMISSION_OVERRIDE);
+        $ticket = $this->open('Yetki');
+        $rules = app(TicketActionRules::class);
+
+        $this->assertTrue($rules->allows(TicketActionRules::OVERRIDE_APPROVAL, $ticket, $admin));
+        $this->assertFalse($rules->allows(TicketActionRules::OVERRIDE_APPROVAL, $ticket, $this->supervisor));
+        // The approver decides the normal way.
+        $this->assertFalse($rules->allows(TicketActionRules::OVERRIDE_APPROVAL, $ticket, $this->chief));
+
+        try {
+            $this->approvals()->approve($ticket, $admin, ' ', override: true);
+            $this->fail('A reason is required.');
+        } catch (TicketWorkflowException) {
+        }
+
+        $this->actingAs($admin);
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertActionVisible('overrideApproval')
+            ->callAction('overrideApproval', ['decision' => 'approve', 'reason' => 'Ayşe Hanım izinde, telefonla onay verdi.'])
+            ->assertHasNoActionErrors();
+
+        $approval = TicketApproval::query()->sole();
+        $this->assertTrue($approval->overridden);
+        $this->assertSame($admin->id, $approval->decided_by);
+        $this->assertSame(TaskStatusEnum::OPEN, $ticket->fresh()->status);
+        Notification::assertSentTo($this->chief, TeamTicketNotification::class, fn (TeamTicketNotification $n): bool => $n->event === TeamTicketEventEnum::ApprovalOverridden);
+
+        $this->actingAs($this->requester);
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertSee(__('ui.approval_overridden'));
+    }
+
+    public function test_an_override_declines_too_and_nobody_overrides_their_own_request(): void
+    {
+        $admin = $this->account($this->top, 'BT YÖNETİCİSİ');
+        $admin->givePermissionTo(ApprovalService::PERMISSION_OVERRIDE);
+
+        $ticket = $this->approvals()->decline($this->open('Yetki'), $admin, 'Mükerrer talep.', override: true);
+        $this->assertSame(TaskStatusEnum::REJECTED, $ticket->status);
+        $this->assertTrue(TicketApproval::query()->sole()->overridden);
+
+        $this->actingAs($admin);
+        $own = app(TicketWorkflowService::class)->open($admin, $this->team, TaskPriorityEnum::Medium, 'Kendi talebim.', ['topic' => 'Yetki']);
+        $this->assertFalse($this->approvals()->mayOverride($own, $admin));
+    }
+
+    public function test_an_override_answers_for_one_level_only(): void
+    {
+        $admin = $this->account($this->top, 'BT YÖNETİCİSİ');
+        $admin->givePermissionTo(ApprovalService::PERMISSION_OVERRIDE);
+
+        $ticket = $this->approvals()->approve($this->open('Lisans'), $admin, 'İzinde.', override: true);
+
+        $this->assertSame(TaskStatusEnum::PENDING_APPROVAL, $ticket->status);
+        $this->assertNotNull($this->approvals()->decision($ticket, $this->director));
+    }
 }

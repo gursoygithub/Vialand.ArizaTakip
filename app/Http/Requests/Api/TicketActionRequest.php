@@ -44,6 +44,7 @@ class TicketActionRequest extends FormRequest
             ],
             Actions::REJECT_RESOLUTION, Actions::REOPEN, Actions::CANCEL, Actions::RELEASE, Actions::DECLINE_APPROVAL => ['reason' => ['required', ...$text]],
             Actions::APPROVE => ['note' => ['nullable', ...$text], 'escalate' => ['nullable', 'boolean']],
+            Actions::OVERRIDE_APPROVAL => ['decision' => ['required', Rule::in(['approve', 'decline'])], 'reason' => ['required', ...$text], 'escalate' => ['nullable', 'boolean']],
             Actions::COMMENT => ['note' => ['required', ...$text]],
             Actions::TRANSFER => ['team_id' => ['required', 'integer'], 'reason' => ['required', ...$text]],
             Actions::REJECT => ['reason' => ['required', Rule::enum(RejectionReasonEnum::class)], 'note' => ['nullable', ...$text]],

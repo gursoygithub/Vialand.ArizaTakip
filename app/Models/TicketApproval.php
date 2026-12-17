@@ -29,12 +29,13 @@ class TicketApproval extends Model
 
     public const SOURCE_ADMIN = 'admin';
 
-    protected $fillable = ['ticket_id', 'level', 'status', 'source', 'decided_by', 'on_behalf_of_employee_id', 'note', 'decided_at', 'reminded_at'];
+    protected $fillable = ['ticket_id', 'level', 'status', 'source', 'decided_by', 'on_behalf_of_employee_id', 'overridden', 'note', 'decided_at', 'reminded_at'];
 
     protected function casts(): array
     {
         return [
             'level' => 'integer',
+            'overridden' => 'boolean',
             'decided_at' => 'immutable_datetime',
             'reminded_at' => 'immutable_datetime',
         ];

@@ -72,6 +72,9 @@ class TeamTicketNotifier
             TeamTicketEventEnum::ApprovalRequested, TeamTicketEventEnum::ApprovalReminder => collect($context['recipients'] ?? [])
                 ->map(fn (User $user): array => [$user, 'action', true])
                 ->all(),
+            TeamTicketEventEnum::ApprovalOverridden => collect($context['recipients'] ?? [])
+                ->map(fn (User $user): array => [$user, 'important', true])
+                ->all(),
             TeamTicketEventEnum::ApprovalApproved => [
                 [$requester, 'important', true],
             ],

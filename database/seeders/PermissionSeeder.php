@@ -48,6 +48,9 @@ class PermissionSeeder extends Seeder
         // Decides manager approvals when the requester's HR managers cannot
         // be found (approver of last resort).
         'ticket.approval.fallback',
+        // "Yönetici müdahalesi": decides a waiting approval instead of its
+        // approvers, always with a reason, shown as such.
+        'ticket.approval.override',
         // Excel / PDF export of the team performance report.
         'ticket.export',
 

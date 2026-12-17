@@ -41,6 +41,13 @@ class ApprovalService
 {
     public const PERMISSION_FALLBACK = 'ticket.approval.fallback';
 
+    /**
+     * "Yönetici müdahalesi": deciding a level instead of its approvers
+     * (they cannot be reached). Always with a reason, shown as such, and
+     * the approvers are told.
+     */
+    public const PERMISSION_OVERRIDE = 'ticket.approval.override';
+
     public function __construct(
         private OrgUnitService $org,
         private DelegationService $delegations,
@@ -108,15 +115,16 @@ class ApprovalService
      * Approves the level waiting. $escalate sends a one-level request on to
      * the second level too.
      */
-    public function approve(Ticket $ticket, User $actor, ?string $note = null, bool $escalate = false): Ticket
+    public function approve(Ticket $ticket, User $actor, ?string $note = null, bool $escalate = false, bool $override = false): Ticket
     {
-        [$approval, $onBehalfOf] = $this->decidable($ticket, $actor);
+        [$approval, $onBehalfOf] = $this->decidable($ticket, $actor, $override, $note);
 
-        return DB::transaction(function () use ($ticket, $actor, $note, $escalate, $approval, $onBehalfOf): Ticket {
+        $ticket = DB::transaction(function () use ($ticket, $actor, $note, $escalate, $approval, $onBehalfOf, $override): Ticket {
             $approval->update([
                 'status' => TicketApproval::APPROVED,
                 'decided_by' => $actor->id,
                 'on_behalf_of_employee_id' => $onBehalfOf?->id,
+                'overridden' => $override,
                 'note' => filled($note) ? trim($note) : null,
                 'decided_at' => CarbonImmutable::now(),
             ]);
@@ -125,10 +133,12 @@ class ApprovalService
                 $ticket->forceFill(['approval_levels' => 2])->save();
             }
 
-            $this->history($ticket, $actor, __('ui.history_approval_approved', ['level' => $approval->level]).(filled($note) ? "\n".trim($note) : ''));
+            $this->history($ticket, $actor, __('ui.history_approval_approved', ['level' => $approval->level])
+                .($override ? ' · '.__('ui.approval_overridden') : '').(filled($note) ? "\n".trim($note) : ''));
 
             if ($approval->level < $ticket->approval_levels) {
-                $decider = $onBehalfOf ?? $actor->employee;
+                // An override answers for this level only: the next one asks again.
+                $decider = $override ? null : ($onBehalfOf ?? $actor->employee);
                 $this->openLevel($ticket->fresh(), $ticket->createdBy, $approval->level + 1, $decider);
 
                 return $ticket->fresh();
@@ -136,23 +146,30 @@ class ApprovalService
 
             return $this->toTeam($ticket->fresh(), $actor);
         });
+
+        if ($override) {
+            $this->tellOverridden($approval->fresh('ticket'), $actor);
+        }
+
+        return $ticket;
     }
 
-    public function decline(Ticket $ticket, User $actor, string $note): Ticket
+    public function decline(Ticket $ticket, User $actor, string $note, bool $override = false): Ticket
     {
         if (trim($note) === '') {
             throw TicketWorkflowException::reasonRequired();
         }
 
-        [$approval, $onBehalfOf] = $this->decidable($ticket, $actor);
+        [$approval, $onBehalfOf] = $this->decidable($ticket, $actor, $override, $note);
 
-        $ticket = DB::transaction(function () use ($ticket, $actor, $note, $approval, $onBehalfOf): Ticket {
+        $ticket = DB::transaction(function () use ($ticket, $actor, $note, $approval, $onBehalfOf, $override): Ticket {
             $now = CarbonImmutable::now();
 
             $approval->update([
                 'status' => TicketApproval::DECLINED,
                 'decided_by' => $actor->id,
                 'on_behalf_of_employee_id' => $onBehalfOf?->id,
+                'overridden' => $override,
                 'note' => trim($note),
                 'decided_at' => $now,
             ]);
@@ -164,14 +181,33 @@ class ApprovalService
                 'closure_reason' => 'approval_declined',
             ])->save();
 
-            $this->history($ticket, $actor, __('ui.history_approval_declined', ['level' => $approval->level])."\n".trim($note), TaskStatusEnum::PENDING_APPROVAL, TaskStatusEnum::REJECTED);
+            $this->history($ticket, $actor, __('ui.history_approval_declined', ['level' => $approval->level])
+                .($override ? ' · '.__('ui.approval_overridden') : '')."\n".trim($note), TaskStatusEnum::PENDING_APPROVAL, TaskStatusEnum::REJECTED);
 
             return $ticket->fresh();
         });
 
         $this->notifier->dispatch(TeamTicketEventEnum::ApprovalDeclined, $ticket, $actor, ['note' => trim($note)]);
 
+        if ($override) {
+            $this->tellOverridden($approval->fresh('ticket'), $actor);
+        }
+
         return $ticket;
+    }
+
+    /**
+     * Whether the user may decide the waiting level instead of its
+     * approvers ("Yönetici müdahalesi"): with the right, never on their
+     * own request, and not when they are an approver anyway.
+     */
+    public function mayOverride(Ticket $ticket, User $user): bool
+    {
+        return $ticket->status === TaskStatusEnum::PENDING_APPROVAL
+            && (int) $ticket->created_by !== (int) $user->id
+            && $user->can(self::PERMISSION_OVERRIDE)
+            && $this->decision($ticket, $user) === null
+            && $ticket->approvals()->where('status', TicketApproval::PENDING)->exists();
     }
 
     /**
@@ -506,9 +542,40 @@ class ApprovalService
     /**
      * @return array{0: TicketApproval, 1: ?Employee}
      */
-    private function decidable(Ticket $ticket, User $actor): array
+    private function decidable(Ticket $ticket, User $actor, bool $override = false, ?string $note = null): array
     {
-        return $this->decision($ticket, $actor) ?? throw TicketWorkflowException::notAllowed();
+        if (! $override) {
+            return $this->decision($ticket, $actor) ?? throw TicketWorkflowException::notAllowed();
+        }
+
+        if (! $this->mayOverride($ticket, $actor)) {
+            throw TicketWorkflowException::notAllowed();
+        }
+
+        if (trim((string) $note) === '') {
+            throw TicketWorkflowException::reasonRequired();
+        }
+
+        return [$ticket->approvals()->where('status', TicketApproval::PENDING)->firstOrFail(), null];
+    }
+
+    /**
+     * The approvers hear that their level was decided for them.
+     */
+    private function tellOverridden(TicketApproval $approval, User $actor): void
+    {
+        $approval->loadMissing('candidates.employee', 'candidates.user');
+
+        $this->notifier->dispatch(TeamTicketEventEnum::ApprovalOverridden, $approval->ticket, $actor, [
+            'recipients' => $approval->candidates
+                ->map(fn ($candidate): ?User => $candidate->user ?? $candidate->employee?->panelUser())
+                ->filter()
+                ->reject(fn (User $user): bool => (int) $user->id === (int) $actor->id)
+                ->unique('id')
+                ->values()
+                ->all(),
+            'note' => __('ui.approval_status_'.$approval->status).': '.$approval->note,
+        ]);
     }
 
     private function toTeam(Ticket $ticket, ?User $actor): Ticket

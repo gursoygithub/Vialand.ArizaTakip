@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Enums\ActiveStatusEnum;
 use App\Enums\UserStatusEnum;
+use App\Filament\Resources\RoleResource;
 use App\Models\Employee;
 use App\Models\FcmToken;
 use App\Models\Holiday;
@@ -703,7 +704,7 @@ class SystemDeployCommand extends Command
         $summary = $recipients->count().' kişi · '.$withMail.' kurumsal e-posta';
 
         if ($withMail === 0) {
-            return [self::WARN, $summary.' · uyarılar e-postayla kimseye gitmez (Roller → "'.SystemAlerts::PERMISSION.'" yetkisi)'];
+            return [self::WARN, $summary.' · uyarılar e-postayla kimseye gitmez (Roller › Özel yetkiler › "'.RoleResource::permissionLabel(SystemAlerts::PERMISSION).'")'];
         }
 
         return $summary;

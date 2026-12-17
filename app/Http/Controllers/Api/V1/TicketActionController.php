@@ -91,6 +91,9 @@ class TicketActionController extends Controller
             Actions::RELEASE => $this->workflow->release($ticket, $user, $data['reason']),
             Actions::APPROVE => app(ApprovalService::class)->approve($ticket, $user, $data['note'] ?? null, (bool) ($data['escalate'] ?? false)),
             Actions::DECLINE_APPROVAL => app(ApprovalService::class)->decline($ticket, $user, $data['reason']),
+            Actions::OVERRIDE_APPROVAL => $data['decision'] === 'approve'
+                ? app(ApprovalService::class)->approve($ticket, $user, $data['reason'], (bool) ($data['escalate'] ?? false), override: true)
+                : app(ApprovalService::class)->decline($ticket, $user, $data['reason'], override: true),
             Actions::ADD_WATCHERS => $this->workflow->addWatchers($ticket, $user, [
                 ...($data['watchers'] ?? []),
                 // "Yöneticimi de ekle": only the requester's own managers.

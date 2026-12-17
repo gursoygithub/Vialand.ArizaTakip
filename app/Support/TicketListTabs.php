@@ -69,7 +69,7 @@ class TicketListTabs
         }
 
         // Administrators see every request still waiting, to chase it.
-        if ($user?->hasRole('super_admin') || $user?->can('ticket.view.all')) {
+        if ($user?->hasRole('super_admin') || $user?->can('ticket.view.all') || $user?->can(ApprovalService::PERMISSION_OVERRIDE)) {
             $tabs['pending_approvals'] = self::tab(__('ui.tab_pending_approvals'), 'heroicon-o-clock',
                 fn (Builder $q) => $q->where('status', TaskStatusEnum::PENDING_APPROVAL));
         }

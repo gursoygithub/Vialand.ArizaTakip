@@ -57,11 +57,13 @@ class TicketActionRules
 
     public const DECLINE_APPROVAL = 'decline_approval';
 
+    public const OVERRIDE_APPROVAL = 'override_approval';
+
     public const ALL = [
         self::SELF_ASSIGN, self::ASSIGN, self::START_WORK, self::HOLD, self::RESUME, self::RESOLVE,
         self::CONFIRM, self::REJECT_RESOLUTION, self::REOPEN, self::COMMENT, self::TRANSFER,
         self::REJECT, self::REQUEST_EXEMPTION, self::CANCEL, self::ADD_WATCHERS, self::REMOVE_WATCHER,
-        self::RELEASE, self::APPROVE, self::DECLINE_APPROVAL,
+        self::RELEASE, self::APPROVE, self::DECLINE_APPROVAL, self::OVERRIDE_APPROVAL,
     ];
 
     public function __construct(
@@ -106,6 +108,7 @@ class TicketActionRules
                     || ($ticket->status !== TaskStatusEnum::PENDING_APPROVAL && $this->workflow->managesTeam($ticket, $user))
                     || $ticket->isWatchedBy($user) || app(ApprovalService::class)->decision($ticket, $user) !== null),
             self::APPROVE, self::DECLINE_APPROVAL => app(ApprovalService::class)->decision($ticket, $user) !== null,
+            self::OVERRIDE_APPROVAL => app(ApprovalService::class)->mayOverride($ticket, $user),
             self::REJECT => $this->workflow->mayManage($ticket, $user, DelegationService::REJECT) && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED),
             self::REQUEST_EXEMPTION => ($cycle = $this->cycle($ticket)) !== null && $this->exemptions->canRequest($cycle, $user),
             self::CANCEL => $this->canCancel($ticket, $user),
