@@ -232,6 +232,53 @@ class ApprovalService
         return $sent;
     }
 
+    /**
+     * Levels whose approvers can no longer act (left the company, account
+     * closed) get their approvers worked out again, and the new ones hear.
+     *
+     * @return int levels handed on
+     */
+    public function refreshStuck(): int
+    {
+        $moved = 0;
+
+        TicketApproval::query()
+            ->where('status', TicketApproval::PENDING)
+            ->whereHas('ticket', fn ($query) => $query->where('status', TaskStatusEnum::PENDING_APPROVAL))
+            ->with(['ticket.createdBy', 'candidates.employee', 'candidates.user'])
+            ->get()
+            ->reject(fn (TicketApproval $approval): bool => $approval->candidates->contains(fn ($candidate): bool => $candidate->user_id !== null
+                ? $candidate->user?->status === UserStatusEnum::ACTIVE
+                : $candidate->employee !== null && $this->canSignIn($candidate->employee)))
+            ->each(function (TicketApproval $approval) use (&$moved): void {
+                $requester = $approval->ticket->createdBy;
+
+                if ($requester === null) {
+                    return;
+                }
+
+                [$source, $employees, $users] = $this->candidatesFor($requester, $approval->level);
+
+                DB::transaction(function () use ($approval, $source, $employees, $users): void {
+                    $approval->candidates()->delete();
+                    $approval->update(['source' => $source, 'reminded_at' => null]);
+
+                    foreach ($employees as $employee) {
+                        $approval->candidates()->create(['employee_id' => $employee->id]);
+                    }
+
+                    foreach ($users as $user) {
+                        $approval->candidates()->create(['user_id' => $user->id]);
+                    }
+                });
+
+                $this->tellApprovers($approval->fresh('ticket'), TeamTicketEventEnum::ApprovalRequested);
+                $moved++;
+            });
+
+        return $moved;
+    }
+
     // ── Who ─────────────────────────────────────────────────────────────
 
     /**
@@ -254,8 +301,9 @@ class ApprovalService
         $employeeIds = $approval->candidates->pluck('employee_id')->filter()->map(fn ($id): int => (int) $id)->all();
         $userIds = $approval->candidates->pluck('user_id')->filter()->map(fn ($id): int => (int) $id)->all();
 
-        // Nobody approves their own request, not even for somebody else.
-        if ((int) $ticket->created_by === (int) $user->id) {
+        // Nobody approves their own request, not even for somebody else;
+        // only an administrator left as the sole approver may.
+        if ((int) $ticket->created_by === (int) $user->id && $approval->source !== TicketApproval::SOURCE_ADMIN) {
             return null;
         }
 
@@ -281,7 +329,6 @@ class ApprovalService
 
         return $query
             ->where('status', TaskStatusEnum::PENDING_APPROVAL)
-            ->where('created_by', '!=', $user->id)
             ->whereIn('id', DB::table('ticket_approvals')
                 ->join('ticket_approval_candidates', 'ticket_approval_candidates.ticket_approval_id', '=', 'ticket_approvals.id')
                 ->where('ticket_approvals.status', TicketApproval::PENDING)
@@ -321,8 +368,11 @@ class ApprovalService
         $own = $requester->employeeIds();
         $person = $requester->employee;
         $chain = $person ? $this->org->managerChain($person, $level) : [];
+        // Only managers who can sign in (a panel account or a GYS account):
+        // a request must never wait for somebody who cannot reach it.
         $managers = ($chain[$level] ?? collect())
             ->reject(fn (Employee $employee): bool => array_intersect($employee->personIds(), $own) !== [])
+            ->filter(fn (Employee $employee): bool => $this->canSignIn($employee))
             ->values();
 
         if ($managers->isNotEmpty()) {
@@ -340,7 +390,16 @@ class ApprovalService
             }
         }
 
-        return [TicketApproval::SOURCE_ADMIN, collect(), collect()];
+        // Nobody else at all (the only administrator opened it, e.g. the
+        // break-glass account): the administrators decide, the requester
+        // among them; the history says who did. Never left without anyone.
+        $admins = $this->usersFor(TicketApproval::SOURCE_ADMIN);
+
+        return [
+            TicketApproval::SOURCE_ADMIN,
+            $admins->map(fn (User $user): ?Employee => $user->employee)->filter()->values(),
+            $admins->filter(fn (User $user): bool => $user->employee === null)->values(),
+        ];
     }
 
     /**
@@ -355,11 +414,23 @@ class ApprovalService
     // ── Internals ───────────────────────────────────────────────────────
 
     /**
+     * Active and able to sign in: a panel account, or a GYS (Keycloak)
+     * account the first sign-in turns into one.
+     */
+    private function canSignIn(Employee $employee): bool
+    {
+        return $employee->status === ActiveStatusEnum::ACTIVE
+            && ($employee->panelUser() !== null || filled($employee->keycloak_sub));
+    }
+
+    /**
      * @return Collection<int, User>
      */
     private function usersFor(string $source): Collection
     {
-        $query = User::query()->where('status', UserStatusEnum::ACTIVE);
+        // Not User::query(): it leaves the local administrator (sa) out, and
+        // sa may well be the only administrator there is.
+        $query = User::where('status', UserStatusEnum::ACTIVE);
 
         // Fallback approvers are named on purpose: super_admin holds every
         // permission row, but stands behind them as the last resort.

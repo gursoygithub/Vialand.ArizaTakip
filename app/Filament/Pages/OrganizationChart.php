@@ -28,6 +28,11 @@ class OrganizationChart extends Page
 
     public string $personSearch = '';
 
+    /**
+     * Units nobody works in (HR keeps many) stay hidden unless asked for.
+     */
+    public bool $showEmpty = false;
+
     public static function getNavigationGroup(): ?string
     {
         return __('ui.user_management');
@@ -54,9 +59,39 @@ class OrganizationChart extends Page
      * @return array<int, array<string, mixed>>
      */
     #[Computed(persist: true, seconds: 300)]
-    public function chart(): array
+    public function fullChart(): array
     {
         return app(OrgUnitService::class)->chart();
+    }
+
+    /**
+     * The chart as shown: without empty units unless asked, the biggest
+     * top units first.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    #[Computed]
+    public function chart(): array
+    {
+        $prune = function (array $units) use (&$prune): array {
+            return collect($units)
+                ->filter(fn (array $unit): bool => $this->showEmpty || $unit['total'] > 0)
+                ->map(fn (array $unit): array => ['children' => $prune($unit['children'])] + $unit)
+                ->values()
+                ->all();
+        };
+
+        return collect($prune($this->fullChart))->sortBy([['total', 'desc'], ['name', 'asc']])->values()->all();
+    }
+
+    #[Computed]
+    public function emptyUnits(): int
+    {
+        $count = function (array $units) use (&$count): int {
+            return collect($units)->sum(fn (array $unit): int => ($unit['total'] === 0 ? 1 : 0) + $count($unit['children']));
+        };
+
+        return $count($this->fullChart);
     }
 
     public function selectUnit(string $node): void

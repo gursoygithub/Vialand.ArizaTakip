@@ -527,7 +527,7 @@ class OrgUnitService
             ->where('status', ActiveStatusEnum::ACTIVE)
             ->whereNotNull('organization_assignments')
             ->orderByDesc('id')
-            ->get(['id', 'name', 'email', 'status', 'tc_no', 'organization_assignments'])
+            ->get(['id', 'name', 'email', 'status', 'tc_no', 'keycloak_sub', 'personnel_id', 'company_id', 'organization_assignments'])
             ->toBase();
     }
 

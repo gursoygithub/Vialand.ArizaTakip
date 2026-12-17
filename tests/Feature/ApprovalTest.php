@@ -387,4 +387,64 @@ class ApprovalTest extends TestCase
         $this->assertContains(TicketActionRules::DECLINE_APPROVAL, $rules->available($ticket, $this->chief));
         $this->assertNotContains(TicketActionRules::APPROVE, $rules->available($ticket, $this->requester));
     }
+
+    public function test_the_only_administrator_opening_one_is_never_left_without_an_approver(): void
+    {
+        $admin = User::factory()->create(['username' => config('app.admin.username')]);
+        $admin->assignRole('super_admin');
+        User::query()->whereKeyNot($admin->id)->get()->each(fn (User $user) => $user->removeRole('super_admin'));
+        $this->actingAs($admin);
+
+        $ticket = app(TicketWorkflowService::class)->open($admin, $this->team, TaskPriorityEnum::Medium, 'Yetki lazım.', ['topic' => 'Yetki']);
+
+        $this->assertSame(TicketApproval::SOURCE_ADMIN, TicketApproval::query()->sole()->source);
+        $this->assertNotNull($this->approvals()->decision($ticket, $admin));
+        $this->assertSame(TaskStatusEnum::OPEN, $this->approvals()->approve($ticket, $admin)->status);
+    }
+
+    public function test_a_manager_who_cannot_sign_in_is_skipped_for_the_fallback_approver(): void
+    {
+        $unit = $this->unit('SAHA', $this->top);
+        Employee::factory()->create(['name' => 'HESAPSIZ ŞEF', 'email' => 'hesapsiz.sef@gmail.com', 'keycloak_sub' => null, 'status' => ActiveStatusEnum::ACTIVE, 'organization_assignments' => [
+            ['organizationNodeId' => $unit->node_id, 'isManager' => true, 'startDate' => '2020-01-01', 'endDate' => ''],
+        ]]);
+        $worker = $this->account($unit, 'SAHA ÇALIŞANI');
+        $fallback = $this->account($this->top, 'İK UZMANI');
+        $fallback->givePermissionTo(ApprovalService::PERMISSION_FALLBACK);
+        $this->actingAs($worker);
+
+        $ticket = app(TicketWorkflowService::class)->open($worker, $this->team, TaskPriorityEnum::Medium, 'Yetki lazım.', ['topic' => 'Yetki']);
+
+        $this->assertSame(TicketApproval::SOURCE_FALLBACK, TicketApproval::query()->sole()->source);
+        $this->assertNotNull($this->approvals()->decision($ticket, $fallback));
+    }
+
+    public function test_a_manager_with_a_gys_account_but_no_panel_account_yet_still_approves(): void
+    {
+        $unit = $this->unit('SAHA', $this->top);
+        Employee::factory()->create(['name' => 'YENİ ŞEF', 'email' => Str::uuid().'@'.CompanyEmail::domains()[0], 'keycloak_sub' => (string) Str::uuid(), 'status' => ActiveStatusEnum::ACTIVE, 'organization_assignments' => [
+            ['organizationNodeId' => $unit->node_id, 'isManager' => true, 'startDate' => '2020-01-01', 'endDate' => ''],
+        ]]);
+        $worker = $this->account($unit, 'SAHA ÇALIŞANI');
+        $this->actingAs($worker);
+
+        app(TicketWorkflowService::class)->open($worker, $this->team, TaskPriorityEnum::Medium, 'Yetki lazım.', ['topic' => 'Yetki']);
+
+        $this->assertSame(TicketApproval::SOURCE_HR, TicketApproval::query()->sole()->source);
+        $this->assertSame(['YENİ ŞEF'], TicketApproval::query()->sole()->candidates()->with('employee')->get()->pluck('employee.name')->all());
+    }
+
+    public function test_an_approver_who_left_hands_the_level_on(): void
+    {
+        $ticket = $this->open('Yetki');
+        $this->assertSame(0, $this->approvals()->refreshStuck());
+
+        // The chief leaves: HR ends the job, the next one up decides.
+        $this->chief->employee->update(['status' => ActiveStatusEnum::INACTIVE]);
+        Notification::fake();
+
+        $this->assertSame(1, $this->approvals()->refreshStuck());
+        $this->assertNotNull($this->approvals()->decision($ticket->fresh(), $this->director));
+        Notification::assertSentTo($this->director, TeamTicketNotification::class, fn (TeamTicketNotification $n): bool => $n->event === TeamTicketEventEnum::ApprovalRequested);
+    }
 }

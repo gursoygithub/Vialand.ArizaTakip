@@ -4,18 +4,20 @@
     $index = [];
     $walk = function (array $units, array $ancestors) use (&$walk, &$index): void {
         foreach ($units as $unit) {
-            $index[] = ['n' => $unit['node'], 't' => mb_strtolower($unit['name'].' '.implode(' ', $unit['managers'])), 'a' => $ancestors];
+            $index[] = ['n' => $unit['node'], 't' => $unit['name'].' '.implode(' ', $unit['managers']), 'a' => $ancestors];
             $walk($unit['children'], [...$ancestors, $unit['node']]);
         }
     };
     $walk($chart, []);
     $initiallyOpen = collect($index)->filter(fn ($row) => count($row['a']) < 1)->mapWithKeys(fn ($row) => [$row['n'] => true])->all();
+    $everyone = array_sum(array_column($chart, 'total'));
 @endphp
 
 <x-filament-panels::page>
     <style>
-        .oc-wrap{overflow:auto;padding:12px 4px 24px;border:1px solid rgba(148,163,184,.25);border-radius:12px;min-height:420px}
-        .oc-zoom{transform-origin:top left;transition:transform .15s}
+        .oc-wrap{overflow:auto;padding:16px;border:1px solid rgba(148,163,184,.25);border-radius:12px;height:calc(100vh - 260px);min-height:420px;cursor:grab;user-select:none}
+        .oc-wrap.oc-dragging{cursor:grabbing}
+        .oc-zoom{width:max-content;margin:0 auto}
         .oc-tree ul{display:flex;justify-content:center;padding-top:18px;position:relative;margin:0;padding-left:0}
         .oc-tree li{list-style:none;text-align:center;position:relative;padding:18px 6px 0;display:flex;flex-direction:column;align-items:center}
         .oc-tree li::before,.oc-tree li::after{content:'';position:absolute;top:0;right:50%;border-top:1px solid rgba(148,163,184,.55);width:50%;height:18px}
@@ -30,6 +32,9 @@
         .oc-card{min-width:170px;max-width:220px;padding:10px 12px;border-radius:10px;border:1px solid rgba(148,163,184,.35);background:#fff;cursor:pointer;text-align:left;box-shadow:0 1px 2px rgba(0,0,0,.05)}
         .dark .oc-card{background:rgb(24 24 27)}
         .oc-card:hover{border-color:#3b82f6}
+        .oc-root{cursor:default;background:#1e3a8a;color:#fff;border-color:#1e3a8a;text-align:center}
+        .dark .oc-root{background:#1e3a8a}
+        .oc-root .oc-meta{opacity:.85}
         .oc-hit{outline:3px solid #f59e0b;outline-offset:2px}
         .oc-selected{border-color:#3b82f6;box-shadow:0 0 0 2px rgba(59,130,246,.35)}
         .oc-name{font-weight:600;font-size:.85rem;line-height:1.2}
@@ -51,14 +56,40 @@
         [x-cloak]{display:none!important}
     </style>
 
-    <div x-data="{
+    <div wire:key="org-chart-{{ $this->showEmpty ? 'all' : 'staffed' }}" x-data="{
             open: @js($initiallyOpen),
             index: @js($index),
             hits: {},
             q: '',
             zoom: 1,
+            drag: { active: false, moved: false, x: 0, y: 0, left: 0, top: 0 },
+            init() { this.index.forEach(row => row.t = row.t.toLocaleLowerCase('tr')); this.$nextTick(() => this.center()) },
             toggle(node) { this.open[node] = ! this.open[node] },
-            expandAll(value) { this.index.forEach(row => this.open[row.n] = value) },
+            expandAll(value) { this.index.forEach(row => this.open[row.n] = value); this.$nextTick(() => value ? this.fit() : this.center()) },
+            setZoom(value) { this.zoom = Math.min(1.5, Math.max(0.2, Math.round(value * 10) / 10)) },
+            center() { const w = this.$refs.wrap; if (w) { w.scrollLeft = (w.scrollWidth - w.clientWidth) / 2; w.scrollTop = 0 } },
+            fit() {
+                this.zoom = 1;
+                this.$nextTick(() => {
+                    const w = this.$refs.wrap, t = this.$refs.tree;
+                    if (! w || ! t) return;
+                    this.setZoom(Math.min(1, (w.clientWidth - 32) / t.scrollWidth));
+                    this.$nextTick(() => this.center());
+                });
+            },
+            startDrag(e) {
+                if (e.button !== 0 || e.target.closest('button, input, a')) return;
+                const w = this.$refs.wrap;
+                this.drag = { active: true, moved: false, x: e.clientX, y: e.clientY, left: w.scrollLeft, top: w.scrollTop };
+            },
+            moveDrag(e) {
+                if (! this.drag.active) return;
+                const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
+                if (Math.abs(dx) + Math.abs(dy) > 4) this.drag.moved = true;
+                this.$refs.wrap.scrollLeft = this.drag.left - dx;
+                this.$refs.wrap.scrollTop = this.drag.top - dy;
+            },
+            endDrag() { this.drag.active = false },
             search() {
                 const q = this.q.trim().toLocaleLowerCase('tr');
                 this.hits = {};
@@ -88,22 +119,46 @@
                     </div>
                 @endif
             </div>
+            @if ($this->emptyUnits > 0)
+                <label style="display:flex;align-items:center;gap:6px;font-size:.8rem;white-space:nowrap">
+                    <input type="checkbox" wire:model.live="showEmpty"> {{ __('ui.org_show_empty', ['count' => $this->emptyUnits]) }}
+                </label>
+            @endif
             <x-filament::button color="gray" size="sm" x-on:click="expandAll(true)">{{ __('ui.org_expand_all') }}</x-filament::button>
             <x-filament::button color="gray" size="sm" x-on:click="expandAll(false)">{{ __('ui.org_collapse_all') }}</x-filament::button>
-            <x-filament::button color="gray" size="sm" x-on:click="zoom = Math.max(0.4, zoom - 0.1)">−</x-filament::button>
-            <x-filament::button color="gray" size="sm" x-on:click="zoom = Math.min(1.5, zoom + 0.1)">+</x-filament::button>
+            <x-filament::button color="gray" size="sm" x-on:click="setZoom(zoom - 0.1)" title="{{ __('ui.org_zoom_out') }}">−</x-filament::button>
+            <span style="font-size:.8rem;min-width:3em;text-align:center" x-text="Math.round(zoom * 100) + '%'"></span>
+            <x-filament::button color="gray" size="sm" x-on:click="setZoom(zoom + 0.1)" title="{{ __('ui.org_zoom_in') }}">+</x-filament::button>
+            <x-filament::button color="gray" size="sm" x-on:click="fit()">{{ __('ui.org_fit') }}</x-filament::button>
+            <x-filament::button color="gray" size="sm" x-on:click="center()">{{ __('ui.org_center') }}</x-filament::button>
         </div>
 
+        <p style="font-size:.75rem;opacity:.6;margin:-4px 0 8px">{{ __('ui.org_drag_hint') }}</p>
+
         <div style="display:grid;gap:14px;grid-template-columns:{{ ($this->unit || $this->person) ? 'minmax(0,1fr) 320px' : 'minmax(0,1fr)' }}">
-            <div class="oc-wrap">
+            <div class="oc-wrap" x-ref="wrap"
+                 :class="{ 'oc-dragging': drag.active }"
+                 x-on:mousedown="startDrag($event)"
+                 x-on:mousemove.window="moveDrag($event)"
+                 x-on:mouseup.window="endDrag()"
+                 x-on:click.capture="if (drag.moved) { $event.stopPropagation(); $event.preventDefault(); drag.moved = false }"
+                 x-on:wheel="if ($event.ctrlKey) { $event.preventDefault(); setZoom(zoom + ($event.deltaY < 0 ? 0.1 : -0.1)) }">
                 @if ($chart === [])
                     <p style="opacity:.6;padding:20px">{{ __('ui.org_empty') }}</p>
                 @else
-                    <div class="oc-zoom oc-tree" :style="`transform: scale(${zoom})`">
+                    <div class="oc-zoom oc-tree" x-ref="tree" :style="`zoom: ${zoom}`">
                         <ul>
-                            @foreach ($chart as $unit)
-                                @include('filament.partials.org-node', ['unit' => $unit, 'depth' => 0])
-                            @endforeach
+                            <li>
+                                <div class="oc-card oc-root">
+                                    <div class="oc-name">{{ __('ui.org_root') }}</div>
+                                    <div class="oc-meta">{{ __('ui.org_people', ['count' => $everyone]) }}</div>
+                                </div>
+                                <ul>
+                                    @foreach ($chart as $unit)
+                                        @include('filament.partials.org-node', ['unit' => $unit, 'depth' => 0])
+                                    @endforeach
+                                </ul>
+                            </li>
                         </ul>
                     </div>
                 @endif

@@ -63,6 +63,14 @@ return Application::configure(basePath: dirname(__DIR__))
             ->name('process-team-ticket-sla')
             ->withoutOverlapping();
 
+        // Approvers who left or lost their account: the level goes to whoever
+        // decides it now.
+        $schedule->call(fn () => app(ApprovalService::class)->refreshStuck())
+            ->everyFifteenMinutes()
+            ->timezone(config('app.timezone', 'UTC'))
+            ->name('approval-refresh')
+            ->withoutOverlapping();
+
         // Approvers who have not decided for a working day hear again.
         $schedule->call(fn () => app(ApprovalService::class)->remind())
             ->hourly()
