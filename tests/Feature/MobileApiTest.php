@@ -358,7 +358,7 @@ class MobileApiTest extends TestCase
         $ticket = $this->openTicket();
         $path = "tickets/{$ticket->id}/actions";
 
-        $this->api('GET', "tickets/{$ticket->id}", '11111111110')->assertOk()->assertJsonPath('data.actions', ['comment', 'cancel', 'add_watchers']);
+        $this->api('GET', "tickets/{$ticket->id}", '11111111110')->assertOk()->assertJsonPath('data.actions', ['comment', 'cancel']);
         $this->api('POST', "{$path}/assign", '11111111110', ['employee_id' => $this->techPerson->id])->assertForbidden();
 
         $options = $this->api('GET', "tickets/{$ticket->id}/options", '22222222220')->assertOk();
@@ -471,7 +471,11 @@ class MobileApiTest extends TestCase
         $ticket = $this->openTicket();
         [$other] = $this->person('88888888880');
 
+        // An app not updated yet only meets the steps it knows.
         $this->api('GET', "tickets/{$ticket->id}", '11111111110')->assertOk()
+            ->assertJsonFragment(['actions' => ['comment', 'cancel']]);
+        $this->withHeaders(['Authorization' => 'Bearer '.$this->token('11111111110'), 'Accept' => 'application/json', 'X-Client-Features' => 'steps-v2'])
+            ->getJson("/api/v1/tickets/{$ticket->id}")->assertOk()
             ->assertJsonFragment(['actions' => ['comment', 'cancel', 'add_watchers']]);
         $this->api('POST', "tickets/{$ticket->id}/actions/add_watchers", '11111111110', [])->assertStatus(422);
         $this->api('POST', "tickets/{$ticket->id}/actions/add_watchers", '33333333330', ['watchers' => [$other->id]])->assertForbidden();

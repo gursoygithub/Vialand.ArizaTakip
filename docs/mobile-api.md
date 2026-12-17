@@ -361,6 +361,8 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 
 `action`, detaydaki `actions` listesinden biridir:
 
+> **Yeni adımlar için başlık:** `add_watchers`, `remove_watcher`, `release`, `approve`, `decline_approval`, `override_approval` adımları ancak istekte `X-Client-Features: steps-v2` başlığı varsa `actions` listesinde gelir. Başlık yoksa uygulama yalnızca eski adımları görür; güncellenmemiş uygulama tanımadığı bir adımla karşılaşmaz. Bu adımları ekleyince başlığı gönderin.
+
 | action | Buton | Gövde |
 |---|---|---|
 | `self_assign` | Üzerime Al (talep doğrudan Devam Ediyor olur; ayrıca `start_work` gerekmez) | – |

@@ -66,6 +66,20 @@ class TicketActionRules
         self::RELEASE, self::APPROVE, self::DECLINE_APPROVAL, self::OVERRIDE_APPROVAL,
     ];
 
+    /**
+     * The steps the mobile app knew before 17.12.2026. Until the app says it
+     * knows the newer ones (header X-Client-Features: steps-v2), only these
+     * are offered to it, so an app that was not updated never meets a step
+     * it cannot show.
+     */
+    public const LEGACY = [
+        self::SELF_ASSIGN, self::ASSIGN, self::START_WORK, self::HOLD, self::RESUME, self::RESOLVE,
+        self::CONFIRM, self::REJECT_RESOLUTION, self::REOPEN, self::COMMENT, self::TRANSFER,
+        self::REJECT, self::REQUEST_EXEMPTION, self::CANCEL,
+    ];
+
+    public const CLIENT_FEATURE_STEPS_V2 = 'steps-v2';
+
     public function __construct(
         private TicketWorkflowService $workflow,
         private SlaExemptionService $exemptions,

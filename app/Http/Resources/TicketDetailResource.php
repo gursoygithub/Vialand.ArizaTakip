@@ -117,7 +117,10 @@ class TicketDetailResource extends TicketListResource
                 'size' => $media->size,
                 'url' => rescue(fn () => $media->getTemporaryUrl(now()->addMinutes(15)), fn () => rescue(fn () => $media->getUrl(), null, false), false),
             ])->values(),
-            'actions' => app(TicketActionRules::class)->available($this->resource, $request->user()),
+            // An app that does not say it knows the newer steps gets the old ones only.
+            'actions' => str_contains((string) $request->header('X-Client-Features'), TicketActionRules::CLIENT_FEATURE_STEPS_V2)
+                ? app(TicketActionRules::class)->available($this->resource, $request->user())
+                : array_values(array_intersect(app(TicketActionRules::class)->available($this->resource, $request->user()), TicketActionRules::LEGACY)),
         ]);
     }
 
