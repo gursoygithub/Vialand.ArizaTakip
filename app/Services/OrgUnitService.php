@@ -362,6 +362,21 @@ class OrgUnitService
     }
 
     /**
+     * Everybody managing a unit today (HR records), one per person.
+     *
+     * @return array<int, int>
+     */
+    public function managerIds(): array
+    {
+        return $this->people()
+            ->filter(fn (Employee $employee): bool => in_array(true, $this->currentNodes($employee), true))
+            ->unique(fn (Employee $employee): string => $employee->personKey())
+            ->map(fn (Employee $employee): int => (int) $employee->id)
+            ->values()
+            ->all();
+    }
+
+    /**
      * Whether the person manages a unit today.
      */
     public function isManager(Employee $employee): bool

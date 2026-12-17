@@ -525,4 +525,16 @@ class ApprovalTest extends TestCase
         $new = (new TicketListResource($ticket))->toArray($request);
         $this->assertSame(TaskStatusEnum::PENDING_APPROVAL->value, $new['status']['value']);
     }
+
+    public function test_managers_who_lead_no_team_can_be_chosen_to_lend_their_approval(): void
+    {
+        $this->app->forgetScopedInstances();
+        $grantors = app(DelegationService::class)->possibleGrantors()->pluck('name')->all();
+
+        // MEHMET DİREKTÖR and AYŞE ŞEF manage HR units but lead no team.
+        $this->assertContains('MEHMET DİREKTÖR', $grantors);
+        $this->assertContains('AYŞE ŞEF', $grantors);
+        $this->assertNotContains('ALİ PERSONEL', $grantors);
+        $this->assertSame([DelegationService::APPROVE_REQUESTS], app(DelegationService::class)->grantableRights($this->director->employee));
+    }
 }

@@ -295,7 +295,8 @@ class DelegationService
 
     /**
      * People a manager may record a delegation for: those with something to
-     * give (supervisors of active teams, holders of the approval).
+     * give (supervisors of active teams, holders of the exemption approval,
+     * HR's unit managers and the approvers of last resort).
      *
      * @return \Illuminate\Database\Eloquent\Collection<int, Employee>
      */
@@ -307,9 +308,17 @@ class DelegationService
                 ->map(fn (User $user): ?int => $user->employee?->id)->filter()
             : collect();
 
+        // Request approvers too: HR's unit managers (even when they lead no
+        // team) and the approvers of last resort.
+        $hrManagerIds = collect(app(OrgUnitService::class)->managerIds());
+        $fallbackIds = Permission::query()->where('name', ApprovalService::PERMISSION_FALLBACK)->exists()
+            ? User::permission(ApprovalService::PERMISSION_FALLBACK)->where('status', UserStatusEnum::ACTIVE)->get()
+                ->map(fn (User $user): ?int => $user->employee?->id)->filter()
+            : collect();
+
         return Employee::query()
             ->with('company')
-            ->whereKey($supervisorIds->merge($approverIds)->unique()->all())
+            ->whereKey($supervisorIds->merge($approverIds)->merge($hrManagerIds)->merge($fallbackIds)->unique()->all())
             ->where('status', ActiveStatusEnum::ACTIVE)
             ->orderBy('name')
             ->get();

@@ -97,6 +97,17 @@ class ViewTeamTicket extends ViewRecord
     }
 
     /**
+     * Who the waiting level is for, by name ("ONUR BOZKURT").
+     */
+    private function pendingApproverNames(Ticket $ticket): string
+    {
+        $approval = $ticket->approvals()->where('status', TicketApproval::PENDING)->with('candidates.employee', 'candidates.user')->first();
+
+        return $approval?->candidates->map(fn ($candidate): ?string => $candidate->employee?->name ?? $candidate->user?->name)->filter()->implode(', ')
+            ?: __('ui.approval_admins');
+    }
+
+    /**
      * Approval levels for the panel: who decided or may decide, and when.
      *
      * @return array<int, array{level: int, status: string, label: string, tone: string, who: string, at: ?string, note: ?string}>
@@ -415,7 +426,9 @@ class ViewTeamTicket extends ViewRecord
                         ->options(['approve' => __('ui.action_approve'), 'decline' => __('ui.action_decline_approval')])
                         ->required()
                         ->live(),
-                    $this->reasonField()->label(__('ui.override_reason')),
+                    $this->reasonField()
+                        ->label(__('ui.override_reason'))
+                        ->helperText(fn (): string => __('ui.override_reason_help', ['names' => $this->pendingApproverNames($ticket)])),
                     Forms\Components\Toggle::make('escalate')
                         ->label(__('ui.approve_escalate'))
                         ->helperText(__('ui.approve_escalate_help'))
