@@ -136,7 +136,9 @@ class SlaSummary
         $counting = $this->isCounting();
 
         return [
-            'state' => $this->state(),
+            // The app knows "paused"; "nobody at work now" is one for it, and
+            // the label says why ("Çalışma saati dışı · süre durdu · …").
+            'state' => $this->state() === 'idle' ? 'paused' : $this->state(),
             'label' => $this->label(),
             'tone' => $this->tone(),
             'due_at' => $this->dueAt()?->toIso8601String(),

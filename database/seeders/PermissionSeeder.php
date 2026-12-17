@@ -6,6 +6,7 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 /**
  * Permission existence guarantor.
@@ -101,6 +102,10 @@ class PermissionSeeder extends Seeder
 
     public function run(): void
     {
+        // A stale permission cache (rows added by an earlier, stopped run)
+        // would make the sync below miss rows that are there.
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
         // 1. Ensure all custom permissions exist (idempotent).
         foreach (self::CUSTOM_PERMISSIONS as $name) {
             Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
@@ -118,7 +123,11 @@ class PermissionSeeder extends Seeder
         // 3. super_admin also holds every permission row, so the role screen
         //    shows it fully ticked (access itself comes from Shield's
         //    Gate::before). This is the ONLY syncPermissions call.
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
         Role::where('name', 'super_admin')->first()
             ->syncPermissions(Permission::pluck('name')->all());
+
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 }

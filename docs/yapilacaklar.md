@@ -24,7 +24,6 @@ Talep Yönetim Sistemi · 17 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 | Uygulama her açılışta ve token yenilendiğinde cihazı GYS'ye yeniden kaydetsin, çıkışta silsin | GYS mobil ekibi | Hesap değiştirince bildirim eski hesaba gidiyordu; çıkış-giriş ile düzeldi |
 | Yönetici onayı: durum 18, `approval` alanı, `approve` / `decline_approval`, `request_approval`, `/me` → `approvers`, bildirimler `approval_*` | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | Talep detayında `release` (Havuza Bırak) adımı, `reason` zorunlu | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
-| `sla.state` için yeni değer `idle` (çalışma saati dışı, süre durdu) | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | Bekleme nedenlerini `lookups.hold_reasons`'tan almak (sabit liste değil), `note_hint`'i göstermek | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | `self_assign` artık talebi Devam Ediyor yapar; `hold` için `note` zorunlu; yeni bildirim tipi `requester_replied` | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | Talep ekranında `add_watchers` / `remove_watcher` adımları ve geçmişte `kind` = `watchers` satırları | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
