@@ -11,6 +11,7 @@ use App\Models\FcmToken;
 use App\Models\OrgUnit;
 use App\Models\Team;
 use App\Models\Ticket;
+use App\Models\TicketHold;
 use App\Models\User;
 use App\Services\FcmService;
 use App\Services\MobileTokenService;
@@ -366,9 +367,12 @@ class MobileApiTest extends TestCase
 
         $this->api('POST', "{$path}/assign", '22222222220', ['employee_id' => $this->techPerson->id])->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::ASSIGNED->value);
         $this->api('POST', "{$path}/start_work", '33333333330')->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::IN_PROGRESS->value);
-        $this->api('POST', "{$path}/hold", '33333333330', ['reason' => 'awaiting_approval'])->assertStatus(422)->assertJsonValidationErrors(['note']);
-        $this->api('POST', "{$path}/hold", '33333333330', ['reason' => 'awaiting_parts'])->assertStatus(422)->assertJsonValidationErrors(['note']);
-        $this->api('POST', "{$path}/hold", '33333333330', ['reason' => 'awaiting_parts', 'note' => 'Kompresör bekleniyor.'])->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::ON_HOLD->value);
+        // An updated app must send the note; an app not updated yet gets it written in.
+        $this->withHeaders(['Authorization' => 'Bearer '.$this->token('33333333330'), 'Accept' => 'application/json', 'X-Client-Features' => 'steps-v2'])
+            ->postJson("/api/v1/{$path}/hold", ['reason' => 'awaiting_parts'])->assertStatus(422)->assertJsonValidationErrors(['note']);
+        $this->flushHeaders();
+        $this->api('POST', "{$path}/hold", '33333333330', ['reason' => 'awaiting_parts'])->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::ON_HOLD->value);
+        $this->assertSame(__('ui.hold_note_from_old_app'), TicketHold::query()->latest('id')->value('note'));
         $this->api('POST', "{$path}/resume", '33333333330')->assertOk();
         $this->api('POST', "{$path}/comment", '11111111110', ['note' => 'Ne zaman biter?'])->assertOk();
         $this->api('POST', "{$path}/resolve", '33333333330', ['note' => 'Parça değişti.'])->assertOk()->assertJsonPath('data.status.value', TaskStatusEnum::RESOLVED->value);
@@ -477,6 +481,7 @@ class MobileApiTest extends TestCase
         $this->withHeaders(['Authorization' => 'Bearer '.$this->token('11111111110'), 'Accept' => 'application/json', 'X-Client-Features' => 'steps-v2'])
             ->getJson("/api/v1/tickets/{$ticket->id}")->assertOk()
             ->assertJsonFragment(['actions' => ['comment', 'cancel', 'add_watchers']]);
+        $this->flushHeaders();
         $this->api('POST', "tickets/{$ticket->id}/actions/add_watchers", '11111111110', [])->assertStatus(422);
         $this->api('POST', "tickets/{$ticket->id}/actions/add_watchers", '33333333330', ['watchers' => [$other->id]])->assertForbidden();
 

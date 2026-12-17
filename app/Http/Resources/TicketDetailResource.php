@@ -12,6 +12,7 @@ use App\Models\TicketStatusHistory;
 use App\Models\User;
 use App\Services\TicketActionRules;
 use App\Services\TicketWorkflowService;
+use App\Support\MobileClient;
 use App\Support\RichText;
 use App\Support\SlaSummary;
 use Illuminate\Http\Request;
@@ -118,7 +119,7 @@ class TicketDetailResource extends TicketListResource
                 'url' => rescue(fn () => $media->getTemporaryUrl(now()->addMinutes(15)), fn () => rescue(fn () => $media->getUrl(), null, false), false),
             ])->values(),
             // An app that does not say it knows the newer steps gets the old ones only.
-            'actions' => str_contains((string) $request->header('X-Client-Features'), TicketActionRules::CLIENT_FEATURE_STEPS_V2)
+            'actions' => MobileClient::knowsStepsV2($request)
                 ? app(TicketActionRules::class)->available($this->resource, $request->user())
                 : array_values(array_intersect(app(TicketActionRules::class)->available($this->resource, $request->user()), TicketActionRules::LEGACY)),
         ]);

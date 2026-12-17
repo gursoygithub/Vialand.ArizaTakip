@@ -2,7 +2,9 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\TaskStatusEnum;
 use App\Models\Ticket;
+use App\Support\MobileClient;
 use App\Support\RichText;
 use App\Support\SlaSummary;
 use Illuminate\Http\Request;
@@ -24,7 +26,11 @@ class TicketListResource extends JsonResource
         return [
             'id' => $this->id,
             'ticket_no' => $this->ticket_no,
-            'status' => ApiEnum::of($this->status),
+            // An app not updated yet knows statuses 10–17 only: a request waiting
+            // for approval reaches it as 10 with its own label.
+            'status' => $this->status === TaskStatusEnum::PENDING_APPROVAL && ! MobileClient::knowsStepsV2($request)
+                ? ['value' => TaskStatusEnum::OPEN->value, 'label' => $this->status->getLabel()]
+                : ApiEnum::of($this->status),
             'priority' => ApiEnum::of($this->priority),
             'ticket_type' => $this->ticketType ? ['id' => $this->ticketType->id, 'name' => $this->ticketType->name, 'color' => $this->ticketType->color] : null,
             'team' => $this->team ? ['id' => $this->team->id, 'name' => $this->team->name] : null,

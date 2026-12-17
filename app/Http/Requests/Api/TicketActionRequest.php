@@ -5,6 +5,7 @@ namespace App\Http\Requests\Api;
 use App\Enums\ExemptionReasonEnum;
 use App\Enums\RejectionReasonEnum;
 use App\Services\TicketActionRules as Actions;
+use App\Support\MobileClient;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -30,7 +31,8 @@ class TicketActionRequest extends FormRequest
             Actions::ASSIGN => ['employee_id' => ['required', 'integer'], 'note' => ['nullable', ...$text]],
             Actions::HOLD => [
                 'reason' => ['required', 'string', Rule::exists('hold_reasons', 'code')->where('is_active', true)],
-                'note' => ['required', ...$text],
+                // An app not updated yet may send no note: it is written in for it.
+                'note' => [MobileClient::knowsStepsV2($this) ? 'required' : 'nullable', ...$text],
             ],
             Actions::RESOLVE => [
                 'note' => ['required', ...$text],

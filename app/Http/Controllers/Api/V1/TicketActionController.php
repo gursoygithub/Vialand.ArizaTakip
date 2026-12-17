@@ -61,7 +61,8 @@ class TicketActionController extends Controller
             Actions::SELF_ASSIGN => $this->workflow->selfAssign($ticket, $user),
             Actions::ASSIGN => $this->workflow->assign($ticket, Employee::query()->findOrFail($data['employee_id']), $user, $data['note'] ?? null),
             Actions::START_WORK => $this->workflow->startWork($ticket, $user),
-            Actions::HOLD => $this->workflow->hold($ticket, $user, (string) $data['reason'], $data['note'] ?? null),
+            Actions::HOLD => $this->workflow->hold($ticket, $user, (string) $data['reason'],
+                filled($data['note'] ?? null) ? $data['note'] : __('ui.hold_note_from_old_app')),
             Actions::RESUME => $this->workflow->resume($ticket, $user),
             Actions::RESOLVE => $this->workflow->resolve(
                 $ticket,

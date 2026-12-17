@@ -12,6 +12,7 @@ use App\Exceptions\TicketWorkflowException;
 use App\Filament\Resources\TeamTicketResource\Pages\CreateTeamTicket;
 use App\Filament\Resources\TeamTicketResource\Pages\ViewTeamTicket;
 use App\Filament\Resources\TicketTypeResource\Pages\EditTicketType;
+use App\Http\Resources\TicketListResource;
 use App\Models\Employee;
 use App\Models\OrgUnit;
 use App\Models\Team;
@@ -30,6 +31,7 @@ use App\Support\TicketListTabs;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
@@ -508,5 +510,19 @@ class ApprovalTest extends TestCase
 
         $this->assertSame(TaskStatusEnum::PENDING_APPROVAL, $ticket->status);
         $this->assertNotNull($this->approvals()->decision($ticket, $this->director));
+    }
+
+    public function test_an_app_not_updated_never_meets_the_approval_status(): void
+    {
+        $ticket = $this->open('Yetki');
+        $request = Request::create('/api/v1/tickets/'.$ticket->id);
+        $request->setUserResolver(fn () => $this->requester);
+
+        $old = (new TicketListResource($ticket))->toArray($request);
+        $this->assertSame(['value' => TaskStatusEnum::OPEN->value, 'label' => TaskStatusEnum::PENDING_APPROVAL->getLabel()], $old['status']);
+
+        $request->headers->set('X-Client-Features', 'steps-v2');
+        $new = (new TicketListResource($ticket))->toArray($request);
+        $this->assertSame(TaskStatusEnum::PENDING_APPROVAL->value, $new['status']['value']);
     }
 }

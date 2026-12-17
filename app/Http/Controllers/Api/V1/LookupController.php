@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Enums\ExemptionReasonEnum;
 use App\Enums\RejectionReasonEnum;
 use App\Enums\TaskPriorityEnum;
+use App\Enums\TaskStatusEnum;
 use App\Filament\Resources\TeamResource;
 use App\Filament\Resources\TeamTicketResource;
 use App\Filament\Resources\TeamTicketResource\Pages\ListTeamTickets;
@@ -16,6 +17,7 @@ use App\Models\HoldReason;
 use App\Models\Team;
 use App\Models\TicketType;
 use App\Support\AreaOptions;
+use App\Support\MobileClient;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -62,7 +64,8 @@ class LookupController extends Controller
                 ->values(),
             'own_company_id' => $companyId,
             'priorities' => ApiEnum::options(TaskPriorityEnum::class),
-            'statuses' => array_map(fn ($status): array => ApiEnum::of($status), ListTeamTickets::STATUSES),
+            'statuses' => array_values(array_map(fn ($status): array => ApiEnum::of($status), array_filter(ListTeamTickets::STATUSES,
+                fn ($status): bool => $status !== TaskStatusEnum::PENDING_APPROVAL || MobileClient::knowsStepsV2($request)))),
             'hold_reasons' => HoldReason::query()->active()->ordered()->get()
                 ->map(fn (HoldReason $reason): array => ['value' => $reason->code, 'label' => $reason->name, 'note_hint' => $reason->note_hint])
                 ->values(),

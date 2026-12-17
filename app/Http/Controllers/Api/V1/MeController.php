@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\Ticket;
 use App\Services\ApprovalService;
+use App\Support\MobileClient;
 use App\Support\RequesterManagers;
 use App\Support\TicketListTabs;
 use Illuminate\Http\JsonResponse;
@@ -37,6 +38,8 @@ class MeController extends Controller
                 'view_company_requests' => $user->can('ticket.view.company'),
             ],
             'tabs' => $canView ? collect(TicketListTabs::for($user))
+                // The approval tabs are for apps that know approvals.
+                ->when(! MobileClient::knowsStepsV2($request), fn ($tabs) => $tabs->except(['approvals', 'pending_approvals']))
                 ->map(fn (array $tab, string $key): array => [
                     'key' => $key,
                     'label' => $tab['label'],

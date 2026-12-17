@@ -361,6 +361,8 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 
 `action`, detaydaki `actions` listesinden biridir:
 
+> **Güncellenmemiş uygulama (başlık yok):** sunucu 17.12.2026 öncesi davranışı korur: `actions` yalnızca eski adımlar; `hold` için `note` boş gelebilir (geçmişe "Mobil uygulamadan; not girilmedi." yazılır); "Onay Bekliyor" (18) durumu listelerde ve `lookups.statuses`'ta yoktur, `/me` sekmelerinde onay sekmeleri yoktur; bir talep yine de 18 ise `status` `{ value: 10, label: "Onay Bekliyor" }` gelir; `sla.state` hiç `idle` olmaz (`paused` + açıklayıcı `label`).
+>
 > **Yeni adımlar için başlık:** `add_watchers`, `remove_watcher`, `release`, `approve`, `decline_approval`, `override_approval` adımları ancak istekte `X-Client-Features: steps-v2` başlığı varsa `actions` listesinde gelir. Başlık yoksa uygulama yalnızca eski adımları görür; güncellenmemiş uygulama tanımadığı bir adımla karşılaşmaz. Bu adımları ekleyince başlığı gönderin.
 
 | action | Buton | Gövde |

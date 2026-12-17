@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\LocationRequirementEnum;
 use App\Enums\TaskPriorityEnum;
+use App\Enums\TaskStatusEnum;
 use App\Exceptions\TicketWorkflowException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\StoreTicketRequest;
@@ -15,6 +16,7 @@ use App\Models\Team;
 use App\Models\Ticket;
 use App\Services\TicketActionRules;
 use App\Services\TicketWorkflowService;
+use App\Support\MobileClient;
 use App\Support\RichText;
 use App\Support\TicketListTabs;
 use Illuminate\Database\Eloquent\Builder;
@@ -55,6 +57,7 @@ class TicketController extends Controller
 
         $tickets = TicketListTabs::query($user, $tab)
             ->with(['ticketType', 'team', 'employee', 'createdBy.employee', 'currentCycle.workCalendar'])
+            ->when(! MobileClient::knowsStepsV2($request), fn (Builder $q) => $q->where('status', '!=', TaskStatusEnum::PENDING_APPROVAL))
             ->when($request->filled('status'), fn (Builder $q) => $q->whereIn('status', (array) $request->input('status')))
             ->when($request->filled('priority'), fn (Builder $q) => $q->where('priority', $request->integer('priority')))
             ->when($request->filled('ticket_type_id'), fn (Builder $q) => $q->where('ticket_type_id', $request->integer('ticket_type_id')))

@@ -436,6 +436,7 @@ return [
     'cc_required_help' => 'Açıksa bu tipteki her talepte en az bir kişi bilgilendirilmelidir.',
     'form_field_cc_required_options' => 'Bilgi verilecek kişi zorunlu seçenekler',
     'form_field_cc_required_options_help' => 'Bu seçeneklerden biri seçilirse talepte en az bir bilgi verilecek kişi zorunlu olur.',
+    'hold_note_from_old_app' => 'Mobil uygulamadan; not girilmedi.',
     'hold_note_help' => 'Neyi ya da kimi beklediğinizi yazın (ör. "X firmasından kompresör, teslim 19.12").',
     'hold_requester_note_help' => 'Talep sahibinden ne istediğinizi yazın. Talep sahibi not olarak cevap verince talep kendiliğinden devam eder.',
     'hold_rules' => 'Beklemede geçen süre sizin ve ekibin süresine sayılmaz. Bekletme :hours iş saatini geçerse amirinize bildirilir; tüm bekletmeler geçmişte ve raporda görünür.',
