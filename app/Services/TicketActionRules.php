@@ -53,11 +53,15 @@ class TicketActionRules
 
     public const RELEASE = 'release';
 
+    public const APPROVE = 'approve';
+
+    public const DECLINE_APPROVAL = 'decline_approval';
+
     public const ALL = [
         self::SELF_ASSIGN, self::ASSIGN, self::START_WORK, self::HOLD, self::RESUME, self::RESOLVE,
         self::CONFIRM, self::REJECT_RESOLUTION, self::REOPEN, self::COMMENT, self::TRANSFER,
         self::REJECT, self::REQUEST_EXEMPTION, self::CANCEL, self::ADD_WATCHERS, self::REMOVE_WATCHER,
-        self::RELEASE,
+        self::RELEASE, self::APPROVE, self::DECLINE_APPROVAL,
     ];
 
     public function __construct(
@@ -99,7 +103,9 @@ class TicketActionRules
                 && $ticket->reopen_until?->isFuture(),
             self::COMMENT => $this->acceptsNotes($ticket)
                 && ($this->workflow->isRequester($ticket, $user) || $this->workflow->isAssignee($ticket, $user)
-                    || $this->workflow->managesTeam($ticket, $user) || $ticket->isWatchedBy($user)),
+                    || ($ticket->status !== TaskStatusEnum::PENDING_APPROVAL && $this->workflow->managesTeam($ticket, $user))
+                    || $ticket->isWatchedBy($user) || app(ApprovalService::class)->decision($ticket, $user) !== null),
+            self::APPROVE, self::DECLINE_APPROVAL => app(ApprovalService::class)->decision($ticket, $user) !== null,
             self::REJECT => $this->workflow->mayManage($ticket, $user, DelegationService::REJECT) && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED),
             self::REQUEST_EXEMPTION => ($cycle = $this->cycle($ticket)) !== null && $this->exemptions->canRequest($cycle, $user),
             self::CANCEL => $this->canCancel($ticket, $user),
@@ -188,6 +194,10 @@ class TicketActionRules
 
     private function canCancel(Ticket $ticket, User $user): bool
     {
+        if ($ticket->status === TaskStatusEnum::PENDING_APPROVAL) {
+            return $this->workflow->isRequester($ticket, $user) || $user->hasRole('super_admin');
+        }
+
         if (! $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD)) {
             return false;
         }

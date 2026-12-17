@@ -69,6 +69,14 @@ class TicketTypeResource extends Resource
         return __('ui.request_settings');
     }
 
+    /**
+     * @return array<int, string>
+     */
+    public static function approvalLevelOptions(): array
+    {
+        return [0 => __('ui.approval_level_0'), 1 => __('ui.approval_level_1'), 2 => __('ui.approval_level_2')];
+    }
+
     public static function form(Form $form): Form
     {
         return $form
@@ -133,6 +141,14 @@ class TicketTypeResource extends Resource
                             ->helperText(__('ui.cc_required_help'))
                             ->default(false)
                             ->inline(false),
+
+                        Forms\Components\Select::make('approval_levels')
+                            ->label(__('ui.approval_levels'))
+                            ->helperText(__('ui.approval_levels_help'))
+                            ->options(self::approvalLevelOptions())
+                            ->default(0)
+                            ->required()
+                            ->native(false),
                     ]),
 
                 Forms\Components\Section::make(__('ui.team_topics'))
@@ -207,6 +223,39 @@ class TicketTypeResource extends Resource
                                     ->required(fn (Get $get): bool => $get('type') === FormFieldTypeEnum::Select->value)
                                     ->live()
                                     ->columnSpan(2),
+
+                                Forms\Components\Placeholder::make('approval_options_help')
+                                    ->hiddenLabel()
+                                    ->content(__('ui.form_field_approval_options_help'))
+                                    ->visible(fn (Get $get): bool => $get('type') === FormFieldTypeEnum::Select->value && filled($get('options')))
+                                    ->columnSpanFull(),
+
+                                Forms\Components\CheckboxList::make('approval_options_0')
+                                    ->label(__('ui.form_field_approval_options_0'))
+                                    ->options(fn (Get $get): array => collect($get('options') ?? [])->mapWithKeys(fn ($option): array => [$option => $option])->all())
+                                    ->disableOptionWhen(fn (string $value, Get $get): bool => in_array($value, [...($get('approval_options_1') ?? []), ...($get('approval_options_2') ?? [])], true))
+                                    ->visible(fn (Get $get): bool => $get('type') === FormFieldTypeEnum::Select->value && filled($get('options')))
+                                    ->live()
+                                    ->columns(3)
+                                    ->columnSpanFull(),
+
+                                Forms\Components\CheckboxList::make('approval_options_1')
+                                    ->label(__('ui.form_field_approval_options_1'))
+                                    ->options(fn (Get $get): array => collect($get('options') ?? [])->mapWithKeys(fn ($option): array => [$option => $option])->all())
+                                    ->disableOptionWhen(fn (string $value, Get $get): bool => in_array($value, [...($get('approval_options_0') ?? []), ...($get('approval_options_2') ?? [])], true))
+                                    ->visible(fn (Get $get): bool => $get('type') === FormFieldTypeEnum::Select->value && filled($get('options')))
+                                    ->live()
+                                    ->columns(3)
+                                    ->columnSpanFull(),
+
+                                Forms\Components\CheckboxList::make('approval_options_2')
+                                    ->label(__('ui.form_field_approval_options_2'))
+                                    ->options(fn (Get $get): array => collect($get('options') ?? [])->mapWithKeys(fn ($option): array => [$option => $option])->all())
+                                    ->disableOptionWhen(fn (string $value, Get $get): bool => in_array($value, [...($get('approval_options_0') ?? []), ...($get('approval_options_1') ?? [])], true))
+                                    ->visible(fn (Get $get): bool => $get('type') === FormFieldTypeEnum::Select->value && filled($get('options')))
+                                    ->live()
+                                    ->columns(3)
+                                    ->columnSpanFull(),
 
                                 Forms\Components\CheckboxList::make('cc_required_options')
                                     ->label(__('ui.form_field_cc_required_options'))

@@ -15,8 +15,10 @@ use App\Models\HoldReason;
 use App\Models\SlaExemption;
 use App\Models\Team;
 use App\Models\Ticket;
+use App\Models\TicketApproval;
 use App\Models\TicketSlaCycle;
 use App\Models\TicketStatusHistory;
+use App\Services\ApprovalService;
 use App\Services\DelegationService;
 use App\Services\SlaExemptionService;
 use App\Services\TicketActionRules;
@@ -92,6 +94,45 @@ class ViewTeamTicket extends ViewRecord
             'reachable' => $managers['reachable']->reject(fn (Employee $employee): bool => in_array($employee->personKey(), $present, true))->values(),
             'unreachable' => $managers['unreachable'],
         ];
+    }
+
+    /**
+     * Approval levels for the panel: who decided or may decide, and when.
+     *
+     * @return array<int, array{level: int, status: string, label: string, tone: string, who: string, at: ?string, note: ?string}>
+     */
+    private function approvalRows(Ticket $ticket): array
+    {
+        $rows = $ticket->approvals()->with(['candidates.employee', 'candidates.user', 'decidedBy.employee', 'onBehalfOf'])->get()
+            ->map(function (TicketApproval $approval): array {
+                $candidates = $approval->candidates->map(fn ($candidate): ?string => $candidate->employee?->name ?? $candidate->user?->name)->filter()->implode(', ');
+                $decider = $approval->decidedBy?->employee?->name ?? $approval->decidedBy?->name;
+
+                return [
+                    'level' => $approval->level,
+                    'status' => $approval->status,
+                    'label' => __('ui.approval_status_'.$approval->status),
+                    'tone' => match ($approval->status) {
+                        TicketApproval::APPROVED => 'success',
+                        TicketApproval::DECLINED => 'danger',
+                        TicketApproval::PENDING => 'warning',
+                        default => 'gray',
+                    },
+                    'who' => $approval->isPending() || $decider === null
+                        ? __('ui.approval_candidates', ['names' => $candidates ?: __('ui.approval_admins')])
+                        : $decider.($approval->onBehalfOf ? ' ('.__('ui.history_on_behalf_short', ['for' => $approval->onBehalfOf->name]).')' : ''),
+                    'at' => $approval->decided_at?->translatedFormat('d M Y H:i'),
+                    'note' => $approval->note,
+                ];
+            })
+            ->all();
+
+        // Levels still to come.
+        for ($level = count($rows) + 1; $level <= $ticket->approval_levels; $level++) {
+            $rows[] = ['level' => $level, 'status' => 'later', 'label' => __('ui.approval_status_later'), 'tone' => 'gray', 'who' => '—', 'at' => null, 'note' => null];
+        }
+
+        return $rows;
     }
 
     /**
@@ -326,6 +367,38 @@ class ViewTeamTicket extends ViewRecord
                 ->visible(fn (): bool => $this->allows(TicketActionRules::REOPEN))
                 ->form([$this->reasonField()])
                 ->action(fn (array $data) => $this->run(fn ($wf, $user) => $wf->reopen($ticket, $user, $data['reason']), __('ui.action_done'))),
+
+            Action::make('approve')
+                ->label(__('ui.action_approve'))
+                ->icon('heroicon-o-check-circle')
+                ->color('success')
+                ->visible(fn (): bool => $this->allows(TicketActionRules::APPROVE))
+                ->modalHeading(__('ui.action_approve'))
+                ->modalDescription(__('ui.approve_help'))
+                ->form([
+                    $this->reasonField('note', required: false)->label(__('ui.note')),
+                    Forms\Components\Toggle::make('escalate')
+                        ->label(__('ui.approve_escalate'))
+                        ->helperText(__('ui.approve_escalate_help'))
+                        ->visible(fn (): bool => $ticket->approval_levels < 2),
+                ])
+                ->action(fn (array $data) => $this->run(
+                    fn ($wf, $user) => app(ApprovalService::class)->approve($ticket, $user, $data['note'] ?? null, (bool) ($data['escalate'] ?? false)),
+                    __('ui.approved_done'),
+                )),
+
+            Action::make('declineApproval')
+                ->label(__('ui.action_decline_approval'))
+                ->icon('heroicon-o-x-circle')
+                ->color('danger')
+                ->visible(fn (): bool => $this->allows(TicketActionRules::DECLINE_APPROVAL))
+                ->modalHeading(__('ui.action_decline_approval'))
+                ->modalDescription(__('ui.decline_approval_help'))
+                ->form([$this->reasonField()])
+                ->action(fn (array $data) => $this->run(
+                    fn ($wf, $user) => app(ApprovalService::class)->decline($ticket, $user, $data['reason']),
+                    __('ui.action_done'),
+                )),
 
             Action::make('addComment')
                 ->label(__('ui.add_note'))
@@ -567,6 +640,16 @@ class ViewTeamTicket extends ViewRecord
                         Infolists\Components\ViewEntry::make('people')
                             ->hiddenLabel()
                             ->view('filament.partials.team-ticket-people', ['rows' => $this->peopleRows($ticket)]),
+                    ]),
+
+                Infolists\Components\Section::make(__('ui.approval_section'))
+                    ->icon('heroicon-o-shield-check')
+                    ->columnSpanFull()
+                    ->visible($ticket->approval_levels > 0)
+                    ->schema([
+                        Infolists\Components\ViewEntry::make('approvals')
+                            ->hiddenLabel()
+                            ->view('filament.partials.team-ticket-approvals', ['rows' => $this->approvalRows($ticket)]),
                     ]),
 
                 Infolists\Components\Section::make(__('ui.sla'))
@@ -826,6 +909,7 @@ class ViewTeamTicket extends ViewRecord
             ->map(fn (TicketStatusHistory $history): array => [
                 'title' => match (true) {
                     $history->kind === TicketStatusHistory::KIND_WATCHERS => __('ui.history_watchers'),
+                    $history->kind === TicketStatusHistory::KIND_APPROVAL => __('ui.history_approval'),
                     $history->from_status === null => __('ui.history_created'),
                     $history->to_status !== null && $history->from_status !== $history->to_status => $history->from_status->getLabel().' → '.$history->to_status->getLabel(),
                     default => __('ui.history_note'),

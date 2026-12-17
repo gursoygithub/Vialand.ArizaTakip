@@ -12,10 +12,12 @@ use App\Models\Employee;
 use App\Models\SubArea;
 use App\Models\Team;
 use App\Models\Ticket;
+use App\Models\TicketApproval;
 use App\Models\TicketTopic;
 use App\Models\TicketType;
 use App\Models\User;
 use App\Models\WorkCalendar;
+use App\Services\ApprovalService;
 use App\Services\TicketWorkflowService;
 use App\Services\WorkCalendarService;
 use App\Support\AreaOptions;
@@ -272,6 +274,20 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                             ->live()
                             ->columnSpanFull(),
 
+                        // The rule's approval, or the one the requester may ask for.
+                        Forms\Components\Checkbox::make('request_approval')
+                            ->label(__('ui.request_approval'))
+                            ->helperText(__('ui.request_approval_help'))
+                            ->visible(fn (Get $get): bool => filled($get('team_id')) && self::approvalLevels($get) === 0)
+                            ->live()
+                            ->columnSpanFull(),
+
+                        Forms\Components\Placeholder::make('approval_preview')
+                            ->hiddenLabel()
+                            ->visible(fn (Get $get): bool => filled($get('team_id')) && self::approvalLevels($get, (bool) $get('request_approval')) > 0)
+                            ->content(fn (Get $get): HtmlString => self::approvalPreview(self::approvalLevels($get, (bool) $get('request_approval'))))
+                            ->columnSpanFull(),
+
                         Forms\Components\SpatieMediaLibraryFileUpload::make('task_attachments')
                             ->label(__('ui.images'))
                             ->collection('task_attachments')
@@ -311,7 +327,8 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                     FormFieldTypeEnum::Number => Forms\Components\TextInput::make($field['key'])->numeric(),
                     FormFieldTypeEnum::Select => Forms\Components\Select::make($field['key'])
                         ->options(collect($field['options'] ?? [])->mapWithKeys(fn ($option): array => [$option => $option])->all())
-                        ->live(condition: filled($field['cc_required_options'] ?? null))
+                        ->live(condition: filled($field['cc_required_options'] ?? null) || filled($field['approval_options_0'] ?? null)
+                            || filled($field['approval_options_1'] ?? null) || filled($field['approval_options_2'] ?? null))
                         ->native(false),
                     FormFieldTypeEnum::Date => Forms\Components\DatePicker::make($field['key']),
                     FormFieldTypeEnum::Checkbox => Forms\Components\Toggle::make($field['key'])->inline(false),
@@ -351,6 +368,32 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
      * People who can be kept informed: active and reachable by e-mail,
      * never the requester themself.
      */
+    /**
+     * Approval levels the form's choices lead to.
+     */
+    public static function approvalLevels(Get $get, bool $requested = false): int
+    {
+        $team = Team::query()->with('ticketType')->find($get('team_id'));
+
+        return $team === null ? 0 : app(ApprovalService::class)->levelsFor($team, (array) $get('custom_fields'), $requested);
+    }
+
+    /**
+     * "Bu talep ekibe gitmeden önce onaya gider: …", from HR as it is now.
+     */
+    public static function approvalPreview(int $levels): HtmlString
+    {
+        $user = auth()->user();
+        $lines = collect($user ? app(ApprovalService::class)->preview($user, $levels) : [])
+            ->map(fn (array $level, int $no): string => '<strong>'.e(__('ui.approval_level_label', ['level' => $no])).':</strong> '
+                .e($level['names'] === [] ? __('ui.approval_admins') : implode(', ', $level['names']))
+                .($level['source'] === TicketApproval::SOURCE_HR ? '' : ' <span style="opacity:.7">('.e(__('ui.approval_source_'.$level['source'])).')</span>'))
+            ->implode('<br>');
+
+        return new HtmlString('<div style="border-left:3px solid #f59e0b;padding:6px 10px;border-radius:4px;background:rgba(245,158,11,.08)">'
+            .e(__('ui.approval_preview_intro')).'<br>'.$lines.'</div>');
+    }
+
     /**
      * The requester's HR managers, worked out once per request on the
      * create page.

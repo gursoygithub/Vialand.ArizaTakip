@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TaskStatusEnum;
 use App\Enums\TaskTypeEnum;
+use App\Services\ApprovalService;
 use App\Services\DelegationService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -34,6 +35,7 @@ class Ticket extends Model implements HasMedia
         'ticket_type_id',
         'team_id',
         'custom_fields',
+        'approval_levels',
         'user_id',
         'area_id',
         'sub_area_id',
@@ -75,6 +77,7 @@ class Ticket extends Model implements HasMedia
         'reopened_at' => 'datetime',
         'sla_breached' => 'boolean',
         'custom_fields' => 'array',
+        'approval_levels' => 'integer',
         'auto_close_at' => 'datetime',
         'reopen_until' => 'datetime',
         'type_id' => TaskTypeEnum::class,
@@ -87,6 +90,14 @@ class Ticket extends Model implements HasMedia
     public function ticketType(): BelongsTo
     {
         return $this->belongsTo(TicketType::class);
+    }
+
+    /**
+     * Manager approval steps, level by level.
+     */
+    public function approvals(): HasMany
+    {
+        return $this->hasMany(TicketApproval::class)->orderBy('level');
     }
 
     /**
@@ -309,10 +320,15 @@ class Ticket extends Model implements HasMedia
                 $q->orWhereIn('employee_id', $employeeIds)
                     ->orWhereHas('assignments', fn (Builder $a) => $a->whereIn('employee_id', $employeeIds))
                     ->orWhereIn('id', DB::table('ticket_watchers')->whereIn('employee_id', $employeeIds)->select('ticket_id'))
-                    ->orWhereIn('team_id', DB::table('team_members')->whereIn('employee_id', $employeeIds)->select('team_id'))
-                    ->orWhereIn('team_id', Team::query()->whereIn('supervisor_employee_id', $employeeIds)->select('id'))
-                    ->orWhereIn('team_id', app(DelegationService::class)->delegatedTeamIds($user));
+                    // The team sees a request only once it has passed its approval.
+                    ->orWhere(fn (Builder $team) => $team->where('status', '!=', TaskStatusEnum::PENDING_APPROVAL)
+                        ->where(fn (Builder $t) => $t->whereIn('team_id', DB::table('team_members')->whereIn('employee_id', $employeeIds)->select('team_id'))
+                            ->orWhereIn('team_id', Team::query()->whereIn('supervisor_employee_id', $employeeIds)->select('id'))
+                            ->orWhereIn('team_id', app(DelegationService::class)->delegatedTeamIds($user))));
             }
+
+            // Approvers (and their delegates) see what they are or were asked to approve.
+            $q->orWhereIn('id', app(ApprovalService::class)->involvedTicketIds($user));
 
             if ($companyIds !== []) {
                 $q->orWhereHas('createdBy.employee', fn (Builder $e) => $e->whereIn('company_id', $companyIds))

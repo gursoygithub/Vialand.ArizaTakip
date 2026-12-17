@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Enums\TaskStatusEnum;
 use App\Models\Employee;
 use App\Models\Ticket;
+use App\Models\TicketApproval;
 use App\Models\TicketMute;
 use App\Models\TicketStatusHistory;
 use App\Models\User;
@@ -55,6 +57,20 @@ class TicketCommentService
     }
 
     /**
+     * @return array<int, int>
+     */
+    private function approverIds(Ticket $ticket): array
+    {
+        $approval = $ticket->approvals()->where('status', TicketApproval::PENDING)->with('candidates.employee', 'candidates.user')->first();
+
+        return $approval === null ? [] : $approval->candidates
+            ->map(fn ($candidate): ?int => $candidate->user_id ?? $candidate->employee?->panelUser()?->id)
+            ->filter()
+            ->values()
+            ->all();
+    }
+
+    /**
      * Requester, current assignee (or the supervisor while nobody has it),
      * CC people and everyone who has acted on
      * the request, minus the author and anyone who muted it.
@@ -70,7 +86,10 @@ class TicketCommentService
             ->pluck('changed_by')
             ->merge([$ticket->created_by, $ticket->employee?->panelUser()?->id])
             // Nobody on it yet: the team's supervisor (or who manages the team for them) answers for it.
-            ->merge($ticket->employee === null ? app(DelegationService::class)->supervisorRecipients($ticket->team)->pluck('id') : [])
+            ->merge($ticket->employee === null && $ticket->status !== TaskStatusEnum::PENDING_APPROVAL
+                ? app(DelegationService::class)->supervisorRecipients($ticket->team)->pluck('id') : [])
+            // While it waits for approval, the people who may decide it.
+            ->merge($ticket->status === TaskStatusEnum::PENDING_APPROVAL ? $this->approverIds($ticket) : [])
             ->merge($ticket->watchers()->get()->map(fn (Employee $watcher): ?int => $watcher->panelUser()?->id))
             ->filter()
             ->map(fn ($id): int => (int) $id)

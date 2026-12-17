@@ -34,6 +34,7 @@ class StoreTicketRequest extends FormRequest
             'watchers' => ['nullable', 'array', 'max:20'],
             'watchers.*' => ['integer', 'distinct'],
             'notify_manager' => ['nullable', 'boolean'],
+            'request_approval' => ['nullable', 'boolean'],
             'custom_fields' => ['nullable', 'array'],
             'attachments' => ['nullable', 'array', 'max:5'],
             'attachments.*' => ['file', 'max:10240', 'mimetypes:image/jpeg,image/png,image/webp,application/pdf'],

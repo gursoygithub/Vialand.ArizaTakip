@@ -8,6 +8,7 @@ use App\Filament\Resources\TeamTicketResource;
 use App\Models\Employee;
 use App\Models\Team;
 use App\Models\TicketType;
+use App\Services\ApprovalService;
 use App\Services\TicketWorkflowService;
 use App\Support\RequesterManagers;
 use App\Support\RichText;
@@ -107,16 +108,22 @@ class CreateTeamTicket extends CreateRecord
             $informed = $informed->merge($this->requesterManagers['reachable']->pluck('name'));
         }
 
+        $levels = $team ? app(ApprovalService::class)->levelsFor($team, (array) ($data['custom_fields'] ?? []), (bool) ($data['request_approval'] ?? false)) : 0;
+        $approvers = collect($levels > 0 ? app(ApprovalService::class)->preview(auth()->user(), $levels) : [])
+            ->map(fn (array $level): string => $level['names'] === [] ? __('ui.approval_admins') : implode(', ', $level['names']))
+            ->implode(' → ');
+
         $rows = [
             __('ui.ticket_type') => $team?->ticketType?->name,
             __('ui.team') => $team?->name,
             __('ui.priority') => $priority?->getLabel(),
             __('ui.request_confirm_informed') => $informed->unique()->implode(', ') ?: __('ui.request_confirm_nobody'),
+            ...($levels > 0 ? [__('ui.request_confirm_approval') => $approvers] : []),
         ];
 
         $lines = collect($rows)->map(fn (?string $value, string $label): string => '<strong>'.e($label).':</strong> '.e($value ?? '—'))->implode('<br>');
 
-        return new HtmlString($lines.'<br><br>'.e(__('ui.request_confirm_note')));
+        return new HtmlString($lines.'<br><br>'.e(__($levels > 0 ? 'ui.request_confirm_note_approval' : 'ui.request_confirm_note')));
     }
 
     /**
@@ -152,6 +159,7 @@ class CreateTeamTicket extends CreateRecord
                 ]),
                 $data['watchers'] ?? [],
                 (bool) ($data['notify_manager'] ?? false),
+                (bool) ($data['request_approval'] ?? false),
             );
         } catch (TicketWorkflowException $exception) {
             throw ValidationException::withMessages(['data.'.($exception->field ?? 'team_id') => $exception->getMessage()]);

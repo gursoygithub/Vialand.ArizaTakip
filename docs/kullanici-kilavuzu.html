@@ -94,6 +94,7 @@ footer{font-size:14px;color:var(--mute)}
     <div class="roles">
       <a class="role" href="#talep-sahibi"><b>Talep açan çalışan</b><span>Talep açma, takip, onaylama, yeniden açma</span></a>
       <a class="role" href="#ekip-uyesi"><b>Ekip üyesi</b><span>Üzerine alma, işleme alma, bekletme, çözme</span></a>
+      <a class="role" href="#onaycilar"><b>Onaycı (yönetici)</b><span>Onayımı bekleyen talepler, onay, ret, vekalet</span></a>
       <a class="role" href="#ekip-amiri"><b>Ekip amiri</b><span>Atama, devretme, aktarma, reddetme, muafiyet</span></a>
       <a class="role" href="#yonetici"><b>Sistem yöneticisi</b><span>Tipler, ekipler, SLA, takvim, roller, ayarlar</span></a>
     </div>
@@ -156,6 +157,9 @@ footer{font-size:14px;color:var(--mute)}
       <li>Yöneticiniz de bilsin istiyorsanız <b>Yöneticimi bilgilendir</b> kutusunu işaretleyin. Kutunun altında İK'daki yöneticinizin adı yazar; işaretlerseniz bilgi verilecek kişilere eklenir. Biriminizin yöneticisi sizseniz bir üst birimin yöneticisi gelir. İK'da yöneticiniz yoksa kutu görünmez.</li>
       <li><span class="btn">Oluştur</span> düğmesine basınca kısa bir özet çıkar: talep tipi, ekip, öncelik ve kimlerin bilgilendirileceği. Doğruysa <span class="btn">Talebi aç</span>, değilse <span class="btn">Geri dön</span> deyin. Talep açıldığı anda ekibin süresi başlar.</li>
     </ol>
+    <h3>Yönetici onayı</h3>
+    <p>Bazı talep tipleri ya da konular ekibe gitmeden önce yöneticinizin onayını ister; bunu talep tipini yöneten sistem yöneticisi belirler, siz atlayamazsınız. Formda <b>"Bu talep ekibe gitmeden önce onaya gider"</b> kutusunda onaycılarınızın adı yazar (1. kademe: biriminizin yöneticisi, 2. kademe: onun yöneticisi). Talep <b>Onay Bekliyor</b> durumunda kalır; bu sırada ekip görmez ve süre işlemez. Son onay verilince talep ekibe ulaşır ve süre başlar; size "Talebiniz onaylandı" bildirimi gelir. Onaylanmazsa gerekçesiyle bildirilir ve talep kapanır. Onay beklerken <span class="btn">İptal Et</span> ile geri çekebilirsiniz.</p>
+    <p>Konu onay istemese de isterseniz <b>Yöneticimin onayına gönder</b> kutusunu işaretleyebilirsiniz. İK'da yöneticiniz bulunamazsa talebiniz yedek onaycıya gider; hiçbir talep onaycı yok diye engellenmez.</p>
     <h3>Takip etmek</h3>
     <p><b>Talepler</b> ekranındaki <b>Açtıklarım</b> sekmesi açtığınız talepleri, <b>Bilgilendirildiğim</b> sekmesi size bilgi verilen talepleri gösterir. Talebi açınca durumu, kimde olduğu, süreleri ve tüm geçmişi görürsünüz. <span class="btn">Not Ekle</span> ile ekibe yazabilirsiniz.</p>
     <p>Talep sürerken haberdar olması gereken biri çıkarsa <span class="btn">Kişi Ekle</span> ile ekleyin; <b>Yöneticimi de ekle</b> kutusu İK'daki yöneticinizi ekler. Eklenen kişiye bildirim gider. Yanlış kişiyi eklediyseniz <b>Diğer İşlemler › Kişi Çıkar</b> ile çıkarın; çıkarılan kişi talebi artık görmez. Ekleme ve çıkarma geçmişte görünür. Ekip amiri de kişi ekleyip çıkarabilir; talep sonuçlandıktan sonra liste değişmez.</p>
@@ -226,6 +230,14 @@ footer{font-size:14px;color:var(--mute)}
   </div>
 </section>
 
+<section class="band" id="onaycilar">
+  <div class="wrap">
+    <h2>Onaycılar (yöneticiler)</h2>
+    <p>Biriminizden onay isteyen bir talep açıldığında size bildirim (e-posta ve telefon) gelir. <b>Talepler › Onayımı Bekleyenler</b> sekmesinde talepleri görürsünüz. Talebi açıp <span class="btn">Onayla</span> ya da <span class="btn">Reddet</span> deyin (ret için gerekçe zorunlu). 1. kademe onaycıysanız gerekli gördüğünüzde <b>Üst onaya da gönder</b> ile talebi bir üst yöneticinin onayına da gönderebilirsiniz. Karar vermeden önce <span class="btn">Not Ekle</span> ile talep sahibine soru sorabilirsiniz.</p>
+    <p>Bir iş gününden uzun süre karar verilmezse günde bir hatırlatma gelir. İzne çıkacaksanız <b>Vekaletler</b> ekranından "Talep onayı" yetkisini birine verin; sistem onayı kendiliğinden kimseye devretmez. Panele giremiyorsanız sistem yöneticisi sizin adınıza vekalet verebilir. Aynı kişi iki kademenin de onaycısıysa bir kez onaylaması yeter.</p>
+  </div>
+</section>
+
 <section class="band" id="muafiyet">
   <div class="wrap">
     <h2>Muafiyet onaylayanlar</h2>
@@ -243,11 +255,12 @@ footer{font-size:14px;color:var(--mute)}
       <tbody>
         <tr><td data-l="Ekran"><b>Talep Ayarları › Çalışma Takvimleri</b></td><td data-l="Ne yapılır">Haftanın her günü için mesai saatleri ya da 7/24. Resmi tatillerde sürenin durup durmayacağı seçilir. Üyeleri İK'dan planı gelen ekiplerde süre vardiyalara göre işler; takvim yalnızca planı olmayan kişi ve günler için kullanılır.</td></tr>
         <tr><td data-l="Ekran"><b>Talep Ayarları › Resmi Tatiller</b></td><td data-l="Ne yapılır">2027 tatilleri kurulumda yüklüdür. Şirketin ek tatil ya da köprü günlerini buradan ekleyin; yeni yılın tatillerini Ekim'de girin.</td></tr>
-        <tr><td data-l="Ekran"><b>Talep Ayarları › Talep Tipleri</b></td><td data-l="Ne yapılır">Ad, ek form alanları, lokasyon kuralı, bilgi verilecek kişi zorunluluğu ve çözümde seçilecek çözüm konuları.</td></tr>
+        <tr><td data-l="Ekran"><b>Talep Ayarları › Talep Tipleri</b></td><td data-l="Ne yapılır">Ad, ek form alanları, lokasyon kuralı, bilgi verilecek kişi zorunluluğu, <b>yönetici onayı</b> (yok / 1. kademe / 1. ve 2. kademe) ve çözümde seçilecek çözüm konuları. Seçmeli alanlarda onay konuya göre de ayarlanır (ör. Donanım onaysız, Yetki 1. kademe, Lisans 2 kademe); konu ayarı tipin ayarından önce gelir.</td></tr>
         <tr><td data-l="Ekran"><b>Talep Ayarları › Ekipler</b></td><td data-l="Ne yapılır">Tip, amir, üyeler, çalışma takvimi (boşsa 7/24), üyelerin üzerine alma izni ve dört önceliğin yanıt ve çözüm süreleri. <b>İK birimleri</b> seçilirse o birimlerde çalışanlar ekibe kendiliğinden eklenir, birimden ayrılanlar çıkar. Ayrılanın üzerindeki talepler kendisinde kalır; amire bildirim gider, isterse devreder. Birim dışından elle eklenenlere dokunulmaz, amir önerilir.</td></tr>
         <tr><td data-l="Ekran"><b>Talep Ayarları › Bekleme Nedenleri</b></td><td data-l="Ne yapılır">Beklet'te seçilen nedenler: ad, not alanı ipucu, sıra, aktif/pasif ve "Talep sahibini bekler" (açıksa talep sahibine bildirim gider, cevabıyla talep kendiliğinden devam eder). Her nedende süre durur ve not zorunludur. Kullanılan neden silinmez, pasife alınır. "Talep sahibinden bilgi bekleniyor" sistem nedenidir: adı değiştirilebilir, pasife alınamaz.</td></tr>
         <tr><td data-l="Ekran"><b>Talep Ayarları › Bölgeler ve Lokasyonlar</b></td><td data-l="Ne yapılır">Her şirketin kendi yerleri ya da ortak yerler. İK sisteminden gelmez, burada girilir.</td></tr>
         <tr><td data-l="Ekran"><b>Kullanıcı Yönetimi › Personeller</b></td><td data-l="Ne yapılır">İK sisteminden kendiliğinden gelir; burada değiştirilmez. İşten ayrılanların hesabı kendiliğinden kapanır.</td></tr>
+        <tr><td data-l="Ekran"><b>Kullanıcı Yönetimi › Organizasyon Şeması</b></td><td data-l="Ne yapılır">İK'dan gelen birimler ağaç olarak: yöneticiler, kişi sayıları, bağlı ekipler. Kişi arayınca 1. ve 2. kademe yöneticisi, yani onaycıları görünür.</td></tr>
         <tr><td data-l="Ekran"><b>Kullanıcı Yönetimi › Roller</b></td><td data-l="Ne yapılır">Ekran ve işlem yetkileri. Herkes varsayılan rolle talep açabilir; diğerlerini rol vererek açın.</td></tr>
         <tr><td data-l="Ekran"><b>Sistem › Sistem Ayarları</b></td><td data-l="Ne yapılır">Otomatik kapanma (3 gün), yeniden açma süresi (7 gün), SLA uyarı eşiği (%80), "Çözülmedi" ek süresi (%25), ihlal sonrası üst bildirim (4 saat) ve e-posta gönderilecek kurumsal alan adları.</td></tr>
       </tbody>
@@ -262,7 +275,8 @@ footer{font-size:14px;color:var(--mute)}
         <tr><td data-l="Yetki"><code>sla.exemption.approve</code></td><td data-l="Verdiği hak">Muafiyet isteklerine karar vermek</td></tr>
         <tr><td data-l="Yetki"><code>ticket.export</code></td><td data-l="Verdiği hak">Performans raporunu dışa aktarmak</td></tr>
         <tr><td data-l="Yetki"><code>system.alerts.receive</code></td><td data-l="Verdiği hak">Yedek ve İK veri akışı hatalarında uyarı almak</td></tr>
-        <tr><td data-l="Yetki"><code>delegation.grant</code></td><td data-l="Verdiği hak">Kendi amirlik yetkilerini bir süre için başkasına vermek (vekalet)</td></tr>
+        <tr><td data-l="Yetki"><code>delegation.grant</code></td><td data-l="Verdiği hak">Kendi amirlik ve onay yetkilerini bir süre için başkasına vermek (vekalet)</td></tr>
+        <tr><td data-l="Yetki"><code>ticket.approval.fallback</code></td><td data-l="Verdiği hak">Yedek onaycı: İK'da yöneticisi bulunamayan kişilerin onay isteyen taleplerine karar vermek (kimse yoksa sistem yöneticisi karar verir; kurulum bunu uyarır)</td></tr>
       </tbody>
     </table></div>
   </div>
@@ -275,7 +289,8 @@ footer{font-size:14px;color:var(--mute)}
     <ul>
       <li><b>Amire</b>: yeni talep, başka ekipten aktarılan talep, ayrılan çalışandan havuza dönen talep, ihlal; atanmamış talepte süre uyarısı (varsayılan %80).</li>
       <li><b>Atanan kişiye</b>: atama, yeniden açılma, çözülmedi bildirimi, beklettiği talebe talep sahibinin cevabı, süre uyarısı (varsayılan %80) ve ihlal.</li>
-      <li><b>Talep sahibine</b>: talep alındı, atandı, işleme alındı, sizden bilgi bekleniyor, çözüldü, reddedildi ya da iptal edildi.</li>
+      <li><b>Onaycıya</b>: onayını bekleyen talep, bir iş gününden uzun bekleyince günde bir hatırlatma.</li>
+      <li><b>Talep sahibine</b>: onaylandı ya da onaylanmadı, talep alındı, atandı, işleme alındı, sizden bilgi bekleniyor, çözüldü, reddedildi ya da iptal edildi.</li>
       <li><b>Bilgi verilecek kişilere</b> (yönetici dahil): talebe eklendiklerinde; talep açıldı, çözüldü, reddedildi ya da iptal edildi; yazılan notlar. Atama, işleme alma, bekletme, kapanma gibi adımlar bilgi amaçlıdır.</li>
       <li><b>Vekile</b>: vekalette seçilen ekiplerin amir bildirimleri, verenin seçtiği şekilde.</li>
       <li><b>Üst bildirim yetkisi olanlara</b>: ihlali 4 saati geçen ve hâlâ açık talepler.</li>

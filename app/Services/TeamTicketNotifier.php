@@ -66,7 +66,17 @@ class TeamTicketNotifier
         $plan = match ($event) {
             TeamTicketEventEnum::Opened => [
                 ...$supervisor('action', true),
-                [$requester, 'info', false],
+                // After an approval the requester hears "onaylandı" instead.
+                ...(empty($context['approved']) ? [[$requester, 'info', false]] : []),
+            ],
+            TeamTicketEventEnum::ApprovalRequested, TeamTicketEventEnum::ApprovalReminder => collect($context['recipients'] ?? [])
+                ->map(fn (User $user): array => [$user, 'action', true])
+                ->all(),
+            TeamTicketEventEnum::ApprovalApproved => [
+                [$requester, 'important', true],
+            ],
+            TeamTicketEventEnum::ApprovalDeclined => [
+                [$requester, 'important', true],
             ],
             TeamTicketEventEnum::Assigned => [
                 [$assignee, 'action', true],
@@ -162,7 +172,9 @@ class TeamTicketNotifier
 
         $this->deliver($event, $ticket, $actor, $plan, $context['note'] ?? null, $excludeActor);
 
-        if ($event === TeamTicketEventEnum::WatcherAdded) {
+        if (in_array($event, [TeamTicketEventEnum::ApprovalRequested, TeamTicketEventEnum::ApprovalReminder], true)) {
+            $this->mailWatchersWithoutAccount($event, $ticket, $actor, collect($context['unregistered'] ?? []), $context['note'] ?? null);
+        } elseif ($event === TeamTicketEventEnum::WatcherAdded) {
             $this->mailWatchersWithoutAccount($event, $ticket, $actor, collect($context['added'] ?? []), $context['note'] ?? null);
         } elseif ($watcherLevel !== 'info') {
             $this->mailWatchersWithoutAccount($event, $ticket, $actor, $watchers, $context['note'] ?? null);
@@ -178,6 +190,7 @@ class TeamTicketNotifier
     {
         return match ($event) {
             TeamTicketEventEnum::Opened,
+            TeamTicketEventEnum::ApprovalDeclined,
             TeamTicketEventEnum::Resolved,
             TeamTicketEventEnum::Rejected,
             TeamTicketEventEnum::Cancelled => 'important',

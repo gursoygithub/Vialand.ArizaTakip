@@ -45,6 +45,7 @@ class LookupController extends Controller
                     'location_requirement' => ApiEnum::of($type->location_requirement),
                     'resolve_location_requirement' => ApiEnum::of($type->resolve_location_requirement),
                     'cc_required' => (bool) $type->cc_required,
+                    'approval_levels' => (int) $type->approval_levels,
                     'form_fields' => array_values($type->form_fields ?? []),
                     'teams' => $type->teams->map(fn (Team $team): array => ['id' => $team->id, 'name' => $team->name])->values(),
                 ])

@@ -3,10 +3,10 @@
 namespace App\Support;
 
 use App\Enums\TaskStatusEnum;
-use App\Models\Team;
-use App\Services\DelegationService;
 use App\Models\Ticket;
 use App\Models\User;
+use App\Services\ApprovalService;
+use App\Services\DelegationService;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -60,6 +60,18 @@ class TicketListTabs
                 $tabs['supervised'] = self::tab(__('ui.tab_supervised_teams'), 'heroicon-o-shield-check',
                     fn (Builder $q) => $q->whereIn('team_id', $supervised), activeOnly: true);
             }
+        }
+
+        // Requests waiting for the user's approval (or a grantor's, as delegate).
+        if ($user !== null && app(ApprovalService::class)->scopeWaitingFor(Ticket::query(), $user)->exists()) {
+            $tabs['approvals'] = self::tab(__('ui.tab_my_approvals'), 'heroicon-o-shield-check',
+                fn (Builder $q) => app(ApprovalService::class)->scopeWaitingFor($q, $user));
+        }
+
+        // Administrators see every request still waiting, to chase it.
+        if ($user?->hasRole('super_admin') || $user?->can('ticket.view.all')) {
+            $tabs['pending_approvals'] = self::tab(__('ui.tab_pending_approvals'), 'heroicon-o-clock',
+                fn (Builder $q) => $q->where('status', TaskStatusEnum::PENDING_APPROVAL));
         }
 
         $tabs['created'] = self::tab(__('ui.tab_created_by_me'), 'heroicon-o-pencil-square',

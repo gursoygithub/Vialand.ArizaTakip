@@ -362,6 +362,20 @@ class OrgUnitService
     }
 
     /**
+     * Whether the person manages a unit today.
+     */
+    public function isManager(Employee $employee): bool
+    {
+        foreach ($employee->personRecords() as $record) {
+            if (in_array(true, $this->currentNodes($record), true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Units the person works in today, with their path.
      *
      * @return array<int, string>

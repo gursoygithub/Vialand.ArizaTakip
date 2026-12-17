@@ -13,6 +13,11 @@ class TicketStatusHistory extends Model
      */
     public const KIND_WATCHERS = 'watchers';
 
+    /**
+     * A manager approval level decided (the request keeps waiting).
+     */
+    public const KIND_APPROVAL = 'approval';
+
     // Auto-managed timestamps; history rows are never edited.
     public $timestamps = true;
 

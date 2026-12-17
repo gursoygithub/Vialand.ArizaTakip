@@ -1,8 +1,18 @@
 <?php
 
+use App\Exceptions\TicketWorkflowException;
+use App\Http\Middleware\AuthenticateMobileUser;
+use App\Jobs\ProcessTeamTicketSla;
+use App\Models\FcmToken;
+use App\Services\ApprovalService;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -13,7 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->redirectGuestsTo('/auth/login');
     })
-    ->withSchedule(callback: function (\Illuminate\Console\Scheduling\Schedule $schedule): void {
+    ->withSchedule(callback: function (Schedule $schedule): void {
         // Personnel: the old MSSQL view (HR_SOURCE=mssql) or GYS.HR's Kafka
         // feed, consumed by the hr-consumer Supervisor program (HR_SOURCE=kafka).
         $schedule->command('hr:maintain-personnel')
@@ -42,15 +52,24 @@ return Application::configure(basePath: dirname(__DIR__))
             ->onSuccess(callback: function (): void {
                 info(message: 'Personel senkronizasyon komutu başarıyla tamamlandı.');
             })
-            ->onFailure(callback: function ():void {
+            ->onFailure(callback: function (): void {
                 info(message: 'Personel senkronizasyon komutu başarısız oldu.');
             });
 
         // Team tickets: response/resolution breaches, 80% warning, auto-close.
-        $schedule->job(new \App\Jobs\ProcessTeamTicketSla())
+        $schedule->job(new ProcessTeamTicketSla)
             ->everyFiveMinutes()
             ->timezone(config('app.timezone', 'UTC'))
             ->name('process-team-ticket-sla')
+            ->withoutOverlapping();
+
+        // Approvers who have not decided for a working day hear again.
+        $schedule->call(fn () => app(ApprovalService::class)->remind())
+            ->hourly()
+            ->weekdays()
+            ->between('09:00', '17:00')
+            ->timezone(config('app.timezone', 'UTC'))
+            ->name('approval-reminders')
             ->withoutOverlapping();
 
         // Old log rows, read notices and past calendar days (after the backup).
@@ -67,7 +86,7 @@ return Application::configure(basePath: dirname(__DIR__))
             ->withoutOverlapping();
 
         // Phones that stopped registering get no more pushes.
-        $schedule->call(fn () => \App\Models\FcmToken::retireUnused())
+        $schedule->call(fn () => FcmToken::retireUnused())
             ->dailyAt('04:00')
             ->timezone(config('app.timezone', 'UTC'))
             ->name('retire-unused-devices');
@@ -76,7 +95,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->call(function () {
             $tomorrow = now()->addDay()->format('Y-m-d');
             $file = storage_path("logs/laravel-{$tomorrow}.log");
-            if (!file_exists($file)) {
+            if (! file_exists($file)) {
                 touch($file);
                 chmod($file, 0777);
             }
@@ -84,31 +103,31 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
-        $middleware->alias(['mobile.auth' => \App\Http\Middleware\AuthenticateMobileUser::class]);
+        $middleware->alias(['mobile.auth' => AuthenticateMobileUser::class]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         // Mobile API: always JSON, in Turkish, never a stack trace.
-        $exceptions->shouldRenderJsonWhen(fn (\Illuminate\Http\Request $request): bool => $request->is('api/*'));
+        $exceptions->shouldRenderJsonWhen(fn (Request $request): bool => $request->is('api/*'));
 
-        $exceptions->render(function (\App\Exceptions\TicketWorkflowException $exception, \Illuminate\Http\Request $request) {
+        $exceptions->render(function (TicketWorkflowException $exception, Request $request) {
             if ($request->is('api/*')) {
                 return response()->json(['message' => $exception->getMessage(), 'code' => 'workflow', 'field' => $exception->field], 422);
             }
         });
 
-        $exceptions->render(function (\Illuminate\Database\Eloquent\ModelNotFoundException $exception, \Illuminate\Http\Request $request) {
+        $exceptions->render(function (ModelNotFoundException $exception, Request $request) {
             if ($request->is('api/*')) {
                 return response()->json(['message' => __('ui.mobile_not_found'), 'code' => 'not_found'], 404);
             }
         });
 
-        $exceptions->render(function (\Illuminate\Auth\Access\AuthorizationException $exception, \Illuminate\Http\Request $request) {
+        $exceptions->render(function (AuthorizationException $exception, Request $request) {
             if ($request->is('api/*')) {
                 return response()->json(['message' => __('ui.mobile_forbidden'), 'code' => 'forbidden'], 403);
             }
         });
 
-        $exceptions->render(function (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $exception, \Illuminate\Http\Request $request) {
+        $exceptions->render(function (HttpExceptionInterface $exception, Request $request) {
             // Maintenance (deploys): the app shows a friendly message and may
             // retry after the Retry-After seconds.
             if ($request->is('api/*') && $exception->getStatusCode() === 503) {

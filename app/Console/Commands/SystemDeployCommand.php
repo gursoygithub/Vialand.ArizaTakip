@@ -7,7 +7,9 @@ use App\Enums\UserStatusEnum;
 use App\Models\Employee;
 use App\Models\FcmToken;
 use App\Models\Holiday;
+use App\Models\TicketType;
 use App\Models\User;
+use App\Services\ApprovalService;
 use App\Services\EmployeeService;
 use App\Services\FcmService;
 use App\Services\GysPushPublisher;
@@ -136,6 +138,7 @@ class SystemDeployCommand extends Command
             'Roller, yetkiler ve SA' => fn () => $this->seedAccess(),
             'Resmi tatiller' => fn () => $this->checkHolidays(),
             'Sistem uyarı alıcıları' => fn () => $this->checkAlertRecipients(),
+            'Onay yetkilileri' => fn () => $this->checkApprovers(),
             'Personel verisi (İK)' => fn () => $this->syncPersonnel(),
             'Organizasyon (İK)' => fn () => $this->syncOrgUnits(),
             'Çalışma takvimi (İK)' => fn () => $this->readWorkCalendar(),
@@ -704,6 +707,31 @@ class SystemDeployCommand extends Command
         }
 
         return $summary;
+    }
+
+    /**
+     * Types that ask for manager approval need somebody of last resort for
+     * people HR has no manager for; otherwise those requests fall to the
+     * administrators.
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkApprovers(): array|string
+    {
+        $types = TicketType::query()->where('is_active', true)->get()
+            ->filter(fn (TicketType $type): bool => $type->approval_levels > 0
+                || collect($type->form_fields ?? [])->contains(fn (array $field): bool => filled($field['approval_options_1'] ?? null) || filled($field['approval_options_2'] ?? null)))
+            ->count();
+
+        if ($types === 0) {
+            return 'Onay isteyen talep tipi yok';
+        }
+
+        if (! app(ApprovalService::class)->hasFallbackApprovers()) {
+            return [self::WARN, $types.' tipte onay var · yedek onaycı yok: İK\'da yöneticisi bulunamayanların talepleri sistem yöneticisine düşer (Roller → "'.ApprovalService::PERMISSION_FALLBACK.'")'];
+        }
+
+        return $types.' tipte onay · yedek onaycı tanımlı';
     }
 
     /**

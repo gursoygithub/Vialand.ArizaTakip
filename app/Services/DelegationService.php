@@ -58,6 +58,12 @@ class DelegationService
      */
     public const APPROVE_EXEMPTION = 'approve_exemption';
 
+    /**
+     * Not tied to a team: deciding the requests waiting for the grantor's
+     * manager approval.
+     */
+    public const APPROVE_REQUESTS = 'approve_requests';
+
     public const TEAM_RIGHTS = [self::ASSIGN, self::TRANSFER, self::REJECT, self::CANCEL, self::REQUEST_EXEMPTION, self::VIEW_REPORT];
 
     /**
@@ -70,7 +76,7 @@ class DelegationService
     /**
      * Rights whose notices can be passed on (the report has none).
      */
-    public const NOTIFIED_RIGHTS = [...self::REQUEST_RIGHTS, self::APPROVE_EXEMPTION];
+    public const NOTIFIED_RIGHTS = [...self::REQUEST_RIGHTS, self::APPROVE_EXEMPTION, self::APPROVE_REQUESTS];
 
     /**
      * Team notices meant for the supervisor stay with them.
@@ -94,7 +100,7 @@ class DelegationService
      */
     public static function rightLabels(): array
     {
-        return collect([...self::TEAM_RIGHTS, self::APPROVE_EXEMPTION])
+        return collect([...self::TEAM_RIGHTS, self::APPROVE_EXEMPTION, self::APPROVE_REQUESTS])
             ->mapWithKeys(fn (string $right): array => [$right => __('ui.delegation_right_'.$right)])
             ->all();
     }
@@ -345,7 +351,42 @@ class DelegationService
         return [
             ...($this->grantableTeams($person)->isNotEmpty() ? self::TEAM_RIGHTS : []),
             ...($this->holdsApproval($person?->panelUser()) ? [self::APPROVE_EXEMPTION] : []),
+            ...($person !== null && app(ApprovalService::class)->mayEverApprove($person) ? [self::APPROVE_REQUESTS] : []),
         ];
+    }
+
+    /**
+     * Grantors (HR records) whose request approvals the user may decide
+     * now, with how the notices go.
+     *
+     * @return Collection<int, Delegation>
+     */
+    public function approvalDelegationsFor(User $user): Collection
+    {
+        return $this->receivedBy($user)
+            ->filter(fn (Delegation $delegation): bool => in_array(self::APPROVE_REQUESTS, $delegation->rights, true))
+            ->values();
+    }
+
+    /**
+     * Running delegations of the request approval given by these people.
+     *
+     * @param  array<int, int>  $grantorEmployeeIds
+     * @return Collection<int, Delegation>
+     */
+    public function approvalDelegationsOf(array $grantorEmployeeIds): Collection
+    {
+        if ($grantorEmployeeIds === []) {
+            return collect();
+        }
+
+        return Delegation::query()
+            ->active()
+            ->whereIn('grantor_employee_id', $grantorEmployeeIds)
+            ->with(['grantor', 'delegate'])
+            ->get()
+            ->filter(fn (Delegation $delegation): bool => $this->holds($delegation) && in_array(self::APPROVE_REQUESTS, $delegation->rights, true))
+            ->values();
     }
 
     /**

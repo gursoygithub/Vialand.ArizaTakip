@@ -222,6 +222,8 @@ paths:
         | request_exemption | `reason` (zorunlu, `lookups.exemption_reasons`), `note` (zorunlu) |
         | cancel | `reason` (zorunlu) |
         | release | `reason` (zorunlu) |
+        | approve | `note`, `escalate` (isteğe bağlı) |
+        | decline_approval | `reason` (zorunlu) |
         | add_watchers | `watchers[]` ve/veya `notify_manager` (en az biri) |
         | remove_watcher | `employee_id` (zorunlu) |
       parameters:
@@ -231,7 +233,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [self_assign, assign, start_work, hold, resume, resolve, confirm, reject_resolution, reopen, comment, transfer, reject, request_exemption, cancel, add_watchers, remove_watcher, release]
+            enum: [self_assign, assign, start_work, hold, resume, resolve, confirm, reject_resolution, reopen, comment, transfer, reject, request_exemption, cancel, add_watchers, remove_watcher, release, approve, decline_approval]
       requestBody:
         content:
           application/json:

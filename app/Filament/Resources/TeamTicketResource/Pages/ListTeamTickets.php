@@ -2,20 +2,24 @@
 
 namespace App\Filament\Resources\TeamTicketResource\Pages;
 
+use App\Enums\ActiveStatusEnum;
 use App\Enums\TaskStatusEnum;
-use App\Filament\Resources\TeamTicketResource;
 use App\Filament\Resources\TeamResource;
+use App\Filament\Resources\TeamTicketResource;
 use App\Models\Employee;
 use App\Models\Team;
 use App\Models\Ticket;
 use App\Services\DelegationService;
 use App\Services\TicketActionRules;
 use App\Services\TicketWorkflowService;
-use Filament\Forms;
 use App\Support\TicketListTabs;
 use Filament\Actions;
+use Filament\Forms;
+use Filament\Notifications\Notification;
 use Filament\Resources\Components\Tab;
 use Filament\Resources\Pages\ListRecords;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Default views (agreement §7): assigned to me, my teams (incl. the pool),
@@ -31,6 +35,7 @@ class ListTeamTickets extends ListRecords
      * @var array<int, TaskStatusEnum>
      */
     public const STATUSES = [
+        TaskStatusEnum::PENDING_APPROVAL,
         TaskStatusEnum::OPEN,
         TaskStatusEnum::ASSIGNED,
         TaskStatusEnum::IN_PROGRESS,
@@ -53,7 +58,7 @@ class ListTeamTickets extends ListRecords
     /**
      * Work in hand (assigned or being worked on) of the given person ids.
      */
-    private static function inHand(array $employeeIds): \Illuminate\Database\Eloquent\Builder
+    private static function inHand(array $employeeIds): Builder
     {
         return Ticket::query()
             ->whereNotNull('team_id')
@@ -103,9 +108,9 @@ class ListTeamTickets extends ListRecords
                     ->label(__('ui.handover_to'))
                     ->options(fn (Forms\Get $get): array => Employee::query()
                         ->with('company')
-                        ->where('status', \App\Enums\ActiveStatusEnum::ACTIVE)
+                        ->where('status', ActiveStatusEnum::ACTIVE)
                         ->onePerPerson()
-                        ->where(fn ($q) => $q->whereIn('id', \Illuminate\Support\Facades\DB::table('team_members')->whereIn('team_id', $teamIds())->select('employee_id'))
+                        ->where(fn ($q) => $q->whereIn('id', DB::table('team_members')->whereIn('team_id', $teamIds())->select('employee_id'))
                             ->orWhereIn('id', Team::query()->whereIn('id', $teamIds())->whereNotNull('supervisor_employee_id')->select('supervisor_employee_id')))
                         ->whereKeyNot($get('from') ? (Employee::query()->find($get('from'))?->personIds() ?: [0]) : [0])
                         ->orderBy('name')
@@ -163,7 +168,7 @@ class ListTeamTickets extends ListRecords
     {
         $skipped = collect($result['skipped'])->map(fn (string $why, string $no): string => "{$no}: {$why}")->implode(' · ');
 
-        \Filament\Notifications\Notification::make()
+        Notification::make()
             ->title($result['done'] === [] ? __('ui.handover_none') : __('ui.handover_result', ['done' => count($result['done'])]))
             ->body($skipped !== '' ? __('ui.handover_result_skipped', ['list' => $skipped]) : null)
             ->status($result['done'] === [] ? 'warning' : 'success')

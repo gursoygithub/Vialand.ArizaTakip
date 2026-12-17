@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\Ticket;
+use App\Services\ApprovalService;
 use App\Support\RequesterManagers;
 use App\Support\TicketListTabs;
 use Illuminate\Http\JsonResponse;
@@ -43,6 +44,10 @@ class MeController extends Controller
                 ])
                 ->values() : [],
             'default_tab' => TicketListTabs::defaultKey($user),
+            // Who would approve a request of theirs, level by level (for the form).
+            'approvers' => collect(app(ApprovalService::class)->preview($user, 2))
+                ->map(fn (array $level, int $no): array => ['level' => $no, 'source' => $level['source'], 'names' => $level['names']])
+                ->values(),
             'managers' => RequesterManagers::reachable($user)
                 ->map(fn (Employee $manager): array => ['id' => $manager->id, 'name' => $manager->name])
                 ->values(),

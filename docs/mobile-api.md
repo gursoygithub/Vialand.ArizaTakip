@@ -120,7 +120,18 @@ Liste ve detaydaki `sla` nesnesi:
 }
 ```
 
-Durum değerleri: 10 Açık, 11 Atandı, 12 Devam Ediyor, 13 Çözüldü, 14 Kapatıldı, 15 Beklemede, 16 İptal Edildi, 17 Reddedildi.
+Durum değerleri: 10 Açık, 11 Atandı, 12 Devam Ediyor, 13 Çözüldü, 14 Kapatıldı, 15 Beklemede, 16 İptal Edildi, 17 Reddedildi, 18 Onay Bekliyor.
+
+**18 Onay Bekliyor:** Talep ekibe gitmeden önce yönetici onayı bekliyor; ekip görmez, `sla` `none` gelir (süre işlemez). Detayda `approval` alanı kademeleri gösterir:
+
+```json
+"approval": { "levels": 2, "steps": [
+  { "level": 1, "status": "approved", "approvers": ["AYŞE ŞEF"], "decided_by": "AYŞE ŞEF", "on_behalf_of": null, "decided_at": "2026-12-17T10:05:00+03:00", "note": "Uygundur" },
+  { "level": 2, "status": "pending", "approvers": ["MEHMET DİREKTÖR"], "decided_by": null, "on_behalf_of": null, "decided_at": null, "note": null }
+] }
+```
+
+`status`: `pending`, `approved`, `declined`, `cancelled`. Henüz açılmamış kademe listede yoktur (`levels` toplamı verir).
 
 ### 0.5 Bitti sayılması için
 
@@ -187,6 +198,8 @@ Ayrı bir giriş ya da kayıt yoktur. Kişi token'daki TC ile bulunur. `401` gel
 ```
 
 `managers`: kişinin İK'daki yöneticileri ("Yöneticimi bilgilendir" için). Boşsa talep formunda bu kutuyu göstermeyin; doluysa kutunun altında isimleri yazın.
+
+`approvers`: talebi onaya giderse kimin onaylayacağı, kademe kademe: `[{ level: 1, source: "hr", names: ["AYŞE ŞEF"] }, { level: 2, ... }]`. `source` = `hr` (İK'daki yönetici), `fallback` (yönetici bulunamadı, yedek onaycı), `admin` (sistem yöneticisi). Hangi kademenin gerektiği tipin `approval_levels` değeri ve seçilen konunun `form_fields[].approval_options_0/1/2` listelerinden çıkar: konu bir listede varsa o kademe, yoksa tipin değeri. Formda bunu gösterin: "Bu talep ekibe gitmeden önce onaya gider: AYŞE ŞEF → MEHMET DİREKTÖR".
 
 - `create_requests` false ise "Talep Aç" butonunu gizleyin.
 - `tabs` kişiye göre değişir: olası anahtarlar `assigned`, `team`, `supervised`, `created`, `watching`, `all`. Listede ne geldiyse onu gösterin.
@@ -314,6 +327,7 @@ Kişinin göremediği bir talep `404` döner.
 | `custom_fields[<key>]` | alana göre | `form_fields[].required` olanlar zorunlu |
 | `watchers[]` | tipe göre | CC kişileri (`/watcher-candidates`); `cc_required` ise en az bir kişi (`notify_manager` ile eklenen yönetici de sayılır) |
 | `notify_manager` | – | `true`: `/me` içindeki `managers` talebe CC olarak eklenir |
+| `request_approval` | – | `true`: konu onay istemese de talep önce yöneticinin onayına gider (kural onay istiyorsa zaten gider; azaltılamaz) |
 | `attachments[]` | – | En fazla 5 dosya: jpeg, png, webp, pdf; her biri en fazla 10 MB |
 
 Uygulama göndermeden önce kısa bir onay göstersin (ekip, öncelik, bilgilendirilecekler); panel de böyle yapıyor, çünkü talep açılınca ekibin süresi başlar.
@@ -364,6 +378,8 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 | `reject` | Reddet | `reason` ✔ (`rejection_reasons`), `note` |
 | `request_exemption` | SLA Muafiyeti İste | `reason` ✔ (`exemption_reasons`), `note` ✔ |
 | `cancel` | İptal Et | `reason` ✔ |
+| `approve` | Onayla (onaycı ya da vekili) | `note` – , `escalate` – (true: 1. kademe onaycı talebi üst onaya da gönderir) |
+| `decline_approval` | Reddet (onaycı ya da vekili) | `reason` ✔ |
 | `release` | Havuza Bırak (talebi tutan kişi ya da amir; Atandı veya Devam Ediyor iken) | `reason` ✔ |
 | `add_watchers` | Kişi Ekle (talep sahibi ve amir, talep sonuçlanmadan) | `watchers[]` (`/watcher-candidates`), `notify_manager` (yalnızca talep sahibi: `/me` içindeki `managers` eklenir); en az biri ✔ |
 | `remove_watcher` | Kişi Çıkar (aynı kişiler) | `employee_id` ✔ (talep detayındaki `watchers`); CC zorunlu tipte son kişi çıkarılamaz |
@@ -405,6 +421,8 @@ Gelen bildirimin `data` alanı (tüm değerler metindir):
 | `requester_replied` | Sorumlu | "Talep sahibinden bilgi bekleniyor" ile beklettiği talebe talep sahibi not yazdı; talep kendiliğinden devam ediyor |
 | `comment` | Talebin ilgilileri | Yeni not |
 | `watcher_added` | Talebe eklenen kişi | Bilgi verilecek kişi olarak eklendi |
+| `approval_requested`, `approval_reminder` | Onaycı (ve vekili) | Onayını bekleyen talep / bir iş günü sonra günlük hatırlatma |
+| `approval_approved`, `approval_declined` | Talep sahibi | Talep onaylandı ve ekibe ulaştı / onaylanmadı (gerekçe) |
 
 Uyarı eşiği panelden ayarlanır (varsayılan %80); uygulamada sabit yazmayın, `sla.tone` = `warning` aynı eşiği izler.
 

@@ -12,7 +12,7 @@ Talep Yönetim Sistemi · 17 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 | 6 | **Vardiya (canlı):** canlıda takvim topic'i ve izni | Test sitesinde 1.564 kişinin planı geliyor; ekip süresi artık vardiyalara göre | Canlı izni bekleniyor |
 | 7 | **TM-05 formlarını sisteme gir:** ek form alanları, yetkiler, varsa ek lokasyonlar | Ekipler kuruldu, kalan tanımlar formdan gelecek | Formlar 16.12'de, giriş 19.12 |
 | 8 | **Vekalet:** "Vekalet verebilir" yetkisini kimlerin alacağını belirle (Roller ekranı); test sitesinde dene. İleride: amir izindeyken ve vekaleti yokken bildirimleri İK'daki üst yöneticiye çıkarmak (vardiya ile) | Vekalet altyapısı hazır, yetki dağıtılmadı | İş analistine soruldu (17.12) |
-| 9 | **Yetkileri dağıt:** SLA muafiyeti onaylayacaklar, ihlal üst bildirimi alacaklar, sistem uyarıları alacaklar, panel yöneticileri (tip, ekip, takvim) | Şu an bu yetkiler yalnızca SA'da ve bizde; kimse onaylamazsa muafiyet bekler, ihlal kimseye çıkmaz | İş analistine soruldu (17.12) |
+| 9 | **Yetkileri dağıt:** yedek onaycı (`ticket.approval.fallback`), hangi tip/konuların onay isteyeceği, Organizasyon Şeması'nı görecekler, SLA muafiyeti onaylayacaklar, ihlal üst bildirimi alacaklar, sistem uyarıları alacaklar, panel yöneticileri (tip, ekip, takvim) | Şu an bu yetkiler yalnızca SA'da ve bizde; kimse onaylamazsa muafiyet bekler, ihlal kimseye çıkmaz | İş analistine soruldu (17.12) |
 | 11 | **Yedekten geri yükleme denemesi:** önce test sitesinde, sonra production'da yedeği boş bir veritabanına geri yükleyip açılıyor mu bak | Yedek alınıyor ama geri yüklenebildiği hiç denenmedi | Test sitesinde şimdi yapılabilir |
 | 12 | **Canlıya geçiş günü:** ilk çıkış test kısıtıyla (e-posta ve telefon yalnızca bize); birkaç deneme, deneme taleplerini kapat, kısıtı kaldır (kurulum 8. adım), sonra eski sistemi yeni kayda kapat, `arizatakip` adresini yeni sisteme yönlendir, mobil ekibe production adresini ver, kullanıcılara kısa duyuru ve kılavuz | Kullanıcılar eski yere talep açmaya devam etmesin | Canlıya geçişte |
 | 13 | **Canlıdan sonraki ilk hafta:** e-posta ve telefon bildirimlerinin gerçek kişilere gittiğini, SLA uyarılarının ve İK akışının çalıştığını her gün kontrol et | Testte bildirimler yalnızca bize gidiyordu | Canlıya geçişte |
@@ -22,6 +22,7 @@ Talep Yönetim Sistemi · 17 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 | İş | Kimde | Not |
 |---|---|---|
 | Uygulama her açılışta ve token yenilendiğinde cihazı GYS'ye yeniden kaydetsin, çıkışta silsin | GYS mobil ekibi | Hesap değiştirince bildirim eski hesaba gidiyordu; çıkış-giriş ile düzeldi |
+| Yönetici onayı: durum 18, `approval` alanı, `approve` / `decline_approval`, `request_approval`, `/me` → `approvers`, bildirimler `approval_*` | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | Talep detayında `release` (Havuza Bırak) adımı, `reason` zorunlu | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | `sla.state` için yeni değer `idle` (çalışma saati dışı, süre durdu) | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | Bekleme nedenlerini `lookups.hold_reasons`'tan almak (sabit liste değil), `note_hint`'i göstermek | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
@@ -41,6 +42,7 @@ Talep Yönetim Sistemi · 17 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 
 ## Tamamlananlar (son günler)
 
+- **Yönetici onayı:** talep tipinde ve konuya göre (yok / 1. kademe / 1. ve 2. kademe); onaycılar İK'daki 1. ve 2. kademe yönetici, yoksa yedek onaycı (`ticket.approval.fallback`), o da yoksa sistem yöneticisi. Onay beklerken ekip görmez, süre işlemez; son onayla süre başlar. 1. kademe "üst onaya gönder", talep sahibi "yöneticimin onayına gönder" diyebilir; kimse azaltamaz. Vekalette "Talep onayı" yetkisi; günlük hatırlatma; "Onayımı Bekleyenler" ve admin için "Onay Bekleyenler" sekmeleri. **Organizasyon Şeması** ekranı (17.12).
 - **Havuza Bırak** talep sayfasında (talebi tutan ya da amir, gerekçeyle); mobil `release`. Pasif ekibin amirliği yalnızca o ekipte açık talep kaldıkça geçerli (17.12).
 - **Ekip SLA'sı vardiyalara göre:** ekibin süresi, ekipten (amir dahil) en az bir kişinin İK planına göre çalıştığı saatlerde işler; plan yoksa ekip takvimi. Plan değişince açık taleplerin son tarihleri yenilenir (geçmiş ihlal değişmez). Ekranda "Çalışma saati dışı" ve "Vardiya dışı · süre durdu" (17.12).
 - **Bekleme nedenleri panelden** (Talep Ayarları › Bekleme Nedenleri): ad, ipucu, sıra, aktif/pasif, "talep sahibini bekler"; silinmez, pasife alınır; sistem nedeni kapatılamaz. Mevcut kodlar aynı kaldı (17.12).

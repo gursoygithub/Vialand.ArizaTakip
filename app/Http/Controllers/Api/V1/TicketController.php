@@ -100,6 +100,7 @@ class TicketController extends Controller
                 ]),
                 $data['watchers'] ?? [],
                 (bool) ($data['notify_manager'] ?? false),
+                (bool) ($data['request_approval'] ?? false),
             );
         } catch (TicketWorkflowException $exception) {
             throw ValidationException::withMessages([$exception->field ?? 'team_id' => $exception->getMessage()]);

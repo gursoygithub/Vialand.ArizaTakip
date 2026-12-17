@@ -30,6 +30,7 @@ class TicketType extends Model
         'resolve_location_requirement',
         'form_fields',
         'cc_required',
+        'approval_levels',
         'is_active',
         'sort_order',
     ];
@@ -41,6 +42,7 @@ class TicketType extends Model
             'resolve_location_requirement' => LocationRequirementEnum::class,
             'form_fields' => 'array',
             'cc_required' => 'boolean',
+            'approval_levels' => 'integer',
             'is_active' => 'boolean',
             'sort_order' => 'integer',
         ];
@@ -85,6 +87,36 @@ class TicketType extends Model
 
         return collect($this->form_fields ?? [])->contains(fn (array $field): bool => filled($field['cc_required_options'] ?? null)
             && in_array($customFields[$field['key']] ?? null, $field['cc_required_options'], true));
+    }
+
+    /**
+     * Manager approval levels a request needs (0 = none). A select field
+     * can set its own for the option picked ("Donanım" none, "Yeni lisans"
+     * two); the type's own setting holds where no picked option says.
+     *
+     * @param  array<string, mixed>  $customFields
+     */
+    public function approvalLevelsFor(array $customFields): int
+    {
+        $levels = null;
+
+        foreach ($this->form_fields ?? [] as $field) {
+            $value = $customFields[$field['key'] ?? ''] ?? null;
+
+            if ($value === null || $value === '') {
+                continue;
+            }
+
+            foreach ([2, 1, 0] as $level) {
+                if (in_array($value, $field['approval_options_'.$level] ?? [], true)) {
+                    $levels = max($levels ?? 0, $level);
+
+                    break;
+                }
+            }
+        }
+
+        return $levels ?? (int) $this->approval_levels;
     }
 
     public function scopeActive(Builder $query): Builder

@@ -45,6 +45,9 @@ class PermissionSeeder extends Seeder
         'ticket.sla.escalation',
         // Decides SLA exemption requests (never for the approver's own team).
         'sla.exemption.approve',
+        // Decides manager approvals when the requester's HR managers cannot
+        // be found (approver of last resort).
+        'ticket.approval.fallback',
         // Excel / PDF export of the team performance report.
         'ticket.export',
 

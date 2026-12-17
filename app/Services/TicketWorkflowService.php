@@ -66,6 +66,7 @@ class TicketWorkflowService
      * @param  array<string, mixed>  $attributes  extra ticket columns (area_id, sub_area_id, title, ...)
      * @param  array<int, int|string>  $watcherEmployeeIds  people kept informed (CC)
      * @param  bool  $notifyManager  "Yöneticimi bilgilendir": the requester's HR managers join the CC
+     * @param  bool  $requestApproval  "Yöneticimin onayına gönder": an approval the rule does not ask for
      */
     public function open(
         User $requester,
@@ -76,6 +77,7 @@ class TicketWorkflowService
         array $attributes = [],
         array $watcherEmployeeIds = [],
         bool $notifyManager = false,
+        bool $requestApproval = false,
     ): Ticket {
         $team->loadMissing('ticketType', 'slaPolicies', 'workCalendar');
 
@@ -89,18 +91,23 @@ class TicketWorkflowService
 
         $this->ensureRequiredCustomFields($team, $customFields);
         $watchers = $this->watchersFor($requester, $team, $customFields, $watcherEmployeeIds);
+        $approvals = app(ApprovalService::class);
+        $levels = $approvals->levelsFor($team, $customFields, $requestApproval);
 
-        $ticket = DB::transaction(function () use ($requester, $team, $priority, $description, $customFields, $attributes, $watchers): Ticket {
+        $ticket = DB::transaction(function () use ($requester, $team, $priority, $description, $customFields, $attributes, $watchers, $levels, $approvals): Ticket {
             $now = CarbonImmutable::now();
+            // Waiting for approval: the team does not see it, no time runs.
+            $status = $levels > 0 ? TaskStatusEnum::PENDING_APPROVAL : TaskStatusEnum::OPEN;
 
             $ticket = Ticket::create(array_merge($attributes, [
                 'ticket_type_id' => $team->ticket_type_id,
                 'team_id' => $team->id,
                 'type_id' => TaskTypeEnum::OPERATION,
                 'priority' => $priority,
-                'status' => TaskStatusEnum::OPEN,
+                'status' => $status,
                 'description' => $description,
                 'custom_fields' => $customFields ?: null,
+                'approval_levels' => $levels,
                 'created_by' => $requester->id,
                 'user_id' => $requester->id,
                 'task_date' => $attributes['task_date'] ?? $now->toDateString(),
@@ -109,21 +116,50 @@ class TicketWorkflowService
             TicketStatusHistory::create([
                 'ticket_id' => $ticket->id,
                 'from_status' => null,
-                'to_status' => TaskStatusEnum::OPEN->value,
+                'to_status' => $status->value,
                 'changed_by' => $requester->id,
             ]);
-
-            $cycle = $this->startCycle($ticket, $team, $priority, $now, 1);
-            $this->mirror($ticket, $cycle);
 
             $ticket->watchers()->attach($watchers->mapWithKeys(fn (Employee $employee): array => [
                 $employee->id => ['added_by' => $requester->id],
             ])->all());
 
+            if ($levels > 0) {
+                $approvals->start($ticket, $requester);
+
+                return $ticket->fresh();
+            }
+
+            $cycle = $this->startCycle($ticket, $team, $priority, $now, 1);
+            $this->mirror($ticket, $cycle);
+
             return $ticket->fresh();
         });
 
-        $this->notifier->dispatch(TeamTicketEventEnum::Opened, $ticket, $requester);
+        if ($levels === 0) {
+            $this->notifier->dispatch(TeamTicketEventEnum::Opened, $ticket, $requester);
+        }
+
+        return $ticket;
+    }
+
+    /**
+     * The last approval given: the request reaches its team now and its
+     * clock starts.
+     */
+    public function startAfterApproval(Ticket $ticket, ?User $actor): Ticket
+    {
+        $this->ensureStatus($ticket, [TaskStatusEnum::PENDING_APPROVAL]);
+        $team = $ticket->team()->with('slaPolicies', 'workCalendar', 'ticketType')->firstOrFail();
+
+        $ticket = DB::transaction(function () use ($ticket, $team, $actor): Ticket {
+            $cycle = $this->startCycle($ticket, $team, $ticket->priority, CarbonImmutable::now(), 1);
+
+            return $this->moveTo($ticket, TaskStatusEnum::OPEN, $actor, __('ui.history_approval_done'), $cycle,
+                TeamTicketEventEnum::Opened, ['approved' => true]);
+        });
+
+        DB::afterCommit(fn () => $this->notifier->dispatch(TeamTicketEventEnum::ApprovalApproved, $ticket, $actor));
 
         return $ticket;
     }
@@ -641,6 +677,10 @@ class TicketWorkflowService
      */
     public function cancel(Ticket $ticket, User $actor, string $reason): Ticket
     {
+        if ($ticket->status === TaskStatusEnum::PENDING_APPROVAL) {
+            return app(ApprovalService::class)->cancel($ticket, $actor, $reason);
+        }
+
         $this->ensureTeamTicket($ticket);
         $this->ensureReason($reason);
         $this->ensureStatus($ticket, self::ACTIVE_STATUSES);

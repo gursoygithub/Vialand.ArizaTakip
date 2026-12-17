@@ -12,6 +12,7 @@ use App\Models\Employee;
 use App\Models\Team;
 use App\Models\Ticket;
 use App\Models\User;
+use App\Services\ApprovalService;
 use App\Services\SlaExemptionService;
 use App\Services\TicketActionRules as Actions;
 use App\Services\TicketCommentService;
@@ -88,6 +89,8 @@ class TicketActionController extends Controller
             ),
             Actions::CANCEL => $this->workflow->cancel($ticket, $user, $data['reason']),
             Actions::RELEASE => $this->workflow->release($ticket, $user, $data['reason']),
+            Actions::APPROVE => app(ApprovalService::class)->approve($ticket, $user, $data['note'] ?? null, (bool) ($data['escalate'] ?? false)),
+            Actions::DECLINE_APPROVAL => app(ApprovalService::class)->decline($ticket, $user, $data['reason']),
             Actions::ADD_WATCHERS => $this->workflow->addWatchers($ticket, $user, [
                 ...($data['watchers'] ?? []),
                 // "Yöneticimi de ekle": only the requester's own managers.

@@ -6,6 +6,7 @@ use App\Filament\Resources\TeamTicketResource;
 use App\Models\Employee;
 use App\Models\SlaExemption;
 use App\Models\Ticket;
+use App\Models\TicketApproval;
 use App\Models\TicketAssignment;
 use App\Models\TicketStatusHistory;
 use App\Models\User;
@@ -46,6 +47,20 @@ class TicketDetailResource extends TicketListResource
             'hold' => $this->on_hold_since ? [
                 'reason' => $this->hold_reason ? ['value' => $this->hold_reason, 'label' => $this->holdReason?->name ?? $this->hold_reason] : null,
                 'since' => $this->on_hold_since->toIso8601String(),
+            ] : null,
+            // Manager approval: levels and who decided or may decide them.
+            'approval' => $this->approval_levels > 0 ? [
+                'levels' => (int) $this->approval_levels,
+                'steps' => $this->approvals()->with(['candidates.employee', 'candidates.user', 'decidedBy.employee', 'onBehalfOf'])->get()
+                    ->map(fn (TicketApproval $approval): array => [
+                        'level' => $approval->level,
+                        'status' => $approval->status,
+                        'approvers' => $approval->candidates->map(fn ($candidate): ?string => $candidate->employee?->name ?? $candidate->user?->name)->filter()->values(),
+                        'decided_by' => $approval->decidedBy?->employee?->name ?? $approval->decidedBy?->name,
+                        'on_behalf_of' => $approval->onBehalfOf?->name,
+                        'decided_at' => $approval->decided_at?->toIso8601String(),
+                        'note' => $approval->note,
+                    ])->values(),
             ] : null,
             'reopen_until' => $this->reopen_until?->toIso8601String(),
             'closed_at' => $this->closed_at?->toIso8601String(),
