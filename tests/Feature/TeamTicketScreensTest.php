@@ -481,22 +481,45 @@ class TeamTicketScreensTest extends TestCase
         $this->assertSame($otherTeam->id, $ticket->fresh()->team_id);
     }
 
-    public function test_the_first_line_is_the_title_and_a_longer_description_stays_below(): void
+    public function test_the_title_field_heads_the_page_and_the_description_stays_in_the_request(): void
     {
         $ticket = $this->openTicket();
-        $ticket->update(['description' => "Yazıcı çalışmıyor\nMuhasebe katındaki renkli yazıcı sabahtan beri kağıt almıyor."]);
-
-        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))
-            ->assertOk()
-            ->assertSee('Yazıcı çalışmıyor', false)
-            ->assertSee('class="rq-text"', false)
-            ->assertSee('sabahtan beri kağıt almıyor');
-
         $ticket->update(['description' => 'Yazıcı çalışmıyor']);
 
+        // No title field: no title, the description is in the request box.
         $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))
             ->assertOk()
-            ->assertSee('Yazıcı çalışmıyor')
-            ->assertDontSee('class="rq-text"', false);
+            ->assertDontSee('<h2 style="margin:0;font-size:1.3rem', false)
+            ->assertSee('class="rq-text"', false)
+            ->assertSee('Yazıcı çalışmıyor');
+
+        $this->type->update(['form_fields' => [
+            ['key' => 'topic', 'label' => 'Konu', 'type' => FormFieldTypeEnum::Text->value, 'is_title' => true],
+            ['key' => 'asset_no', 'label' => 'Demirbaş No', 'type' => FormFieldTypeEnum::Text->value],
+        ]]);
+        $ticket->update(['custom_fields' => ['topic' => 'Renkli yazıcı', 'asset_no' => 'DMR-1001']]);
+
+        $html = $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))
+            ->assertOk()
+            ->assertSee('class="rq-text"', false)
+            ->assertSee('DMR-1001')
+            ->getContent();
+
+        $this->assertMatchesRegularExpression('~<h2[^>]*>\s*Renkli yazıcı\s*</h2>~u', $html);
+        // Shown once, as the title: not again among the fields.
+        $this->assertSame(1, substr_count($html, 'Renkli yazıcı'));
+    }
+
+    public function test_a_konu_text_field_is_marked_as_the_title_once(): void
+    {
+        $this->type->update(['form_fields' => [
+            ['key' => 'asset_no', 'label' => 'Demirbaş No', 'type' => FormFieldTypeEnum::Text->value],
+            ['key' => 'topic', 'label' => 'Konu', 'type' => FormFieldTypeEnum::Text->value],
+        ]]);
+        $this->assertNull($this->type->fresh()->titleFieldKey());
+
+        (require database_path('migrations/2026_12_18_010000_mark_title_fields_on_ticket_types.php'))->up();
+
+        $this->assertSame('topic', $this->type->fresh()->titleFieldKey());
     }
 }

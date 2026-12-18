@@ -365,7 +365,7 @@ class ApprovalTest extends TestCase
         $this->actingAs($this->chief);
 
         Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
-            ->assertSee([__('ui.approval_section'), __('ui.approval_status_pending'), 'AYŞE ŞEF'])
+            ->assertSee([__('ui.approval_section'), __('ui.approval_status_pending'), 'AYŞE ŞEF', __('ui.summary_owner_approval')])
             ->assertActionVisible('approve')
             ->assertActionVisible('declineApproval')
             ->assertActionHidden('cancel')

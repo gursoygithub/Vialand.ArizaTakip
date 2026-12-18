@@ -183,6 +183,11 @@ class TicketTypeResource extends Resource
                     ->schema([
                         Forms\Components\Repeater::make('form_fields')
                             ->hiddenLabel()
+                            ->rule(fn (): \Closure => function (string $attribute, mixed $value, \Closure $fail): void {
+                                if (collect((array) $value)->filter(fn ($field): bool => ! empty($field['is_title']))->count() > 1) {
+                                    $fail(__('ui.form_field_is_title_once'));
+                                }
+                            })
                             ->addActionLabel(__('ui.add_form_field'))
                             ->defaultItems(0)
                             ->reorderableWithButtons()
@@ -269,6 +274,15 @@ class TicketTypeResource extends Resource
                                     ->label(__('ui.form_field_required'))
                                     ->default(false)
                                     ->inline(false),
+
+                                // Shown as the request's title on its page; one per type.
+                                Forms\Components\Toggle::make('is_title')
+                                    ->label(__('ui.form_field_is_title'))
+                                    ->helperText(__('ui.form_field_is_title_help'))
+                                    ->default(false)
+                                    ->inline(false)
+                                    ->visible(fn (Get $get): bool => $get('type') === FormFieldTypeEnum::Text->value)
+                                    ->dehydrated(fn (Get $get): bool => $get('type') === FormFieldTypeEnum::Text->value),
 
                                 Forms\Components\TextInput::make('help')
                                     ->label(__('ui.form_field_help'))

@@ -99,6 +99,36 @@ class TicketTypeManagementTest extends TestCase
         $undoRepeaterFake();
     }
 
+    public function test_only_one_field_can_be_the_title(): void
+    {
+        $undoRepeaterFake = Repeater::fake();
+
+        Livewire::test(CreateTicketType::class)
+            ->fillForm([
+                'name' => 'Mekanik',
+                'form_fields' => [
+                    ['label' => 'Konu', 'key' => 'topic', 'type' => FormFieldTypeEnum::Text->value, 'is_title' => true],
+                    ['label' => 'Başlık', 'key' => 'heading', 'type' => FormFieldTypeEnum::Text->value, 'is_title' => true],
+                ],
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['form_fields']);
+
+        Livewire::test(CreateTicketType::class)
+            ->fillForm([
+                'name' => 'Mekanik',
+                'form_fields' => [
+                    ['label' => 'Konu', 'key' => 'topic', 'type' => FormFieldTypeEnum::Text->value, 'is_title' => true],
+                ],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('topic', \App\Models\TicketType::query()->where('name', 'Mekanik')->sole()->titleFieldKey());
+
+        $undoRepeaterFake();
+    }
+
     public function test_field_key_must_be_a_safe_identifier(): void
     {
         $undoRepeaterFake = Repeater::fake();

@@ -649,15 +649,13 @@ class ViewTeamTicket extends ViewRecord
                                     .RichText::render($ticket->description)
                                     .'</div>'
                                 ))
-                                // A one-line request is already the title above.
-                                ->visible($this->descriptionAddsToHeadline($ticket))
                                 ->columnSpanFull(),
                             // A view, not a text entry: a text entry shrinks to its
                             // content, so the tiles could not share the row.
                             Infolists\Components\ViewEntry::make('custom_fields_view')
                                 ->label(__('ui.form_fields'))
                                 ->view('filament.partials.team-ticket-fields', ['html' => $this->customFieldsHtml($ticket)])
-                                ->visible(filled($ticket->custom_fields))
+                                ->visible(collect($ticket->custom_fields ?? [])->except(array_filter([$ticket->ticketType?->titleFieldKey()]))->filter(fn ($value): bool => $value !== null && $value !== '')->isNotEmpty())
                                 ->columnSpanFull(),
                             Infolists\Components\TextEntry::make('location')
                                 ->label(__('ui.location'))
@@ -736,27 +734,19 @@ class ViewTeamTicket extends ViewRecord
     }
 
     /**
-     * The request's first line, short: the title of the summary card.
+     * The request's title: the ticket's own, or the type's field marked as
+     * the title ("Konu"). None: the card shows no title.
      */
-    private function headline(Ticket $ticket): string
+    private function headline(Ticket $ticket): ?string
     {
-        $text = trim((string) $ticket->description);
-        $plain = preg_match('~^<(p|div|ul|ol|h2|h3|blockquote|pre)(\s[^>]*)?>~i', $text) ? RichText::plain($text) : $text;
-        $first = trim((string) Str::of($plain)->explode("\n")->first(fn (string $line): bool => trim($line) !== ''));
+        if (filled($ticket->title)) {
+            return (string) $ticket->title;
+        }
 
-        return Str::limit($first, 140) ?: $ticket->ticket_no;
-    }
+        $key = $ticket->ticketType?->titleFieldKey();
+        $value = $key !== null ? ($ticket->custom_fields[$key] ?? null) : null;
 
-    /**
-     * Whether the description says more than the title above it.
-     */
-    private function descriptionAddsToHeadline(Ticket $ticket): bool
-    {
-        $text = trim((string) $ticket->description);
-        $rich = preg_match('~^<(p|div|ul|ol|h2|h3|blockquote|pre)(\s[^>]*)?>~i', $text) === 1;
-        $plain = $rich ? RichText::plain($text) : $text;
-
-        return trim($plain) !== $this->headline($ticket) || preg_match('~<(ul|ol|a|h2|h3|blockquote|pre|strong|b|em|i|u|del|s|code)\b~i', $text) === 1;
+        return is_scalar($value) && trim((string) $value) !== '' ? trim((string) $value) : null;
     }
 
     /**
@@ -803,8 +793,19 @@ class ViewTeamTicket extends ViewRecord
             'priority' => $ticket->priority?->getLabel(),
             'priority_color' => $ticket->priority?->getColor() ?? 'gray',
             'priority_icon' => $ticket->priority?->getIcon(),
-            'owner' => $ticket->employee?->name ?? ($ticket->isLive() ? __('ui.request_in_pool') : '—'),
-            'owner_pool' => $ticket->employee === null && $ticket->isLive(),
+            // Waiting for approval: it is with the approver, not the team yet.
+            'owner' => match (true) {
+                $ticket->status === TaskStatusEnum::PENDING_APPROVAL => $this->pendingApproverNames($ticket),
+                $ticket->employee !== null => $ticket->employee->name,
+                $ticket->isLive() => __('ui.request_in_pool'),
+                default => '—',
+            },
+            'owner_kind' => match (true) {
+                $ticket->status === TaskStatusEnum::PENDING_APPROVAL => 'approval',
+                $ticket->employee !== null => 'person',
+                $ticket->isLive() => 'pool',
+                default => 'none',
+            },
             'team' => $ticket->team?->name,
             'requester' => $ticket->createdBy?->employee?->name ?? $ticket->createdBy?->name,
             'created' => $ticket->created_at?->translatedFormat('d M Y H:i'),
@@ -1084,8 +1085,11 @@ class ViewTeamTicket extends ViewRecord
     {
         $labels = collect($ticket->ticketType?->form_fields ?? [])->pluck('label', 'key');
 
+        // The title field is already the card's title.
+        $titleKey = $ticket->ticketType?->titleFieldKey();
+
         $tiles = collect($ticket->custom_fields ?? [])
-            ->reject(fn ($value): bool => $value === null || $value === '')
+            ->reject(fn ($value, string $key): bool => $value === null || $value === '' || $key === $titleKey)
             ->map(function ($value, string $key) use ($labels): string {
                 $display = is_bool($value) ? ($value ? __('ui.yes') : __('ui.no')) : (string) $value;
 

@@ -27,7 +27,7 @@
     x-on:keydown.arrow-right.window="current !== null && images.length > 1 && step(1)"
     x-on:keydown.arrow-left.window="current !== null && images.length > 1 && step(-1)"
 >
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;">
+    <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:12px;">
         @foreach ($files as $file)
             @php $imageIndex = $file['image'] ? $images->search(fn ($image) => $image['id'] === $file['id']) : null; @endphp
             <a href="{{ $file['url'] }}" title="{{ $file['name'] }}" wire:key="attachment-{{ $file['id'] }}"
@@ -36,7 +36,7 @@
                @else
                    target="_blank" rel="noopener"
                @endif
-               style="display:flex;flex-direction:column;overflow:hidden;border-radius:12px;border:1px solid rgba(148,163,184,.3);text-decoration:none;color:inherit;cursor:pointer;transition:transform .15s,box-shadow .15s;"
+               style="display:flex;flex-direction:column;width:170px;max-width:100%;overflow:hidden;border-radius:12px;border:1px solid rgba(148,163,184,.3);text-decoration:none;color:inherit;cursor:pointer;transition:transform .15s,box-shadow .15s;"
                onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 6px 18px rgba(15,23,42,.12)'"
                onmouseout="this.style.transform='';this.style.boxShadow=''">
                 @if ($file['image'])
@@ -56,10 +56,13 @@
     </div>
 
     <template x-teleport="body">
+        {{-- x-show toggles only the outer layer: Alpine drops an inline
+             "display" when it shows an element, so the centring lives inside. --}}
         <div x-show="current !== null" x-transition.opacity x-cloak
-             x-on:click.self="close()"
              role="dialog" aria-modal="true"
-             style="position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;background:rgba(15,23,42,.85);">
+             style="position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.85);">
+        <div x-on:click.self="close()"
+             style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;">
             <button type="button" x-on:click="close()" aria-label="{{ __('ui.close') }}"
                     style="position:absolute;top:16px;right:16px;width:40px;height:40px;border-radius:9999px;border:none;background:rgba(255,255,255,.15);color:#fff;font-size:22px;line-height:1;cursor:pointer;">&times;</button>
 
@@ -75,6 +78,7 @@
             <img x-bind:src="current !== null ? images[current].url : ''" x-bind:alt="current !== null ? images[current].name : ''"
                  style="max-width:min(1200px,92vw);max-height:80vh;object-fit:contain;border-radius:8px;background:#fff;">
             <div style="color:#fff;font-size:.875rem;opacity:.9;" x-text="current !== null ? images[current].name + (images.length > 1 ? ' (' + (current + 1) + ' / ' + images.length + ')' : '') : ''"></div>
+        </div>
         </div>
     </template>
 </div>

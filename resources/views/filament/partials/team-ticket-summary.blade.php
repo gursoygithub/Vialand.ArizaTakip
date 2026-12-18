@@ -42,22 +42,31 @@
             </span>
         </div>
 
-        <h2 style="margin:0;font-size:1.3rem;line-height:1.4;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere;">
-            {{ $summary['title'] }}
-        </h2>
+        @if (filled($summary['title']))
+            <h2 style="margin:0;font-size:1.3rem;line-height:1.4;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere;">
+                {{ $summary['title'] }}
+            </h2>
+        @endif
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
             <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:rgba(148,163,184,.08);">
-                <span style="flex:none;width:40px;height:40px;border-radius:9999px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.85rem;{{ $summary['owner_pool'] ? 'background:rgba(217,119,6,.14);color:#d97706;' : 'background:rgba(59,130,246,.14);color:#2563eb;' }}">
-                    @if ($summary['owner_pool'])
-                        {{ svg('heroicon-o-inbox-stack', '', ['style' => 'width:20px;height:20px']) }}
+                @php
+                    $ownerTone = ['pool' => '#d97706', 'approval' => '#d97706', 'person' => '#2563eb', 'none' => '#64748b'][$summary['owner_kind']];
+                    $ownerIcon = ['pool' => 'heroicon-o-inbox-stack', 'approval' => 'heroicon-o-shield-check', 'none' => 'heroicon-o-minus'][$summary['owner_kind']] ?? null;
+                @endphp
+                <span style="flex:none;width:40px;height:40px;border-radius:9999px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.85rem;background:{{ $ownerTone }}24;color:{{ $ownerTone }};">
+                    @if ($ownerIcon)
+                        {{ svg($ownerIcon, '', ['style' => 'width:20px;height:20px']) }}
                     @else
                         {{ $initials($summary['owner']) }}
                     @endif
                 </span>
                 <div style="min-width:0;">
                     <div style="font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;opacity:.55;">{{ __('ui.summary_owner') }}</div>
-                    <div style="font-weight:600;overflow-wrap:anywhere;{{ $summary['owner_pool'] ? 'color:#d97706;' : '' }}">{{ $summary['owner'] }}</div>
+                    <div style="font-weight:600;overflow-wrap:anywhere;{{ in_array($summary['owner_kind'], ['pool', 'approval'], true) ? 'color:'.$ownerTone.';' : '' }}">{{ $summary['owner'] }}</div>
+                    @if ($summary['owner_kind'] === 'approval')
+                        <div style="font-size:.8rem;opacity:.6;">{{ __('ui.summary_owner_approval') }}</div>
+                    @endif
                     @if (filled($summary['team']))
                         <div style="font-size:.8rem;opacity:.6;overflow-wrap:anywhere;">{{ $summary['team'] }}</div>
                     @endif
