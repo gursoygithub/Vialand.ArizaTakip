@@ -26,6 +26,7 @@ class TicketListResource extends JsonResource
         return [
             'id' => $this->id,
             'ticket_no' => $this->ticket_no,
+            'title' => $this->title,
             // An app not updated yet knows statuses 10–17 only: a request waiting
             // for approval reaches it as 10 with its own label.
             'status' => $this->status === TaskStatusEnum::PENDING_APPROVAL && ! MobileClient::knowsStepsV2($request)

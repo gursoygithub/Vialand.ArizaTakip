@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\FormFieldTypeEnum;
 use App\Enums\LocationRequirementEnum;
 use App\Models\Concerns\RecordsAuthors;
 use Illuminate\Database\Eloquent\Builder;
@@ -118,18 +117,6 @@ class TicketType extends Model
         }
 
         return $levels ?? (int) $this->approval_levels;
-    }
-
-    /**
-     * Key of the text field marked as the request's title ("Konu"), if any.
-     */
-    public function titleFieldKey(): ?string
-    {
-        $field = collect($this->form_fields ?? [])->first(fn (array $field): bool => ! empty($field['is_title'])
-            && ($field['type'] ?? null) === FormFieldTypeEnum::Text->value
-            && filled($field['key'] ?? null));
-
-        return $field['key'] ?? null;
     }
 
     public function scopeActive(Builder $query): Builder

@@ -350,7 +350,7 @@ class ApprovalTest extends TestCase
             ->fillForm(['custom_fields' => ['topic' => 'Lisans']])
             ->assertFormFieldIsHidden('request_approval')
             ->assertSee([__('ui.approval_preview_intro'), 'AYŞE ŞEF', 'MEHMET DİREKTÖR'])
-            ->fillForm(['description' => 'Lisans gerekiyor, teşekkürler.'])
+            ->fillForm(['title' => 'Test konusu', 'description' => 'Lisans gerekiyor, teşekkürler.'])
             ->call('create')
             ->assertSee(__('ui.request_confirm_note_approval'))
             ->callMountedAction()

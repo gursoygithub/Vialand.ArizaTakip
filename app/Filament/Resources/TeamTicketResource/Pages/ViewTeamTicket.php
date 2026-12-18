@@ -655,7 +655,7 @@ class ViewTeamTicket extends ViewRecord
                             Infolists\Components\ViewEntry::make('custom_fields_view')
                                 ->label(__('ui.form_fields'))
                                 ->view('filament.partials.team-ticket-fields', ['html' => $this->customFieldsHtml($ticket)])
-                                ->visible(collect($ticket->custom_fields ?? [])->except(array_filter([$ticket->ticketType?->titleFieldKey()]))->filter(fn ($value): bool => $value !== null && $value !== '')->isNotEmpty())
+                                ->visible(collect($ticket->custom_fields ?? [])->filter(fn ($value): bool => $value !== null && $value !== '')->isNotEmpty())
                                 ->columnSpanFull(),
                             Infolists\Components\TextEntry::make('location')
                                 ->label(__('ui.location'))
@@ -734,19 +734,12 @@ class ViewTeamTicket extends ViewRecord
     }
 
     /**
-     * The request's title: the ticket's own, or the type's field marked as
-     * the title ("Konu"). None: the card shows no title.
+     * The request's subject. Old requests and ones from an app not updated
+     * yet may have none: the card then shows no title.
      */
     private function headline(Ticket $ticket): ?string
     {
-        if (filled($ticket->title)) {
-            return (string) $ticket->title;
-        }
-
-        $key = $ticket->ticketType?->titleFieldKey();
-        $value = $key !== null ? ($ticket->custom_fields[$key] ?? null) : null;
-
-        return is_scalar($value) && trim((string) $value) !== '' ? trim((string) $value) : null;
+        return filled($ticket->title) ? trim((string) $ticket->title) : null;
     }
 
     /**
@@ -1085,11 +1078,8 @@ class ViewTeamTicket extends ViewRecord
     {
         $labels = collect($ticket->ticketType?->form_fields ?? [])->pluck('label', 'key');
 
-        // The title field is already the card's title.
-        $titleKey = $ticket->ticketType?->titleFieldKey();
-
         $tiles = collect($ticket->custom_fields ?? [])
-            ->reject(fn ($value, string $key): bool => $value === null || $value === '' || $key === $titleKey)
+            ->reject(fn ($value): bool => $value === null || $value === '')
             ->map(function ($value, string $key) use ($labels): string {
                 $display = is_bool($value) ? ($value ? __('ui.yes') : __('ui.no')) : (string) $value;
 

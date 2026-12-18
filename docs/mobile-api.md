@@ -247,7 +247,7 @@ Talep açma formu ve adım formları için seçenekler:
 | `tab` | `/me` içindeki sekme anahtarı (boşsa `default_tab`) |
 | `status[]` | Durum değerleri (birden fazla olabilir) |
 | `priority`, `ticket_type_id`, `team_id` | Filtreler |
-| `search` | Talep no ya da açıklamada arama |
+| `search` | Talep no, konu ya da açıklamada arama |
 | `page`, `per_page` | Sayfalama (`per_page` en fazla 50, varsayılan 20) |
 
 ```json
@@ -256,6 +256,7 @@ Talep açma formu ve adım formları için seçenekler:
     {
       "id": 42,
       "ticket_no": "TKT-2026-00042",
+      "title": "Muhasebe yazıcısı çıktı vermiyor",
       "status": { "value": 11, "label": "Atandı" },
       "priority": { "value": 3, "label": "Yüksek" },
       "ticket_type": { "id": 1, "name": "BT Destek", "color": "#2563eb" },
@@ -321,6 +322,7 @@ Kişinin göremediği bir talep `404` döner.
 |---|---|---|
 | `team_id` | ✔ | Seçilen tipin `teams` listesinden |
 | `priority` | ✔ | `priorities[].value` |
+| `title` | önerilir | Konu: talebin kısa özeti, en fazla 150 karakter. Panelde zorunlu; listede, talep sayfasında ve bildirimlerde başlık olarak görünür. API'de isteğe bağlı, eski uygulama göndermezse talep konusuz açılır (18.12) |
 | `description` | ✔ | Düz metin, 10–10.000 karakter |
 | `area_id`, `sub_area_id` | tipe göre | `location_requirement` = `required` ise zorunlu |
 | `custom_fields[<key>]` | alana göre | `form_fields[].required` olanlar zorunlu |

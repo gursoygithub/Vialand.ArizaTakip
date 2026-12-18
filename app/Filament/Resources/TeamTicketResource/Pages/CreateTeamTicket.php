@@ -116,6 +116,7 @@ class CreateTeamTicket extends CreateRecord
             ->implode(' → ');
 
         $rows = [
+            __('ui.request_title') => filled($data['title'] ?? null) ? trim($data['title']) : null,
             __('ui.ticket_type') => $team?->ticketType?->name,
             __('ui.team') => $team?->name,
             __('ui.priority') => $priority?->getLabel(),
@@ -156,6 +157,7 @@ class CreateTeamTicket extends CreateRecord
                 RichText::clean($data['description']),
                 $customFields,
                 array_filter([
+                    'title' => filled($data['title'] ?? null) ? trim($data['title']) : null,
                     'area_id' => $data['area_id'] ?? null,
                     'sub_area_id' => $data['sub_area_id'] ?? null,
                 ]),

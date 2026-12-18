@@ -39,6 +39,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 use Livewire\Component;
 
 /**
@@ -251,6 +252,14 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                 ->icon('heroicon-o-document-text')
                 ->visible(fn (Get $get): bool => filled($get('ticket_type_id')))
                 ->schema([
+                    // Every request has a subject: the title in lists, on its page and in mails.
+                    Forms\Components\TextInput::make('title')
+                        ->label(__('ui.request_title'))
+                        ->helperText(__('ui.request_title_help'))
+                        ->required()
+                        ->maxLength(150)
+                        ->columnSpanFull(),
+
                     Forms\Components\Group::make()
                         ->statePath('custom_fields')
                         ->columns(['default' => 1, 'md' => 6])
@@ -553,17 +562,21 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
             ->defaultSort('created_at', 'desc')
             ->poll('60s')
             ->columns([
+                // The subject under the number, cut short; the whole of it on hover.
                 Tables\Columns\TextColumn::make('ticket_no')
                     ->label(__('ui.ticket_no'))
                     ->weight('bold')
-                    ->searchable()
+                    ->description(fn (Ticket $record): ?string => filled($record->title) ? Str::limit($record->title, 60) : null)
+                    ->tooltip(fn (Ticket $record): ?string => filled($record->title) && mb_strlen($record->title) > 60 ? $record->title : null)
+                    ->searchable(['ticket_no', 'title'])
                     ->copyable(),
 
                 Tables\Columns\TextColumn::make('ticketType.name')
                     ->label(__('ui.ticket_type'))
                     ->badge()
                     ->color(fn (Ticket $record): string => $record->ticketType?->color ?: 'gray')
-                    ->icon(fn (Ticket $record): ?string => $record->ticketType?->icon),
+                    ->icon(fn (Ticket $record): ?string => $record->ticketType?->icon)
+                    ->toggleable(),
 
                 Tables\Columns\TextColumn::make('team.name')
                     ->label(__('ui.team'))
@@ -587,12 +600,14 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                 Tables\Columns\TextColumn::make('priority')
                     ->label(__('ui.priority'))
                     ->badge()
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 Tables\Columns\TextColumn::make('status')
                     ->label(__('ui.status'))
                     ->badge()
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
 
                 Tables\Columns\TextColumn::make('employee.name')
                     ->label(__('ui.assigned_employee'))
@@ -608,12 +623,14 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                     ->state(fn (Ticket $record): string => self::slaLabel($record))
                     ->color(fn (Ticket $record): string => self::slaColor($record))
                     ->icon('heroicon-o-clock')
-                    ->badge(),
+                    ->badge()
+                    ->toggleable(),
 
                 Tables\Columns\TextColumn::make('created_at')
                     ->label(__('ui.created_at'))
                     ->dateTime()
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('ticket_type_id')

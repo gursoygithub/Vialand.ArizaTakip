@@ -10,6 +10,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Str;
 
 /**
  * One notification for every team-ticket event. Who receives it and on
@@ -47,6 +48,7 @@ class TeamTicketNotification extends Notification implements ShouldQueue
     public function body(): string
     {
         return collect([
+            filled($this->ticket->title) ? Str::limit($this->ticket->title, 80) : null,
             $this->ticket->ticketType?->name,
             $this->ticket->team?->name,
             $this->actorName ? __('ui.event_by', ['name' => $this->actorName]) : null,
@@ -56,7 +58,7 @@ class TeamTicketNotification extends Notification implements ShouldQueue
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject($this->ticket->ticket_no.' — '.$this->event->title($this->audience))
+            ->subject($this->ticket->ticket_no.(filled($this->ticket->title) ? ' · '.Str::limit($this->ticket->title, 60) : '').' — '.$this->event->title($this->audience))
             ->view('mail.ticket-event', [
                 'ticket' => $this->ticket,
                 'ticketUrl' => self::urlFor($this->ticket),

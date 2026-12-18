@@ -167,7 +167,7 @@ class NotifyManagerTest extends TestCase
             ->fillForm(['ticket_type_id' => $this->type->id])
             ->assertFormFieldIsVisible('notify_manager')
             ->assertSee('AYŞE ŞEF')
-            ->fillForm(['team_id' => $this->team->id, 'custom_fields' => ['topic' => 'Donanım'], 'description' => 'Bilgisayar açılmıyor, bakılması lazım.', 'notify_manager' => true])
+            ->fillForm(['team_id' => $this->team->id, 'custom_fields' => ['topic' => 'Donanım'], 'title' => 'Test konusu', 'description' => 'Bilgisayar açılmıyor, bakılması lazım.', 'notify_manager' => true])
             ->call('create')
             ->assertActionMounted('confirmCreate')
             ->callMountedAction()
@@ -186,7 +186,7 @@ class NotifyManagerTest extends TestCase
 
         Livewire::test(CreateTeamTicket::class)
             ->fillForm(['ticket_type_id' => $this->type->id])
-            ->fillForm(['team_id' => $this->team->id, 'custom_fields' => ['topic' => 'Donanım'], 'description' => 'Bilgisayar açılmıyor, bakılması lazım.'])
+            ->fillForm(['team_id' => $this->team->id, 'custom_fields' => ['topic' => 'Donanım'], 'title' => 'Test konusu', 'description' => 'Bilgisayar açılmıyor, bakılması lazım.'])
             ->call('create')
             ->callMountedAction()
             ->assertHasNoFormErrors();
@@ -235,7 +235,7 @@ class NotifyManagerTest extends TestCase
 
         Livewire::test(CreateTeamTicket::class)
             ->fillForm(['ticket_type_id' => $this->type->id])
-            ->fillForm(['team_id' => $this->team->id, 'custom_fields' => ['topic' => 'Yetki'], 'description' => 'Muhasebe programına yetki gerekiyor.'])
+            ->fillForm(['team_id' => $this->team->id, 'custom_fields' => ['topic' => 'Yetki'], 'title' => 'Test konusu', 'description' => 'Muhasebe programına yetki gerekiyor.'])
             ->call('create')
             ->assertHasFormErrors(['watchers' => 'required'])
             ->assertActionNotMounted('confirmCreate')
@@ -267,7 +267,7 @@ class NotifyManagerTest extends TestCase
 
         Livewire::test(CreateTeamTicket::class)
             ->fillForm(['ticket_type_id' => $this->type->id])
-            ->fillForm(['team_id' => $this->team->id, 'priority' => TaskPriorityEnum::Urgent->value, 'custom_fields' => ['topic' => 'Donanım'], 'description' => 'Bilgisayar açılmıyor, bakılması lazım.', 'notify_manager' => true])
+            ->fillForm(['team_id' => $this->team->id, 'priority' => TaskPriorityEnum::Urgent->value, 'custom_fields' => ['topic' => 'Donanım'], 'title' => 'Test konusu', 'description' => 'Bilgisayar açılmıyor, bakılması lazım.', 'notify_manager' => true])
             ->call('create')
             ->assertActionMounted('confirmCreate')
             ->assertSee(['BT Destek', 'Sistem Destek', TaskPriorityEnum::Urgent->getLabel(), 'AYŞE ŞEF', __('ui.request_confirm_note')]);
@@ -281,7 +281,7 @@ class NotifyManagerTest extends TestCase
 
         Livewire::test(CreateTeamTicket::class)
             ->fillForm(['ticket_type_id' => $this->type->id])
-            ->fillForm(['team_id' => $this->team->id, 'custom_fields' => ['topic' => 'Donanım'], 'description' => 'Bilgisayar açılmıyor, bakılması lazım.'])
+            ->fillForm(['team_id' => $this->team->id, 'custom_fields' => ['topic' => 'Donanım'], 'title' => 'Test konusu', 'description' => 'Bilgisayar açılmıyor, bakılması lazım.'])
             ->call('create')
             ->assertSee(__('ui.request_confirm_nobody'));
     }
@@ -292,7 +292,7 @@ class NotifyManagerTest extends TestCase
 
         Livewire::test(CreateTeamTicket::class)
             ->fillForm(['ticket_type_id' => $this->type->id])
-            ->fillForm(['team_id' => $this->team->id, 'custom_fields' => ['topic' => 'Donanım'], 'description' => 'kısa'])
+            ->fillForm(['team_id' => $this->team->id, 'custom_fields' => ['topic' => 'Donanım'], 'title' => 'Test konusu', 'description' => 'kısa'])
             ->call('create')
             ->assertHasFormErrors(['description'])
             ->assertActionNotMounted('confirmCreate');
@@ -306,7 +306,7 @@ class NotifyManagerTest extends TestCase
 
         Livewire::test(CreateTeamTicket::class)
             ->fillForm(['ticket_type_id' => $this->type->id])
-            ->fillForm(['team_id' => $this->team->id, 'custom_fields' => ['topic' => 'Donanım'], 'description' => 'Bilgisayar açılmıyor, bakılması lazım.'])
+            ->fillForm(['team_id' => $this->team->id, 'custom_fields' => ['topic' => 'Donanım'], 'title' => 'Test konusu', 'description' => 'Bilgisayar açılmıyor, bakılması lazım.'])
             ->call('create')
             ->call('unmountAction')
             ->assertActionNotMounted('confirmCreate');

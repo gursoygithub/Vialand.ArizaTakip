@@ -115,7 +115,7 @@ class TicketWatchersTest extends TestCase
     {
         return Livewire::test(CreateTeamTicket::class)
             ->fillForm(['ticket_type_id' => $this->type->id])
-            ->fillForm(array_merge(['team_id' => $this->team->id, 'description' => 'Muhasebe programına yetki gerekiyor.'], $data))
+            ->fillForm(array_merge(['team_id' => $this->team->id, 'title' => 'Test konusu', 'description' => 'Muhasebe programına yetki gerekiyor.'], $data))
             ->call('create')
             ->callMountedAction();
     }

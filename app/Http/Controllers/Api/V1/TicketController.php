@@ -67,6 +67,7 @@ class TicketController extends Controller
             ->when($request->filled('created_to'), fn (Builder $q) => $q->whereDate('created_at', '<=', $request->date('created_to')))
             ->when($request->filled('search'), fn (Builder $q) => $q->where(fn (Builder $w) => $w
                 ->where('ticket_no', 'like', '%'.$request->input('search').'%')
+                ->orWhere('title', 'like', '%'.$request->input('search').'%')
                 ->orWhere('description', 'like', '%'.$request->input('search').'%')))
             ->latest('id')
             ->paginate($request->integer('per_page', 20));
@@ -97,9 +98,13 @@ class TicketController extends Controller
                 TaskPriorityEnum::from((int) $data['priority']),
                 RichText::clean('<p>'.nl2br(e(trim($data['description'])), false).'</p>'),
                 array_intersect_key($data['custom_fields'] ?? [], array_flip($allowedKeys)),
-                $location === LocationRequirementEnum::Hidden ? [] : array_filter([
-                    'area_id' => $data['area_id'] ?? null,
-                    'sub_area_id' => $data['sub_area_id'] ?? null,
+                array_filter([
+                    // Optional here: an app not updated yet sends no subject.
+                    'title' => filled($data['title'] ?? null) ? trim($data['title']) : null,
+                    ...($location === LocationRequirementEnum::Hidden ? [] : [
+                        'area_id' => $data['area_id'] ?? null,
+                        'sub_area_id' => $data['sub_area_id'] ?? null,
+                    ]),
                 ]),
                 $data['watchers'] ?? [],
                 (bool) ($data['notify_manager'] ?? false),

@@ -28,6 +28,7 @@ class StoreTicketRequest extends FormRequest
         return array_merge([
             'team_id' => ['required', 'integer', Rule::exists('teams', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'priority' => ['required', Rule::enum(TaskPriorityEnum::class)],
+            'title' => ['nullable', 'string', 'max:150'],
             'description' => ['required', 'string', 'min:10', 'max:10000'],
             'area_id' => ['nullable', 'integer', Rule::exists('areas', 'id')],
             'sub_area_id' => ['nullable', 'integer', Rule::exists('sub_areas', 'id')],

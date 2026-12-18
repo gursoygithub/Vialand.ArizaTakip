@@ -27,6 +27,7 @@ Talep Yönetim Sistemi · 18 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 | Bekleme nedenlerini `lookups.hold_reasons`'tan almak (sabit liste değil), `note_hint`'i göstermek | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | `self_assign` artık talebi Devam Ediyor yapar; `hold` için `note` zorunlu; yeni bildirim tipi `requester_replied` | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
 | Talep ekranında `add_watchers` / `remove_watcher` adımları ve geçmişte `kind` = `watchers` satırları | GYS mobil ekibi (Murat) | `docs/mobile-api.md` |
+| Talep formuna "Konu" alanı (`title`, en fazla 150 karakter; listede `title` da geliyor) | GYS mobil ekibi (Murat) | `docs/mobile-api.md`; isteğe bağlı, eski uygulama çalışır |
 | Talep formuna "Yöneticimi bilgilendir" kutusu (`/me` → `managers`, gönderirken `notify_manager`) ve göndermeden önce kısa onay | GYS mobil ekibi (Murat) | `docs/mobile-api.md`; eski uygulama çalışmaya devam eder, alan isteğe bağlı |
 | Vardiya belgesindeki 5 sorunun cevabı | GYS | `docs/vardiya-entegrasyonu.md` |
 | `talep.gursoygrup.com.tr` DNS kaydı | IT | Production için |
@@ -41,6 +42,7 @@ Talep Yönetim Sistemi · 18 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 
 ## Tamamlananlar (son günler)
 
+- **Konu her talebin standart alanı:** Yeni Talep'te zorunlu (en fazla 150 karakter); listede talep numarasının altında ve aramada, talep sayfasının başında, e-posta konusunda ve bildirimde. Tiplerdeki eski "Konu" ek alanı migration ile talebin konusuna taşındı. Mobil API'de `title` isteğe bağlı (eski uygulama bozulmaz). Liste sütunları gizlenebilir (18.12).
 - **Talep detay sayfası yenilendi:** üstte özet kartı (konu, tür, durum, öncelik, kimde, kalan süre ve süre çizgisi), solda talep / ekler / Hareketler (konuşma görünümü), sağda Kişiler ve SLA; kısa açıklama başlıkta bir kez görünür, dosya adları okunur (`Ekran%20Resmi` → `Ekran Resmi`), açık ve koyu temada denendi (18.12).
 - **Bildirim kontrolü:** onay beklerken geri çekilen talep onaycıya ve vekiline "geri çekildi" olarak bildiriliyor (önceden sessizdi); admin geri çekerse talep sahibine de gidiyor. İhlal üst bildirimi pasif kullanıcılara gitmiyor (18.12).
 - **Vekalet:** "Veren" listesinde ekip amiri olmayan İK yöneticileri ve yedek onaycılar da var (yalnızca "Talep onayı" verebilirler). Yönetici müdahalesi penceresinde örnek isim yerine o anki onaycının adı (18.12).

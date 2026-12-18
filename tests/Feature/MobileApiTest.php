@@ -350,6 +350,28 @@ class MobileApiTest extends TestCase
         $this->assertStringNotContainsString('<script>', $ticket->description);
         $this->assertCount(1, $ticket->getMedia('task_attachments'));
         $this->assertContains('cancel', $response->json('data.actions'));
+        // An app not updated yet sends no subject: the request opens without one.
+        $this->assertNull($ticket->title);
+    }
+
+    public function test_the_app_may_send_a_subject_and_reads_it_back(): void
+    {
+        $response = $this->api('POST', 'tickets', '11111111110', [
+            'team_id' => $this->team->id,
+            'priority' => TaskPriorityEnum::Medium->value,
+            'title' => '  Yazıcı çıktı vermiyor  ',
+            'description' => 'Yazıcı kağıt sıkıştırıyor, bakılması lazım.',
+        ])->assertCreated()->assertJsonPath('data.title', 'Yazıcı çıktı vermiyor');
+
+        $this->api('GET', 'tickets?tab=created&search=çıktı', '11111111110')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.title', 'Yazıcı çıktı vermiyor');
+        $this->api('POST', 'tickets', '11111111110', [
+            'team_id' => $this->team->id,
+            'priority' => TaskPriorityEnum::Medium->value,
+            'title' => str_repeat('a', 151),
+            'description' => 'Yazıcı kağıt sıkıştırıyor, bakılması lazım.',
+        ])->assertStatus(422)->assertJsonValidationErrors(['title']);
+        $this->assertSame('Yazıcı çıktı vermiyor', Ticket::query()->findOrFail($response->json('data.id'))->title);
+        $this->assertDatabaseMissing('tickets', ['title' => str_repeat('a', 151)]);
     }
 
     // ── Steps ───────────────────────────────────────────────────────────

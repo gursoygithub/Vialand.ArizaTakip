@@ -119,6 +119,7 @@ class TeamTicketScreensTest extends TestCase
                 'team_id' => $this->team->id,
                 'priority' => TaskPriorityEnum::Urgent->value,
                 'custom_fields' => ['asset_no' => 'DMR-42', 'device' => 'Yazıcı'],
+                'title' => 'Test konusu',
                 'description' => 'Yazıcı kağıt sıkıştırıyor ve çıktı vermiyor.',
             ])
             ->call('create')
@@ -131,8 +132,24 @@ class TeamTicketScreensTest extends TestCase
         $this->assertSame($this->type->id, $ticket->ticket_type_id);
         $this->assertSame(TaskStatusEnum::OPEN, $ticket->status);
         $this->assertSame(['asset_no' => 'DMR-42', 'device' => 'Yazıcı'], $ticket->custom_fields);
+        $this->assertSame('Test konusu', $ticket->title);
         $this->assertSame($this->requester->id, $ticket->created_by);
         $this->assertNotNull($ticket->currentCycle);
+    }
+
+    public function test_the_subject_is_required_on_the_form(): void
+    {
+        Livewire::test(CreateTeamTicket::class)
+            ->fillForm([
+                'ticket_type_id' => $this->type->id,
+                'team_id' => $this->team->id,
+                'custom_fields' => ['asset_no' => 'DMR-42'],
+                'description' => 'Yazıcı kağıt sıkıştırıyor ve çıktı vermiyor.',
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['title' => 'required']);
+
+        $this->assertSame(0, Ticket::whereNotNull('team_id')->count());
     }
 
     public function test_required_custom_field_is_validated_on_the_form(): void
@@ -142,6 +159,7 @@ class TeamTicketScreensTest extends TestCase
                 'ticket_type_id' => $this->type->id,
                 'team_id' => $this->team->id,
                 'priority' => TaskPriorityEnum::Low->value,
+                'title' => 'Test konusu',
                 'description' => 'Açıklama yeterince uzun.',
             ])
             ->call('create')
@@ -165,6 +183,7 @@ class TeamTicketScreensTest extends TestCase
             ->fillForm(['team_id' => $this->team->id])
             ->set('data.custom_fields.device_kind', 'Bilgisayar')
             ->set('data.custom_fields.asset_no', 'PC01')
+            ->set('data.title', 'Bilgisayar açılmıyor')
             ->set('data.description', 'merhaba bu bir testtir.')
             ->call('create')
             ->callMountedAction()
@@ -187,6 +206,7 @@ class TeamTicketScreensTest extends TestCase
                 'team_id' => $otherTeam->id,
                 'priority' => TaskPriorityEnum::Low->value,
                 'custom_fields' => ['asset_no' => 'X'],
+                'title' => 'Test konusu',
                 'description' => 'Açıklama yeterince uzun.',
             ])
             ->call('create')
@@ -205,6 +225,7 @@ class TeamTicketScreensTest extends TestCase
                 'ticket_type_id' => $this->type->id,
                 'team_id' => $this->team->id,
                 'priority' => TaskPriorityEnum::Low->value,
+                'title' => 'Test konusu',
                 'description' => 'Açıklama yeterince uzun.',
             ])
             ->call('create')
@@ -481,45 +502,58 @@ class TeamTicketScreensTest extends TestCase
         $this->assertSame($otherTeam->id, $ticket->fresh()->team_id);
     }
 
-    public function test_the_title_field_heads_the_page_and_the_description_stays_in_the_request(): void
+    public function test_the_subject_heads_the_page_and_the_description_stays_in_the_request(): void
     {
         $ticket = $this->openTicket();
         $ticket->update(['description' => 'Yazıcı çalışmıyor']);
 
-        // No title field: no title, the description is in the request box.
+        // No subject (an old request): no title, the description is in the request box.
         $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))
             ->assertOk()
             ->assertDontSee('<h2 style="margin:0;font-size:1.3rem', false)
             ->assertSee('class="rq-text"', false)
             ->assertSee('Yazıcı çalışmıyor');
 
-        $this->type->update(['form_fields' => [
-            ['key' => 'topic', 'label' => 'Konu', 'type' => FormFieldTypeEnum::Text->value, 'is_title' => true],
-            ['key' => 'asset_no', 'label' => 'Demirbaş No', 'type' => FormFieldTypeEnum::Text->value],
-        ]]);
-        $ticket->update(['custom_fields' => ['topic' => 'Renkli yazıcı', 'asset_no' => 'DMR-1001']]);
+        $ticket->update(['title' => 'Renkli yazıcı']);
 
         $html = $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))
             ->assertOk()
             ->assertSee('class="rq-text"', false)
-            ->assertSee('DMR-1001')
             ->getContent();
 
         $this->assertMatchesRegularExpression('~<h2[^>]*>\s*Renkli yazıcı\s*</h2>~u', $html);
-        // Shown once, as the title: not again among the fields.
-        $this->assertSame(1, substr_count($html, 'Renkli yazıcı'));
     }
 
-    public function test_a_konu_text_field_is_marked_as_the_title_once(): void
+    public function test_the_list_shows_the_subject_under_the_number_and_finds_it(): void
+    {
+        $this->actingAs($this->supervisor);
+        $printer = $this->openTicket();
+        $printer->update(['title' => 'Muhasebe yazıcısı çıktı vermiyor']);
+        $other = $this->openTicket();
+        $other->update(['title' => 'Monitör titriyor']);
+
+        Livewire::test(ListTeamTickets::class)
+            ->set('activeTab', 'all')
+            ->assertSee('Muhasebe yazıcısı çıktı vermiyor')
+            ->searchTable('yazıcısı')
+            ->assertCanSeeTableRecords([$printer])
+            ->assertCanNotSeeTableRecords([$other]);
+    }
+
+    public function test_a_subject_field_of_a_type_becomes_the_requests_subject(): void
     {
         $this->type->update(['form_fields' => [
             ['key' => 'asset_no', 'label' => 'Demirbaş No', 'type' => FormFieldTypeEnum::Text->value],
-            ['key' => 'topic', 'label' => 'Konu', 'type' => FormFieldTypeEnum::Text->value],
+            ['key' => 'konu', 'label' => 'Konu', 'type' => FormFieldTypeEnum::Text->value],
         ]]);
-        $this->assertNull($this->type->fresh()->titleFieldKey());
+        $ticket = $this->openTicket();
+        $ticket->update(['custom_fields' => ['asset_no' => 'DMR-1001', 'konu' => 'Yazıcı arızası']]);
 
-        (require database_path('migrations/2026_12_18_010000_mark_title_fields_on_ticket_types.php'))->up();
+        (require database_path('migrations/2026_12_18_020000_move_subject_fields_to_ticket_title.php'))->up();
 
-        $this->assertSame('topic', $this->type->fresh()->titleFieldKey());
+        $ticket->refresh();
+        $this->assertSame('Yazıcı arızası', $ticket->title);
+        $this->assertSame(['asset_no' => 'DMR-1001'], $ticket->custom_fields);
+        $this->assertSame(['asset_no'], collect($this->type->fresh()->form_fields)->pluck('key')->all());
     }
 }
