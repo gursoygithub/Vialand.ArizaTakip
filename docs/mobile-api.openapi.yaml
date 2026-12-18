@@ -418,7 +418,7 @@ components:
             area: { type: object, nullable: true }
             sub_area: { type: object, nullable: true }
             topic: { type: object, nullable: true }
-            resolution_notes: { type: string, nullable: true }
+            resolution_notes: { type: string, nullable: true, description: Yalnızca Çözüldü / Kapatıldı iken }
             hold: { type: object, nullable: true, properties: { reason: { $ref: "#/components/schemas/Enum" }, since: { type: string, format: date-time }, note: { type: string, nullable: true }, waits_for_requester: { type: boolean }, history_id: { type: integer, nullable: true, description: "Cevap Ver: comment + parent_id" }, can_answer: { type: boolean } } }
             reopen_until: { type: string, format: date-time, nullable: true }
             closed_at: { type: string, format: date-time, nullable: true }

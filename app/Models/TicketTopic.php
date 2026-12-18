@@ -11,7 +11,7 @@ use Spatie\Activitylog\Traits\LogsActivity;
 
 /**
  * What a request turned out to be about, from its type's list (Talep
- * Tipleri → Çözüm Konuları); picked by whoever resolves it. Removed topics
+ * Tipleri → Çözüm Kategorileri); picked by whoever resolves it. Removed topics
  * stay on past requests.
  */
 class TicketTopic extends Model

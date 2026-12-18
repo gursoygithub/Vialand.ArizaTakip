@@ -104,6 +104,17 @@ class Ticket extends Model implements HasMedia
      * Why the request waits now (code kept on the request).
      */
     /**
+     * The resolution note while it stands: after "Çözülmedi" or a reopening
+     * the old one is history (Hareketler), not the request's current answer.
+     */
+    public function currentResolutionNote(): ?string
+    {
+        return in_array($this->status, [TaskStatusEnum::RESOLVED, TaskStatusEnum::CLOSED], true) && filled($this->resolution_notes)
+            ? $this->resolution_notes
+            : null;
+    }
+
+    /**
      * The history row of the hold the request is in now, if any.
      */
     public function currentHoldEntry(): ?TicketStatusHistory

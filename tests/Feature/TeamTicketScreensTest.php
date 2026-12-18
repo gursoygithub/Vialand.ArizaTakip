@@ -718,5 +718,32 @@ class TeamTicketScreensTest extends TestCase
             ->assertSee('Önceki hali', false)
             ->assertSee('Yazcı');
     }
+
+    public function test_an_old_resolution_note_is_not_shown_as_the_current_one(): void
+    {
+        $ticket = $this->openTicket();
+        $workflow = app(TicketWorkflowService::class);
+        $workflow->assign($ticket, $this->tech->employee, $this->supervisor);
+        $workflow->startWork($ticket->fresh(), $this->tech);
+        $ticket = $workflow->resolve($ticket->fresh(), $this->tech, 'Toner değiştirildi.');
+
+        $this->actingAs($this->requester);
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()->assertSee(__('ui.resolution_notes'));
+
+        $ticket = $workflow->rejectResolution($ticket->fresh(), $this->requester, 'Hâlâ çıktı vermiyor.');
+
+        $this->assertNull($ticket->currentResolutionNote());
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()
+            ->assertDontSee(__('ui.resolution_notes'))
+            ->assertSee(__('ui.earlier_resolutions', ['count' => 1]))
+            // Still in the history.
+            ->assertSee('Toner değiştirildi.');
+
+        // Resolved again: the current note, and a pointer to the earlier one.
+        $ticket = $workflow->resolve($ticket->fresh(), $this->tech, 'Kartuş da değişti.');
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()
+            ->assertSee('Kartuş da değişti.')
+            ->assertSee(__('ui.earlier_resolutions', ['count' => 2]));
+    }
 }
 

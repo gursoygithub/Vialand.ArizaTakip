@@ -197,12 +197,16 @@ class TicketWorkflowService
     // ── CC while the request runs ───────────────────────────────────────
 
     /**
-     * Who may change the CC list now: the requester and whoever manages the
-     * team, while the request is still running.
+     * Who may change the CC list now: the requester and the team's
+     * supervisor (or a delegate with "Atama ve devretme"), while the request
+     * is still running.
      */
     public function canEditWatchers(Ticket $ticket, User $user): bool
     {
-        return $ticket->isLive() && ($this->isRequester($ticket, $user) || $this->managesTeam($ticket, $user));
+        // On the team's side it is the supervisor's (and administrators')
+        // step; a delegate needs "Atama ve devretme", like any other step:
+        // a delegation for transfers only must not open it.
+        return $ticket->isLive() && ($this->isRequester($ticket, $user) || $this->mayManage($ticket, $user, DelegationService::ASSIGN));
     }
 
     /**
@@ -725,7 +729,8 @@ class TicketWorkflowService
     public function transfer(Ticket $ticket, Team $target, User $actor, string $reason): Ticket
     {
         $this->ensureSupervisor($ticket, $actor, DelegationService::TRANSFER);
-        $this->ensureStatus($ticket, [TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS]);
+        // On hold too: "it is not ours" is often found out while waiting.
+        $this->ensureStatus($ticket, [TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD]);
         $this->ensureReason($reason);
 
         if (! $target->is_active || (int) $target->id === (int) $ticket->team_id) {
@@ -735,6 +740,14 @@ class TicketWorkflowService
         return DB::transaction(function () use ($ticket, $target, $actor, $reason): Ticket {
             $now = CarbonImmutable::now();
             $old = $this->cycle($ticket);
+
+            // The hold ends here: its time is not counted, as with "Devam Et".
+            if ($ticket->status === TaskStatusEnum::ON_HOLD) {
+                $paused = $this->unpause($old, $now);
+                $ticket->hold_reason = null;
+                $ticket->on_hold_since = null;
+                $ticket->total_on_hold_minutes = (int) $ticket->total_on_hold_minutes + $paused;
+            }
 
             // A deadline already missed stays on the old team and on whoever
             // held the ticket at the deadline; moving it must not erase it.

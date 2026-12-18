@@ -32,6 +32,7 @@ use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
+use App\Models\TicketHold;
 
 /**
  * Team workflow rules from the agreement. The team runs 7/24 (no calendar)
@@ -609,6 +610,29 @@ class TicketWorkflowTest extends TestCase
         $this->assertSame(TaskStatusEnum::OPEN, $ticket->status);
         $this->assertNull($ticket->employee_id);
         $this->assertEquals(now()->addMinutes(120), $new->resolution_due_at);
+    }
+
+    public function test_a_request_on_hold_can_be_transferred_and_its_hold_ends(): void
+    {
+        $target = Team::factory()->create();
+        $ticket = $this->workflow->hold($this->openAssignedAndStarted(), $this->tech1, 'awaiting_vendor', 'Sorun bizde değil, başka ekip bakmalı.');
+        $this->travel(30)->minutes();
+
+        $this->assertTrue(app(TicketActionRules::class)->allows(TicketActionRules::TRANSFER, $ticket->fresh(), $this->supervisor));
+        $this->assertFalse(app(TicketActionRules::class)->allows(TicketActionRules::TRANSFER, $ticket->fresh(), $this->tech1));
+
+        $ticket = $this->workflow->transfer($ticket->fresh(), $target, $this->supervisor, 'Elektrik ekibinin işi.');
+
+        $old = $this->cycleOf($ticket, 1);
+        $this->assertSame(TaskStatusEnum::OPEN, $ticket->status);
+        $this->assertSame($target->id, $ticket->team_id);
+        $this->assertNull($ticket->hold_reason);
+        $this->assertNull($ticket->on_hold_since);
+        $this->assertSame(30, $ticket->total_on_hold_minutes);
+        $this->assertNull($old->paused_since);
+        $this->assertSame(30, $old->paused_minutes);
+        $this->assertSame(0, TicketHold::query()->where('ticket_id', $ticket->id)->whereNull('ended_at')->count());
+        $this->assertSame(0, $old->pauses()->whereNull('ended_at')->count());
     }
 
     public function test_transfer_after_the_deadline_keeps_the_breach_on_who_held_it(): void

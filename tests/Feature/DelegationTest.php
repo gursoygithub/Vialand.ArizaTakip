@@ -462,4 +462,22 @@ class DelegationTest extends TestCase
         $this->assertFalse(DelegationResource::canViewAny());
         $this->assertFalse(DelegationResource::canCreate());
     }
+
+    public function test_a_delegation_opens_only_the_steps_it_names(): void
+    {
+        $ticket = $this->open();
+        $this->give(['rights' => [DelegationService::TRANSFER]]);
+        $this->fresh();
+
+        // A transfer delegation transfers; it does not change the CC list.
+        $rules = app(TicketActionRules::class);
+        $this->assertTrue($rules->allows(TicketActionRules::TRANSFER, $ticket, $this->delegate));
+        $this->assertFalse($rules->allows(TicketActionRules::ADD_WATCHERS, $ticket, $this->delegate));
+        $this->assertFalse($rules->allows(TicketActionRules::ASSIGN, $ticket, $this->delegate));
+
+        $this->give(['rights' => [DelegationService::ASSIGN]]);
+        $this->fresh();
+        $this->assertTrue(app(TicketActionRules::class)->allows(TicketActionRules::ADD_WATCHERS, $ticket, $this->delegate));
+    }
 }
+

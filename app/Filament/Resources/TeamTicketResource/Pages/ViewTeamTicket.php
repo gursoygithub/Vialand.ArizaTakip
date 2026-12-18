@@ -782,7 +782,15 @@ class ViewTeamTicket extends ViewRecord
                                 ->color('gray'),
                             Infolists\Components\TextEntry::make('resolution_notes')
                                 ->label(__('ui.resolution_notes'))
-                                ->visible(filled($ticket->resolution_notes))
+                                ->state($ticket->currentResolutionNote())
+                                ->visible($ticket->currentResolutionNote() !== null)
+                                ->columnSpanFull(),
+                            // Earlier answers are not lost: they are in "Hareketler".
+                            Infolists\Components\TextEntry::make('earlier_resolutions')
+                                ->hiddenLabel()
+                                ->state(fn (): HtmlString => new HtmlString('<a href="#'.Ticket::SECTION_ACTIVITY.'" style="font-size:.85rem;color:#2563eb;">'
+                                    .e(__('ui.earlier_resolutions', ['count' => $this->resolutionCount($ticket)])).' →</a>'))
+                                ->visible(fn (): bool => $this->resolutionCount($ticket) > ($ticket->currentResolutionNote() !== null ? 1 : 0))
                                 ->columnSpanFull(),
                         ]),
 
@@ -853,6 +861,18 @@ class ViewTeamTicket extends ViewRecord
                         ->schema($cycle ? $this->slaEntries($cycle) : []),
                 ])->columnSpan(1),
             ]);
+    }
+
+    /**
+     * How often the request was marked resolved ("Çözüldü" steps).
+     */
+    private function resolutionCount(Ticket $ticket): int
+    {
+        return $ticket->statusHistories()->reorder()
+            ->whereNull('kind')
+            ->where('to_status', TaskStatusEnum::RESOLVED->value)
+            ->where('from_status', '!=', TaskStatusEnum::RESOLVED->value)
+            ->count();
     }
 
     /**

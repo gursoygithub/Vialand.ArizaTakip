@@ -301,7 +301,8 @@ Liste alanlarına ek olarak:
 | `description_text` | Açıklama (düz metin). Zengin gösterim için `description_html` |
 | `seen_by_team_at` | Ekipten (amir, üye ya da sorumlu) birinin talebi ilk açtığı an (ISO 8601) ya da null. Talep sahibine "Ekip gördü" diye gösterilebilir. Talebi uygulamada açmak da görüntüleme sayılır (18.12) |
 | `custom_fields` | `[{ key, label, value }]` |
-| `area`, `sub_area`, `topic` | `{ id, name }` ya da null |
+| `area`, `sub_area`, `topic` | `{ id, name }` ya da null. `topic` ekibin çözüm **kategorisi**dir (talebin konusu `title`) |
+| `resolution_notes` | Çözüm notu; yalnızca talep Çözüldü ya da Kapatıldı iken dolu. "Çözülmedi" ya da yeniden açılmadan sonra null (eski not `history`'de) |
 | `hold` | Beklemedeyse `{ reason, since, note, waits_for_requester, history_id, can_answer }`. `waits_for_requester` true ise talep sahibine soru sayfanın üstünde gösterilmeli; `can_answer` true olan kişi (yalnızca talep sahibi) **Cevap Ver** ile `comment` + `parent_id` = `history_id` gönderir. Diğerleri soruyu görür, cevaplayamaz |
 | `sla_response` | İlk müdahale: `{ state, label, tone }` ya da null (gösterilmez). `state`: `waiting`, `overdue`, `met`, `late` |
 | `sla_cycle` | Süre işlerken tarihler: `response_due_at`, `resolution_due_at`, `paused`, ihlal bilgileri. İşlemiyorsa null |

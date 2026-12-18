@@ -113,7 +113,7 @@ class TicketActionRules
             self::ASSIGN => $this->workflow->mayManage($ticket, $user, DelegationService::ASSIGN)
                 && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS),
             self::TRANSFER => $this->workflow->mayManage($ticket, $user, DelegationService::TRANSFER)
-                && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS),
+                && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD),
             self::START_WORK => $this->workflow->isAssignee($ticket, $user) && $this->is($ticket, TaskStatusEnum::ASSIGNED),
             self::HOLD, self::RESOLVE => $this->workflow->isAssignee($ticket, $user) && $this->is($ticket, TaskStatusEnum::IN_PROGRESS),
             self::RESUME => ($this->workflow->isAssignee($ticket, $user) || $this->workflow->mayManage($ticket, $user, DelegationService::ASSIGN))

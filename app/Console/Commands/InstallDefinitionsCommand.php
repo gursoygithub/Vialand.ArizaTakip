@@ -188,7 +188,7 @@ class InstallDefinitionsCommand extends Command
                 $added += $type->topics()->firstOrCreate(['name' => $topic], ['is_active' => true, 'sort_order' => ($order + 1) * 10])->wasRecentlyCreated ? 1 : 0;
             }
 
-            $this->components->twoColumnDetail("Tip: {$name}", ($type->wasRecentlyCreated ? 'eklendi' : 'zaten var')." · {$added} yeni çözüm konusu");
+            $this->components->twoColumnDetail("Tip: {$name}", ($type->wasRecentlyCreated ? 'eklendi' : 'zaten var')." · {$added} yeni çözüm kategorisi");
             $types[$name] = $type;
         }
 

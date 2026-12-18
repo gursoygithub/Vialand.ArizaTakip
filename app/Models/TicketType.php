@@ -54,7 +54,7 @@ class TicketType extends Model
     }
 
     /**
-     * Resolve topics (Çözüm Konuları): whoever resolves a request of this
+     * Resolve topics (Çözüm Kategorileri): whoever resolves a request of this
      * type picks one when the list is not empty.
      */
     public function topics(): HasMany

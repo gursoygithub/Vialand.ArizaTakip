@@ -49,7 +49,8 @@ class TicketDetailResource extends TicketListResource
             'area' => $this->area ? ['id' => $this->area->id, 'name' => $this->area->name] : null,
             'sub_area' => $this->subArea ? ['id' => $this->subArea->id, 'name' => $this->subArea->name] : null,
             'topic' => $this->topic ? ['id' => $this->topic->id, 'name' => $this->topic->name] : null,
-            'resolution_notes' => $this->resolution_notes,
+            // Only while it stands (Çözüldü / Kapatıldı); an earlier one is in history.
+            'resolution_notes' => $this->currentResolutionNote(),
             'hold' => $this->on_hold_since ? [
                 'reason' => $this->hold_reason ? ['value' => $this->hold_reason, 'label' => $this->holdReason?->name ?? $this->hold_reason] : null,
                 'since' => $this->on_hold_since->toIso8601String(),
