@@ -48,7 +48,7 @@ class TicketCommentService
             $participants->filter(fn (User $user): bool => $user->wantsNotification($notification->getNotificationType(), 'database')),
             $ticket->ticket_no.' • '.__('ui.history_note'),
             ($by->employee?->name ?? $by->name).': '.mb_substr($note, 0, 80),
-            $ticket->panelUrl(),
+            $ticket->panelUrl(Ticket::SECTION_ACTIVITY),
             $by->id,
             MobilePush::comment($ticket),
         );

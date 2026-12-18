@@ -42,6 +42,7 @@ Talep Yönetim Sistemi · 18 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 
 ## Tamamlananlar (son günler)
 
+- **Görüntüleyenler:** talebi kim, ilk/son ne zaman, kaç kez açtı (panel ve mobil); kartı yalnızca amir, vekil ve sistem yöneticisi görür, talep sahibi "Ekip gördü · saat" görür; 90 gün saklanır (`system:prune`). Mobil detayda `seen_by_team_at`. **Bildirimden ilgili bölüme:** zil, e-posta ve masaüstü bildirimi sayfayı Hareketler / Yönetici Onayı / SLA bölümünde açar ve bölümü vurgular (18.12).
 - **Konu her talebin standart alanı:** Yeni Talep'te zorunlu (en fazla 150 karakter); listede talep numarasının altında ve aramada, talep sayfasının başında, e-posta konusunda ve bildirimde. Tiplerdeki eski "Konu" ek alanı migration ile talebin konusuna taşındı. Mobil API'de `title` isteğe bağlı (eski uygulama bozulmaz). Liste sütunları gizlenebilir (18.12).
 - **Talep detay sayfası yenilendi:** üstte özet kartı (konu, tür, durum, öncelik, kimde, kalan süre ve süre çizgisi), solda talep / ekler / Hareketler (konuşma görünümü), sağda Kişiler ve SLA; kısa açıklama başlıkta bir kez görünür, dosya adları okunur (`Ekran%20Resmi` → `Ekran Resmi`), açık ve koyu temada denendi (18.12).
 - **Bildirim kontrolü:** onay beklerken geri çekilen talep onaycıya ve vekiline "geri çekildi" olarak bildiriliyor (önceden sessizdi); admin geri çekerse talep sahibine de gidiyor. İhlal üst bildirimi pasif kullanıcılara gitmiyor (18.12).

@@ -4,6 +4,7 @@ namespace App\Enums;
 
 use App\Settings\GeneralSettings;
 use Illuminate\Support\Facades\Lang;
+use App\Models\Ticket;
 
 /**
  * Events of the team-ticket notification matrix (agreement §8).
@@ -84,6 +85,22 @@ enum TeamTicketEventEnum: string
             self::SlaWarning, self::ResponseWarning, self::Held, self::HoldOverdue => 'warning',
             self::SlaBreached, self::ResponseBreached, self::SlaEscalated, self::ResolutionRejected, self::Cancelled, self::Rejected => 'danger',
             default => 'info',
+        };
+    }
+
+    /**
+     * The part of the request page a notice is about: tapping it opens the
+     * page there. Openings and assignments start at the top (the summary).
+     */
+    public function section(): ?string
+    {
+        return match ($this) {
+            self::ApprovalRequested, self::ApprovalReminder, self::ApprovalApproved,
+            self::ApprovalDeclined, self::ApprovalOverridden => Ticket::SECTION_APPROVAL,
+            self::ResponseWarning, self::ResponseBreached, self::SlaWarning, self::SlaBreached,
+            self::SlaEscalated, self::ExemptionRequested, self::ExemptionDecided => Ticket::SECTION_SLA,
+            self::Opened, self::Assigned => null,
+            default => Ticket::SECTION_ACTIVITY,
         };
     }
 

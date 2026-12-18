@@ -22,6 +22,7 @@ use App\Services\ApprovalService;
 use App\Services\DelegationService;
 use App\Services\SlaExemptionService;
 use App\Services\TicketActionRules;
+use App\Services\TicketViews;
 use App\Services\TicketCommentService;
 use App\Services\TicketWorkflowService;
 use App\Services\WorkCalendarService;
@@ -53,6 +54,19 @@ class ViewTeamTicket extends ViewRecord
     public function getTitle(): string
     {
         return $this->record->ticket_no;
+    }
+
+    /**
+     * Opening the page counts as a visit ("Görüntüleyenler"); Livewire
+     * updates on the open page do not.
+     */
+    public function mount(int|string $record): void
+    {
+        parent::mount($record);
+
+        if (auth()->user() !== null) {
+            app(TicketViews::class)->record($this->ticket(), auth()->user());
+        }
     }
 
     private function workflow(): TicketWorkflowService
@@ -679,6 +693,7 @@ class ViewTeamTicket extends ViewRecord
                         ]),
 
                     Infolists\Components\Section::make(__('ui.approval_section'))
+                        ->id(Ticket::SECTION_APPROVAL)
                         ->icon('heroicon-o-shield-check')
                         ->visible($ticket->approval_levels > 0)
                         ->schema([
@@ -703,6 +718,7 @@ class ViewTeamTicket extends ViewRecord
                         ]),
 
                     Infolists\Components\Section::make(__('ui.history_activity'))
+                        ->id(Ticket::SECTION_ACTIVITY)
                         ->icon('heroicon-o-chat-bubble-left-right')
                         ->collapsible()
                         ->schema([
@@ -723,7 +739,19 @@ class ViewTeamTicket extends ViewRecord
                                 ->view('filament.partials.team-ticket-people', ['rows' => $this->peopleRows($ticket)]),
                         ]),
 
+                    Infolists\Components\Section::make(__('ui.ticket_viewers'))
+                        ->icon('heroicon-o-eye')
+                        ->collapsible()
+                        ->collapsed()
+                        ->visible(auth()->user() !== null && app(TicketViews::class)->mayList($ticket, auth()->user()))
+                        ->schema([
+                            Infolists\Components\ViewEntry::make('viewers')
+                                ->hiddenLabel()
+                                ->view('filament.partials.team-ticket-viewers', ['views' => app(TicketViews::class)->viewers($ticket)]),
+                        ]),
+
                     Infolists\Components\Section::make(__('ui.sla'))
+                        ->id(Ticket::SECTION_SLA)
                         ->icon('heroicon-o-clock')
                         ->columns(1)
                         ->collapsible()
@@ -803,6 +831,8 @@ class ViewTeamTicket extends ViewRecord
             'requester' => $ticket->createdBy?->employee?->name ?? $ticket->createdBy?->name,
             'created' => $ticket->created_at?->translatedFormat('d M Y H:i'),
             'created_ago' => $ticket->created_at?->diffForHumans(),
+            // The team does not see a request waiting for approval: nothing to tell yet.
+            'seen' => $ticket->status === TaskStatusEnum::PENDING_APPROVAL ? null : ['at' => app(TicketViews::class)->firstSeenByTeam($ticket)],
             'sla' => $sla,
         ];
     }

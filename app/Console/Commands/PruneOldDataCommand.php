@@ -23,6 +23,7 @@ class PruneOldDataCommand extends Command
         'failed_jobs' => 30,
         'work_calendar' => 180,
         'hr_failed_messages' => 90,
+        'ticket_views' => 90,
     ];
 
     protected $signature = 'system:prune';
@@ -44,6 +45,7 @@ class PruneOldDataCommand extends Command
             'takvim günü' => DB::table('work_calendar_days')->where('date', '<', $date('work_calendar')->toDateString())->delete()
                 + DB::table('work_calendar_intervals')->where('date', '<', $date('work_calendar')->toDateString())->delete(),
             'hatalı İK mesajı' => DB::table('hr_failed_messages')->whereNotNull('alerted_at')->where('alerted_at', '<', $date('hr_failed_messages'))->delete(),
+            'talep görüntüleme' => DB::table('ticket_views')->where('last_viewed_at', '<', $date('ticket_views'))->delete(),
         ];
 
         $this->components->info('Temizlendi · '.collect($removed)->map(fn (int $count, string $what): string => number_format($count, 0, ',', '.')." {$what}")->implode(' · '));

@@ -299,6 +299,7 @@ Liste alanlarına ek olarak:
 | Alan | Açıklama |
 |---|---|
 | `description_text` | Açıklama (düz metin). Zengin gösterim için `description_html` |
+| `seen_by_team_at` | Ekipten (amir, üye ya da sorumlu) birinin talebi ilk açtığı an (ISO 8601) ya da null. Talep sahibine "Ekip gördü" diye gösterilebilir. Talebi uygulamada açmak da görüntüleme sayılır (18.12) |
 | `custom_fields` | `[{ key, label, value }]` |
 | `area`, `sub_area`, `topic` | `{ id, name }` ya da null |
 | `hold` | Beklemedeyse `{ reason, since }` |

@@ -17,6 +17,8 @@ use App\Support\RichText;
 use App\Support\SlaSummary;
 use Illuminate\Http\Request;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
+use App\Services\TicketViews;
+use App\Enums\TaskStatusEnum;
 
 /**
  * Everything the request page shows, plus the steps the signed-in person
@@ -37,6 +39,8 @@ class TicketDetailResource extends TicketListResource
 
         return array_merge(parent::toArray($request), [
             'description_html' => RichText::clean($this->description),
+            // When somebody of the team first opened it; null while nobody has (or it waits for approval).
+            'seen_by_team_at' => $this->status === TaskStatusEnum::PENDING_APPROVAL ? null : app(TicketViews::class)->firstSeenByTeam($this->resource)?->toIso8601String(),
             'description_text' => RichText::plain($this->description),
             'custom_fields' => collect($this->custom_fields ?? [])
                 ->map(fn (mixed $value, string $key): array => ['key' => $key, 'label' => $fields[$key]['label'] ?? $key, 'value' => $value])

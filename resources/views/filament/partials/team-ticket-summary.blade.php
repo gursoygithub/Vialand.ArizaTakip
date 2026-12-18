@@ -24,6 +24,13 @@
     $sla = $summary['sla'];
     $slaColor = $sla ? $color($sla['tone']) : null;
 @endphp
+{{-- A notice opens the page at its part (#talep-hareketler …): keep it
+     clear of the top bar and flash it once so the eye finds it. --}}
+<style>
+    [id^="talep-"]{scroll-margin-top:5.5rem}
+    [id^="talep-"]:target{animation:talep-flash 2s ease-out 1}
+    @keyframes talep-flash{0%,30%{box-shadow:0 0 0 3px rgba(59,130,246,.6)}100%{box-shadow:0 0 0 0 rgba(59,130,246,0)}}
+</style>
 <div class="fi-section rounded-xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10" style="overflow:hidden;">
     @if ($sla && $sla['percent'] !== null)
         {{-- A hairline of time used along the top edge. --}}
@@ -40,6 +47,14 @@
             <span style="margin-left:auto;font-size:.8rem;opacity:.6;" title="{{ $summary['created'] }}">
                 {{ __('ui.summary_opened_by', ['name' => $summary['requester'] ?? '—']) }} · {{ $summary['created_ago'] }}
             </span>
+            @if ($summary['seen'] !== null)
+                {{-- Whether the team has opened it: what a requester most wants to know. --}}
+                <span style="display:inline-flex;align-items:center;gap:4px;font-size:.78rem;font-weight:600;{{ $summary['seen']['at'] ? 'color:#16a34a;' : 'opacity:.55;' }}"
+                      @if ($summary['seen']['at']) title="{{ $summary['seen']['at']->translatedFormat('d M Y H:i') }}" @endif>
+                    {{ svg($summary['seen']['at'] ? 'heroicon-o-eye' : 'heroicon-o-eye-slash', '', ['style' => 'width:14px;height:14px']) }}
+                    {{ $summary['seen']['at'] ? __('ui.seen_by_team', ['time' => $summary['seen']['at']->translatedFormat('d M H:i')]) : __('ui.not_seen_by_team') }}
+                </span>
+            @endif
         </div>
 
         @if (filled($summary['title']))

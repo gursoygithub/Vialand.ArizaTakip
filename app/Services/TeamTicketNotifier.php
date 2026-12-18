@@ -334,7 +334,7 @@ class TeamTicketNotifier
                     $user,
                     $ticket->ticket_no.' • '.$event->title($audience),
                     $actorName ? __('ui.event_by', ['name' => $actorName]) : $event->description($audience),
-                    TeamTicketNotification::urlFor($ticket),
+                    TeamTicketNotification::urlFor($ticket, $event),
                     $phoneSent ? null : MobilePush::forEvent($event, $ticket, $audience),
                 );
 

@@ -52,4 +52,4 @@ Levels: **action** = bell + mail (+ push where marked), ignores preferences and 
 Mail uses `mail.ticket-event` with `ticketUrl` (→ `/requests/{id}`) and a "Tür / Ekip" row. "Not Ekle" goes through `TicketCommentService::addComment` (bell only, `TicketCommentNotification`).
 
 ## Links
-Always link to a ticket with `$ticket->panelUrl()` (→ `/requests/{id}`) in bell actions, mails and FCM pushes. Never build the path by hand — the legacy comment notification once sent team-ticket readers to a 404.
+Always link to a ticket with `$ticket->panelUrl()` (→ `/requests/{id}`) in bell actions, mails and FCM pushes; pass the section a notice is about (`TeamTicketEventEnum::section()`, `Ticket::SECTION_*`) so it opens there. Never build the path by hand — the legacy comment notification once sent team-ticket readers to a 404.

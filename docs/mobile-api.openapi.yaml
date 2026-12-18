@@ -130,6 +130,7 @@ paths:
               properties:
                 team_id: { type: integer, description: "Seçilen tipin ekiplerinden biri (`lookups.ticket_types[].teams`)" }
                 priority: { type: integer, description: "`lookups.priorities[].value`" }
+                title: { type: string, maxLength: 150, description: "Konu (isteğe bağlı; panelde zorunlu)" }
                 description: { type: string, minLength: 10, maxLength: 10000, description: Düz metin }
                 area_id: { type: integer, description: "Tipin `location_requirement` değeri `required` ise zorunlu" }
                 sub_area_id: { type: integer }
@@ -392,6 +393,7 @@ components:
       properties:
         id: { type: integer }
         ticket_no: { type: string }
+        title: { type: string, nullable: true, description: Konu }
         status: { $ref: "#/components/schemas/Enum" }
         priority: { $ref: "#/components/schemas/Enum" }
         ticket_type: { type: object, nullable: true, properties: { id: { type: integer }, name: { type: string }, color: { type: string } } }
@@ -409,6 +411,7 @@ components:
         - type: object
           properties:
             description_html: { type: string, description: Temizlenmiş HTML }
+            seen_by_team_at: { type: string, format: date-time, nullable: true, description: "Ekipten birinin talebi ilk açtığı an" }
             description_text: { type: string }
             custom_fields: { type: array, items: { type: object, properties: { key: { type: string }, label: { type: string }, value: {} } } }
             area: { type: object, nullable: true }

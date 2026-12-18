@@ -29,6 +29,9 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\TestCase;
+use App\Models\TicketView;
+use App\Notifications\TeamTicketNotification;
+use App\Enums\TeamTicketEventEnum;
 
 class TeamTicketScreensTest extends TestCase
 {
@@ -433,8 +436,61 @@ class TeamTicketScreensTest extends TestCase
 
         $this->assertSame(url('/requests/'.$ticket->id), $ticket->panelUrl());
 
+        // A note opens the page at "Hareketler".
         $data = (new TicketCommentNotification($ticket, $this->requester, 'Not'))->toDatabase($this->tech);
-        $this->assertSame(url('/requests/'.$ticket->id), $data['actions'][0]['url']);
+        $this->assertSame(url('/requests/'.$ticket->id).'#'.Ticket::SECTION_ACTIVITY, $data['actions'][0]['url']);
+    }
+
+    public function test_a_notice_opens_the_page_at_its_part(): void
+    {
+        $ticket = $this->openTicket();
+        $url = fn (TeamTicketEventEnum $event): string => (new TeamTicketNotification($ticket, $event, ['database']))->toDatabase($this->tech)['actions'][0]['url'];
+        $page = url('/requests/'.$ticket->id);
+
+        $this->assertSame($page, $url(TeamTicketEventEnum::Opened));
+        $this->assertSame($page, $url(TeamTicketEventEnum::Assigned));
+        $this->assertSame($page.'#talep-hareketler', $url(TeamTicketEventEnum::Held));
+        $this->assertSame($page.'#talep-onay', $url(TeamTicketEventEnum::ApprovalRequested));
+        $this->assertSame($page.'#talep-sla', $url(TeamTicketEventEnum::SlaBreached));
+
+        // The parts are there to land on.
+        $this->get($page)->assertOk()
+            ->assertSee('id="talep-hareketler"', false)
+            ->assertSee('id="talep-sla"', false);
+    }
+
+    public function test_visits_are_recorded_and_listed_only_for_those_running_the_team(): void
+    {
+        $ticket = $this->openTicket();
+
+        $this->actingAs($this->requester);
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()
+            ->assertSee(__('ui.not_seen_by_team'))
+            ->assertDontSee(__('ui.ticket_viewers'));
+
+        $this->actingAs($this->tech);
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()->assertDontSee(__('ui.ticket_viewers'));
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk();
+
+        $views = TicketView::query()->where('ticket_id', $ticket->id)->get()->keyBy('user_id');
+        $this->assertSame(1, $views[$this->requester->id]->view_count);
+        $this->assertSame(2, $views[$this->tech->id]->view_count);
+
+        // The requester now learns the team has seen it, not who.
+        $this->actingAs($this->requester);
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()
+            ->assertSee(__('ui.seen_by_team', ['time' => $views[$this->tech->id]->first_viewed_at->translatedFormat('d M H:i')]))
+            ->assertDontSee(__('ui.ticket_viewers'));
+
+        $this->actingAs($this->supervisor);
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()
+            ->assertSee(__('ui.ticket_viewers'))
+            ->assertSee($this->tech->employee->name);
+
+        // Gone after 90 days.
+        $this->travel(91)->days();
+        $this->artisan('system:prune')->assertSuccessful();
+        $this->assertSame(0, TicketView::query()->count());
     }
 
     public function test_people_show_name_and_company_and_sla_targets_as_badges(): void

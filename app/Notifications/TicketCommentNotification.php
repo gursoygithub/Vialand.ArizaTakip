@@ -47,7 +47,7 @@ class TicketCommentNotification extends Notification implements ShouldQueue
             ->actions([
                 Action::make('view')
                     ->label(__('ui.ticket_detail'))
-                    ->url($this->ticket->panelUrl())
+                    ->url($this->ticket->panelUrl(Ticket::SECTION_ACTIVITY))
                     ->markAsRead(),
             ])
             ->getDatabaseMessage();

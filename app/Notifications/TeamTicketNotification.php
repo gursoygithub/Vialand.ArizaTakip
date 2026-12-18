@@ -40,9 +40,9 @@ class TeamTicketNotification extends Notification implements ShouldQueue
         return $this->channels;
     }
 
-    public static function urlFor(Ticket $ticket): string
+    public static function urlFor(Ticket $ticket, ?TeamTicketEventEnum $event = null): string
     {
-        return $ticket->panelUrl();
+        return $ticket->panelUrl($event?->section());
     }
 
     public function body(): string
@@ -61,7 +61,7 @@ class TeamTicketNotification extends Notification implements ShouldQueue
             ->subject($this->ticket->ticket_no.(filled($this->ticket->title) ? ' · '.Str::limit($this->ticket->title, 60) : '').' — '.$this->event->title($this->audience))
             ->view('mail.ticket-event', [
                 'ticket' => $this->ticket,
-                'ticketUrl' => self::urlFor($this->ticket),
+                'ticketUrl' => self::urlFor($this->ticket, $this->event),
                 'notifiableName' => $notifiable->name ?? '',
                 'eventTitle' => $this->event->title($this->audience),
                 'eventDescription' => $this->event->description($this->audience),
@@ -84,7 +84,7 @@ class TeamTicketNotification extends Notification implements ShouldQueue
             ->actions([
                 Action::make('view')
                     ->label(__('ui.event_open_request'))
-                    ->url(self::urlFor($this->ticket))
+                    ->url(self::urlFor($this->ticket, $this->event))
                     ->markAsRead(),
             ])
             ->getDatabaseMessage();

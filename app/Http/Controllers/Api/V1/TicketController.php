@@ -16,6 +16,7 @@ use App\Models\Team;
 use App\Models\Ticket;
 use App\Services\TicketActionRules;
 use App\Services\TicketWorkflowService;
+use App\Services\TicketViews;
 use App\Support\MobileClient;
 use App\Support\RichText;
 use App\Support\TicketListTabs;
@@ -77,7 +78,10 @@ class TicketController extends Controller
 
     public function show(Request $request, int $ticket): TicketDetailResource
     {
-        return new TicketDetailResource($this->visibleTicket($request, $ticket));
+        $ticket = $this->visibleTicket($request, $ticket);
+        app(TicketViews::class)->record($ticket, $request->user());
+
+        return new TicketDetailResource($ticket);
     }
 
     public function store(StoreTicketRequest $request): JsonResponse

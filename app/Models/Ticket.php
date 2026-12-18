@@ -200,9 +200,19 @@ class Ticket extends Model implements HasMedia
      * Absolute link to the request's page in the panel. Use this in every
      * notification, mail and push instead of building the path by hand.
      */
-    public function panelUrl(): string
+    public const SECTION_ACTIVITY = 'talep-hareketler';
+
+    public const SECTION_APPROVAL = 'talep-onay';
+
+    public const SECTION_SLA = 'talep-sla';
+
+    /**
+     * The request page; with a section, opened at that part of it
+     * ("Hareketler", "Yönetici Onayı", "SLA").
+     */
+    public function panelUrl(?string $section = null): string
     {
-        return url('/requests/'.$this->id);
+        return url('/requests/'.$this->id).($section !== null ? '#'.$section : '');
     }
 
     /**
