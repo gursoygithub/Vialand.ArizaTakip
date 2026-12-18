@@ -475,9 +475,11 @@ class DelegationTest extends TestCase
         $this->assertFalse($rules->allows(TicketActionRules::ADD_WATCHERS, $ticket, $this->delegate));
         $this->assertFalse($rules->allows(TicketActionRules::ASSIGN, $ticket, $this->delegate));
 
+        // Not even "Atama ve devretme": the CC list is the supervisor's.
         $this->give(['rights' => [DelegationService::ASSIGN]]);
         $this->fresh();
-        $this->assertTrue(app(TicketActionRules::class)->allows(TicketActionRules::ADD_WATCHERS, $ticket, $this->delegate));
+        $this->assertTrue(app(TicketActionRules::class)->allows(TicketActionRules::ASSIGN, $ticket, $this->delegate));
+        $this->assertFalse(app(TicketActionRules::class)->allows(TicketActionRules::ADD_WATCHERS, $ticket, $this->delegate));
     }
 }
 

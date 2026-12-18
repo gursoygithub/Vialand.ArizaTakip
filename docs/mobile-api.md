@@ -308,7 +308,7 @@ Liste alanlarına ek olarak:
 | `sla_cycle` | Süre işlerken tarihler: `response_due_at`, `resolution_due_at`, `paused`, ihlal bilgileri. İşlemiyorsa null |
 | `assignee_sla` | Sorumlunun **kendi** kalan süresi: `{ label, tone, remaining_minutes, late }` ya da null (yalnızca sorumluya ve amire gelir). Performansa yalnızca bu yazılır |
 | `satisfaction_score` | Memnuniyet puanı (1–5) ya da null |
-| `watchers` | Bilgi verilen kişiler (CC) |
+| `watchers` | Bilgi verilen kişiler (CC): `{ id, name, can_remove }`. "Bilgilendirilecek Kişiyi Çıkar"da yalnızca `can_remove` true olanları sunun |
 | `history` | Durum geçmişi ve yorumlar: `{ id, parent_id, edited_at, can_reply, can_edit, from_status, to_status, by, note, is_comment, at }` (eskiden yeniye). `parent_id` dolu olanlar o notun altına cevaptır (tek seviye); `edited_at` doluysa notun yanında "düzenlendi" gösterin. Vekil yaptıysa `by` "Ad Soyad (Amir Adı adına)" biçimindedir. `is_comment` true ise yorum balonu; değilse durum değişikliğidir ve `note` o adımın gerekçesidir (ör. iptal nedeni) |
 | `attachments` | `{ id, name, mime_type, size, url }`. `url` 15 dakika geçerlidir, ekran açılınca yeniden alın |
 | `exemptions` | SLA muafiyet talepleri (eskiden yeniye): `{ status, reason, note, requested_by, requested_at, decided_by, decided_at, decision_note }`. Yalnızca ekip, amir/vekil, atanan kişi ve onaylayıcılar için dolu; talep sahibi ve bilgi verilecek kişiler için boş liste. Geçmişte "SLA muafiyeti istendi / onaylandı / reddedildi" satırı olarak gösterin |
@@ -390,8 +390,8 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 | `decline_approval` | Reddet (onaycı ya da vekili) | `reason` ✔ |
 | `override_approval` | Onaycı adına karar ver ("Yönetici müdahalesi" yetkisi) | `decision` ✔ (`approve` / `decline`), `reason` ✔, `escalate` – |
 | `release` | Havuza Bırak (talebi tutan kişi ya da amir; Atandı veya Devam Ediyor iken) | `reason` ✔ |
-| `add_watchers` | Kişi Ekle (talep sahibi ve amir, talep sonuçlanmadan) | `watchers[]` (`/watcher-candidates`), `notify_manager` (yalnızca talep sahibi: `/me` içindeki `managers` eklenir); en az biri ✔ |
-| `remove_watcher` | Kişi Çıkar (aynı kişiler) | `employee_id` ✔ (talep detayındaki `watchers`); CC zorunlu tipte son kişi çıkarılamaz |
+| `add_watchers` | Bilgilendirilecek Kişi Ekle (talep sonuçlanmadan: talep sahibi, ekip amiri, sistem yöneticisi ve talebi üzerinde tutan kişi; vekalet bu hakkı vermez) | `watchers[]` (`/watcher-candidates`), `notify_manager` (yalnızca talep sahibi: `/me` içindeki `managers` eklenir); en az biri ✔ |
+| `remove_watcher` | Bilgilendirilecek Kişiyi Çıkar (talep sahibi, amir, sistem yöneticisi herkesi; talebi tutan kişi yalnızca kendi eklediklerini) | `employee_id` ✔ (`watchers` içinde `can_remove` olan); | CC zorunlu tipte son kişi çıkarılamaz |
 
 Yanıt:
 

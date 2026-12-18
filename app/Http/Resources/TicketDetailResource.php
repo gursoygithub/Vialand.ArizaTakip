@@ -38,6 +38,10 @@ class TicketDetailResource extends TicketListResource
         $cycle = $this->currentCycle;
         $fields = collect($this->ticketType?->form_fields ?? [])->keyBy('key');
 
+        $removable = $request->user() !== null
+            ? app(TicketWorkflowService::class)->removableWatchers($this->resource, $request->user())->pluck('id')->all()
+            : [];
+
         return array_merge(parent::toArray($request), [
             'description_html' => RichText::clean($this->description),
             // When somebody of the team first opened it; null while nobody has (or it waits for approval).
@@ -91,7 +95,12 @@ class TicketDetailResource extends TicketListResource
                 'resolution_breached' => (bool) $cycle->resolution_breached,
                 'satisfaction_score' => $cycle->satisfaction_score,
             ] : null,
-            'watchers' => $this->watchers->map(fn (Employee $employee): array => ['id' => $employee->id, 'name' => $employee->name])->values(),
+            // can_remove: "Kişi Çıkar" offers only these (whoever holds the request: their own).
+            'watchers' => $this->watchers->map(fn (Employee $employee): array => [
+                'id' => $employee->id,
+                'name' => $employee->name,
+                'can_remove' => in_array($employee->id, $removable, true),
+            ])->values(),
             'assignments' => $this->assignments->map(fn (TicketAssignment $assignment): array => [
                 'employee' => $assignment->employee?->name,
                 'self_assigned' => (bool) $assignment->self_assigned,

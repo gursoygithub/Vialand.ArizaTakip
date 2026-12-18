@@ -426,7 +426,7 @@ components:
             assignee_sla: { type: object, nullable: true, description: Sorumlunun kendi süresi; yalnızca sorumluya ve amire, properties: { label: { type: string }, tone: { type: string }, remaining_minutes: { type: integer }, late: { type: boolean } } }
             satisfaction_score: { type: integer, nullable: true }
             sla_cycle: { type: object, nullable: true, description: Yalnızca süre işlerken dolu }
-            watchers: { type: array, items: { type: object, properties: { id: { type: integer }, name: { type: string } } } }
+            watchers: { type: array, items: { type: object, properties: { id: { type: integer }, name: { type: string }, can_remove: { type: boolean } } } }
             assignments: { type: array, items: { type: object } }
             history:
               type: array

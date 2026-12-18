@@ -197,16 +197,43 @@ class TicketWorkflowService
     // ── CC while the request runs ───────────────────────────────────────
 
     /**
-     * Who may change the CC list now: the requester and the team's
-     * supervisor (or a delegate with "Atama ve devretme"), while the request
-     * is still running.
+     * The whole CC list is the requester's, the team supervisor's and
+     * administrators' while the request runs. No delegation gives it: a
+     * delegate does only the steps their delegation names.
      */
     public function canEditWatchers(Ticket $ticket, User $user): bool
     {
-        // On the team's side it is the supervisor's (and administrators')
-        // step; a delegate needs "Atama ve devretme", like any other step:
-        // a delegation for transfers only must not open it.
-        return $ticket->isLive() && ($this->isRequester($ticket, $user) || $this->mayManage($ticket, $user, DelegationService::ASSIGN));
+        return $ticket->isLive() && ($this->isRequester($ticket, $user)
+            || $user->hasRole('super_admin')
+            || ($ticket->team !== null && app(DelegationService::class)->supervises($user, $ticket->team)));
+    }
+
+    /**
+     * Adding: also whoever holds the request now (somebody they need to
+     * keep informed while working on it).
+     */
+    public function canAddWatchers(Ticket $ticket, User $user): bool
+    {
+        return $this->canEditWatchers($ticket, $user) || ($ticket->isLive() && $this->isAssignee($ticket, $user));
+    }
+
+    /**
+     * The CC people this user may take off: all of them for the requester,
+     * the supervisor and administrators; for whoever holds the request only
+     * those they added themselves.
+     *
+     * @return Collection<int, Employee>
+     */
+    public function removableWatchers(Ticket $ticket, User $user): Collection
+    {
+        $watchers = $ticket->watchers()->with('company')->orderBy('name')->get();
+
+        return match (true) {
+            $this->canEditWatchers($ticket, $user) => $watchers,
+            $ticket->isLive() && $this->isAssignee($ticket, $user) => $watchers
+                ->filter(fn (Employee $watcher): bool => (int) $watcher->pivot->added_by === (int) $user->id)->values(),
+            default => $watchers->take(0),
+        };
     }
 
     /**
@@ -219,7 +246,7 @@ class TicketWorkflowService
      */
     public function addWatchers(Ticket $ticket, User $actor, array $employeeIds): Collection
     {
-        if (! $this->canEditWatchers($ticket, $actor)) {
+        if (! $this->canAddWatchers($ticket, $actor)) {
             throw TicketWorkflowException::notAllowed();
         }
 
@@ -267,12 +294,8 @@ class TicketWorkflowService
      */
     public function removeWatcher(Ticket $ticket, User $actor, int $employeeId): void
     {
-        if (! $this->canEditWatchers($ticket, $actor)) {
-            throw TicketWorkflowException::notAllowed();
-        }
-
         $watchers = $ticket->watchers()->get();
-        $watcher = $watchers->firstWhere('id', $employeeId);
+        $watcher = $this->removableWatchers($ticket, $actor)->firstWhere('id', $employeeId);
 
         if ($watcher === null) {
             throw TicketWorkflowException::notAllowed();

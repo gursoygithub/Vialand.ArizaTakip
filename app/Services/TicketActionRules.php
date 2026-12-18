@@ -130,10 +130,10 @@ class TicketActionRules
             self::REJECT => $this->workflow->mayManage($ticket, $user, DelegationService::REJECT) && $this->is($ticket, TaskStatusEnum::OPEN, TaskStatusEnum::ASSIGNED),
             self::REQUEST_EXEMPTION => ($cycle = $this->cycle($ticket)) !== null && $this->exemptions->canRequest($cycle, $user),
             self::CANCEL => $this->canCancel($ticket, $user),
-            self::ADD_WATCHERS => $this->workflow->canEditWatchers($ticket, $user),
+            self::ADD_WATCHERS => $this->workflow->canAddWatchers($ticket, $user),
             self::RELEASE => $this->is($ticket, TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS)
                 && ($this->workflow->isAssignee($ticket, $user) || $this->workflow->mayManage($ticket, $user, DelegationService::ASSIGN)),
-            self::REMOVE_WATCHER => $this->workflow->canEditWatchers($ticket, $user) && $ticket->watchers()->exists(),
+            self::REMOVE_WATCHER => $this->workflow->removableWatchers($ticket, $user)->isNotEmpty(),
             default => false,
         };
     }

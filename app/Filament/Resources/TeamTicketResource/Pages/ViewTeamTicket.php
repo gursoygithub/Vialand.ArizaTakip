@@ -619,7 +619,8 @@ class ViewTeamTicket extends ViewRecord
                     ->form([
                         Forms\Components\Select::make('employee_id')
                             ->label(__('ui.watchers'))
-                            ->options(fn (): array => $ticket->watchers()->with('company')->orderBy('name')->get()
+                            // Only those this person may take off (whoever holds it: their own).
+                            ->options(fn (): array => $this->workflow()->removableWatchers($this->ticket(), auth()->user())
                                 ->mapWithKeys(fn (Employee $employee): array => [$employee->id => TeamResource::employeeLabel($employee)])
                                 ->all())
                             ->required(),

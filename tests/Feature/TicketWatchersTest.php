@@ -387,22 +387,43 @@ class TicketWatchersTest extends TestCase
                 && $notification->event === TeamTicketEventEnum::WatcherAdded);
     }
 
-    public function test_supervisor_may_add_but_others_may_not(): void
+    public function test_who_may_add_and_take_off_cc_people(): void
     {
         Notification::fake();
-        $ticket = $this->open();
+        $ticket = $this->open([$this->manager->employee->id]);
         $workflow = app(TicketWorkflowService::class);
 
-        $this->assertTrue($workflow->canEditWatchers($ticket, $this->supervisor));
-        $this->assertFalse($workflow->canEditWatchers($ticket, $this->tech));
-        $this->assertFalse($workflow->canEditWatchers($ticket, $this->outsider));
+        $this->assertTrue($workflow->canAddWatchers($ticket, $this->supervisor));
+        $this->assertFalse($workflow->canAddWatchers($ticket, $this->tech));
+        $this->assertFalse($workflow->canAddWatchers($ticket, $this->outsider));
+
+        // Whoever holds the request adds people, and takes off only their own.
+        $assigned = $workflow->assign($ticket, $this->tech->employee, $this->supervisor);
+        $this->assertTrue($workflow->canAddWatchers($assigned, $this->tech));
+        $this->assertSame([], $workflow->removableWatchers($assigned, $this->tech)->pluck('id')->all());
 
         $this->actingAs($this->tech);
-        $assigned = $workflow->assign($ticket, $this->tech->employee, $this->supervisor);
-        Livewire::test(ViewTeamTicket::class, ['record' => $assigned->id])->assertActionHidden('addWatchers');
+        Livewire::test(ViewTeamTicket::class, ['record' => $assigned->id])
+            ->assertActionVisible('addWatchers')
+            ->assertActionHidden('removeWatcher');
 
-        $this->expectException(TicketWorkflowException::class);
-        $workflow->addWatchers($assigned, $this->tech, [$this->manager->employee->id]);
+        $workflow->addWatchers($assigned, $this->tech, [$this->outsider->employee->id]);
+        $this->assertSame([$this->outsider->employee->id], $workflow->removableWatchers($assigned->fresh(), $this->tech)->pluck('id')->all());
+
+        // The requester's CC person stays out of their reach.
+        try {
+            $workflow->removeWatcher($assigned->fresh(), $this->tech, $this->manager->employee->id);
+            $this->fail('The assignee took off somebody they had not added.');
+        } catch (TicketWorkflowException) {
+            $this->assertTrue($assigned->fresh()->watchers()->whereKey($this->manager->employee->id)->exists());
+        }
+
+        $workflow->removeWatcher($assigned->fresh(), $this->tech, $this->outsider->employee->id);
+        $this->assertFalse($assigned->fresh()->watchers()->whereKey($this->outsider->employee->id)->exists());
+
+        // The supervisor and the requester take off anybody.
+        $this->assertCount(1, $workflow->removableWatchers($assigned->fresh(), $this->supervisor));
+        $this->assertCount(1, $workflow->removableWatchers($assigned->fresh(), $this->requester));
     }
 
     public function test_nothing_changes_once_the_request_is_over(): void
