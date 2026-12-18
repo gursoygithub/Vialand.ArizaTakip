@@ -32,6 +32,7 @@ use Tests\TestCase;
 use App\Models\TicketView;
 use App\Notifications\TeamTicketNotification;
 use App\Enums\TeamTicketEventEnum;
+use App\Services\TicketViews;
 
 class TeamTicketScreensTest extends TestCase
 {
@@ -486,6 +487,11 @@ class TeamTicketScreensTest extends TestCase
         $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()
             ->assertSee(__('ui.ticket_viewers'))
             ->assertSee($this->tech->employee->name);
+
+        // Beyond the team: only with the right ("Görüntüleyenleri görme").
+        $this->tech->givePermissionTo(TicketViews::PERMISSION);
+        $this->actingAs($this->tech->fresh());
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()->assertSee(__('ui.ticket_viewers'));
 
         // Gone after 90 days.
         $this->travel(91)->days();

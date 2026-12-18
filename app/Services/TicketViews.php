@@ -10,12 +10,15 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * "Görüntüleyenler": who opened a request. The list is for those who run
- * the team (supervisor, delegates, administrators); the requester only
- * learns whether the team has seen it.
+ * "Görüntüleyenler": who opened a request. The list is for the team's
+ * supervisor and delegates, administrators and holders of the
+ * "Görüntüleyenleri görme" right (on the requests they can see); the
+ * requester only learns whether the team has seen it.
  */
 class TicketViews
 {
+    public const PERMISSION = 'ticket.viewers.view';
+
     public function record(Ticket $ticket, User $user): void
     {
         $now = CarbonImmutable::now();
@@ -30,6 +33,7 @@ class TicketViews
     public function mayList(Ticket $ticket, User $user): bool
     {
         return $user->hasRole('super_admin')
+            || $user->can(self::PERMISSION)
             || ($ticket->team !== null && app(DelegationService::class)->managesTeam($user, $ticket->team));
     }
 

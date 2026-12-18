@@ -1,5 +1,6 @@
 {{--
-    "Görüntüleyenler" of a request (supervisor, delegates, administrators
+    "Görüntüleyenler" of a request (supervisor, delegates, administrators,
+    holders of ticket.viewers.view
     only): who opened it, first and last time, how often. Kept 90 days.
     Inline styles on purpose: Filament's prebuilt CSS does not scan this
     partial (see app/Filament/CLAUDE.md).

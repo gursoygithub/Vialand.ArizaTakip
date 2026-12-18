@@ -54,6 +54,9 @@ class PermissionSeeder extends Seeder
         'ticket.approval.override',
         // Excel / PDF export of the team performance report.
         'ticket.export',
+        // "Görüntüleyenler" on every request one can see (a team's own
+        // supervisor and delegates see theirs without it).
+        'ticket.viewers.view',
 
         // User management
         'user.role.assign',
