@@ -66,7 +66,11 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // A nearly full disk stops MySQL (17.12.2026): the administrators
         // hear well before.
-        $schedule->call(fn () => DiskSpace::alertIfLow())
+        // A closure returning false counts as a failed run: the answer of
+        // alertIfLow() ("nothing sent") is not one.
+        $schedule->call(function (): void {
+            DiskSpace::alertIfLow();
+        })
             ->hourly()
             ->timezone(config('app.timezone', 'UTC'))
             ->name('disk-space-alert');
