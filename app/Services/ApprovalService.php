@@ -225,7 +225,10 @@ class ApprovalService
             throw TicketWorkflowException::reasonRequired();
         }
 
-        return DB::transaction(function () use ($ticket, $actor, $reason): Ticket {
+        $waiting = $ticket->approvals()->where('status', TicketApproval::PENDING)->get();
+        $approvers = $waiting->flatMap(fn (TicketApproval $approval): Collection => $this->approverRecipients($approval))->unique('id')->values();
+
+        $ticket = DB::transaction(function () use ($ticket, $actor, $reason): Ticket {
             $now = CarbonImmutable::now();
             $ticket->approvals()->where('status', TicketApproval::PENDING)->update(['status' => TicketApproval::CANCELLED, 'decided_at' => $now]);
             $ticket->forceFill([
@@ -239,6 +242,13 @@ class ApprovalService
 
             return $ticket->fresh();
         });
+
+        $this->notifier->dispatch(TeamTicketEventEnum::Cancelled, $ticket, $actor, [
+            'approvers' => $approvers->all(),
+            'note' => trim($reason),
+        ]);
+
+        return $ticket;
     }
 
     /**
@@ -518,11 +528,29 @@ class ApprovalService
     {
         $approval->loadMissing('candidates.employee', 'candidates.user');
         $employees = $approval->candidates->pluck('employee')->filter();
+
+        $this->notifier->dispatch($event, $approval->ticket, null, [
+            'recipients' => $this->approverRecipients($approval)->all(),
+            'unregistered' => $employees->filter(fn (Employee $employee): bool => $employee->panelUser() === null && $employee->status === ActiveStatusEnum::ACTIVE)->values(),
+            'note' => __('ui.approval_level_note', ['level' => $approval->level]),
+        ]);
+    }
+
+    /**
+     * Accounts told about a level: its approvers and their delegates, as
+     * each delegation's notice choice says.
+     *
+     * @return Collection<int, User>
+     */
+    private function approverRecipients(TicketApproval $approval): Collection
+    {
+        $approval->loadMissing('candidates.employee', 'candidates.user');
+        $employees = $approval->candidates->pluck('employee')->filter();
         $delegations = $this->delegations->approvalDelegationsOf($employees->flatMap(fn (Employee $employee): array => $employee->personIds())->unique()->values()->all());
         $handedOver = $delegations->filter(fn (Delegation $delegation): bool => $delegation->notify_mode === DelegationService::NOTIFY_DELEGATE)
             ->flatMap(fn (Delegation $delegation): array => $delegation->grantor->personIds())->all();
 
-        $recipients = $employees
+        return $employees
             ->reject(fn (Employee $employee): bool => array_intersect($employee->personIds(), $handedOver) !== [])
             ->map(fn (Employee $employee): ?User => $employee->panelUser())
             ->merge($approval->candidates->pluck('user'))
@@ -531,12 +559,6 @@ class ApprovalService
             ->filter()
             ->unique('id')
             ->values();
-
-        $this->notifier->dispatch($event, $approval->ticket, null, [
-            'recipients' => $recipients->all(),
-            'unregistered' => $employees->filter(fn (Employee $employee): bool => $employee->panelUser() === null && $employee->status === ActiveStatusEnum::ACTIVE)->values(),
-            'note' => __('ui.approval_level_note', ['level' => $approval->level]),
-        ]);
     }
 
     /**

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ActiveStatusEnum;
 use App\Enums\TeamTicketEventEnum;
+use App\Enums\UserStatusEnum;
 use App\Models\Employee;
 use App\Models\SlaExemption;
 use App\Models\Team;
@@ -121,6 +122,10 @@ class TeamTicketNotifier
             TeamTicketEventEnum::Rejected, TeamTicketEventEnum::Cancelled => [
                 [$requester, 'important', true],
                 [$assignee, 'info', false],
+                // Withdrawn while waiting: those asked to approve hear it is over.
+                ...collect($context['approvers'] ?? [])
+                    ->map(fn (User $user): array => [$user, 'important', false, null, TeamTicketEventEnum::AUDIENCE_APPROVER])
+                    ->all(),
             ],
             TeamTicketEventEnum::ResponseWarning => $assignee
                 ? [[$assignee, 'bell', true]]
@@ -382,6 +387,6 @@ class TeamTicketNotifier
             return collect();
         }
 
-        return User::permission(self::PERMISSION_ESCALATION)->get();
+        return User::permission(self::PERMISSION_ESCALATION)->where('status', UserStatusEnum::ACTIVE)->get();
     }
 }

@@ -42,6 +42,8 @@ enum TeamTicketEventEnum: string
 
     public const AUDIENCE_WATCHER = 'watcher';
 
+    public const AUDIENCE_APPROVER = 'approver';
+
     /**
      * The words follow who reads them: the requester and the CC people get
      * their own text where the team's ("Ekibinize yeni talep, atayın")

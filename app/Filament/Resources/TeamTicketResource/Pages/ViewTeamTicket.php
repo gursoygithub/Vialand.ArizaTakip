@@ -39,6 +39,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 /**
@@ -620,114 +621,194 @@ class ViewTeamTicket extends ViewRecord
         ]);
         $cycle = $this->cycle();
 
+        $media = $ticket->getMedia('task_attachments');
+
         return $infolist
             ->record($ticket)
-            ->columns(3)
+            ->columns(['default' => 1, 'lg' => 3])
             ->schema([
-                Infolists\Components\Section::make(__('ui.request'))
-                    ->icon('heroicon-o-inbox-stack')
-                    ->columnSpan(2)
-                    ->columns(3)
-                    ->schema([
-                        Infolists\Components\TextEntry::make('ticketType.name')
-                            ->label(__('ui.ticket_type'))
-                            ->badge()
-                            ->color($ticket->ticketType?->color ?: 'gray')
-                            ->icon($ticket->ticketType?->icon),
-                        Infolists\Components\TextEntry::make('status')->label(__('ui.status'))->badge(),
-                        Infolists\Components\TextEntry::make('priority')->label(__('ui.priority'))->badge(),
-                        Infolists\Components\TextEntry::make('location')
-                            ->label(__('ui.location'))
-                            ->state(collect([$ticket->area?->name, $ticket->subArea?->name])->filter()->implode(' / ') ?: null)
-                            ->placeholder('—'),
-                        Infolists\Components\TextEntry::make('hold_reason')
-                            ->label(__('ui.hold_reason'))
-                            ->formatStateUsing(fn (?string $state): ?string => HoldReason::labelFor($state))
-                            ->visible($ticket->status === TaskStatusEnum::ON_HOLD)
-                            ->badge()
-                            ->color('gray'),
-                        Infolists\Components\TextEntry::make('created_at')->label(__('ui.created_at'))->dateTime(),
-                        // Framed and larger: this is what everybody reads first.
-                        // Inline styles because Filament's prebuilt CSS does not
-                        // scan custom classes (see app/Filament/CLAUDE.md).
-                        Infolists\Components\TextEntry::make('description')
-                            ->label(__('ui.description'))
-                            ->state(new HtmlString(
-                                '<style>.rq-text ul{list-style:disc;padding-left:1.4em}.rq-text ol{list-style:decimal;padding-left:1.4em}.rq-text a{color:#2563eb;text-decoration:underline}.rq-text h2,.rq-text h3{font-weight:700;font-size:1.1em}.rq-text blockquote{border-left:3px solid rgba(148,163,184,.6);padding-left:10px}.rq-text p+p,.rq-text ul,.rq-text ol{margin-top:.5em}</style>'
-                                .'<div class="rq-text" style="overflow-wrap:anywhere;font-size:1rem;line-height:1.6;padding:14px 16px;border:1px solid rgba(148,163,184,.35);border-left:4px solid #3b82f6;border-radius:10px;background:rgba(59,130,246,.06);">'
-                                .RichText::render($ticket->description)
-                                .'</div>'
-                            ))
-                            ->columnSpanFull(),
-                        Infolists\Components\TextEntry::make('custom_fields_view')
-                            ->label(__('ui.form_fields'))
-                            ->state($this->customFieldsHtml($ticket))
-                            ->visible(filled($ticket->custom_fields))
-                            ->columnSpanFull(),
-                        Infolists\Components\TextEntry::make('topic.name')
-                            ->label(__('ui.team_topic'))
-                            ->badge()
-                            ->visible($ticket->topic_id !== null),
-                        Infolists\Components\TextEntry::make('resolution_notes')
-                            ->label(__('ui.resolution_notes'))
-                            ->visible(filled($ticket->resolution_notes))
-                            ->columnSpanFull(),
-                    ]),
-
-                Infolists\Components\Section::make(__('ui.people'))
-                    ->icon('heroicon-o-users')
-                    ->columnSpan(1)
-                    ->schema([
-                        Infolists\Components\ViewEntry::make('people')
-                            ->hiddenLabel()
-                            ->view('filament.partials.team-ticket-people', ['rows' => $this->peopleRows($ticket)]),
-                    ]),
-
-                Infolists\Components\Section::make(__('ui.approval_section'))
-                    ->icon('heroicon-o-shield-check')
+                // What everybody looks for first: what, where it stands, who has it, time left.
+                Infolists\Components\ViewEntry::make('summary')
+                    ->hiddenLabel()
                     ->columnSpanFull()
-                    ->visible($ticket->approval_levels > 0)
-                    ->schema([
-                        Infolists\Components\ViewEntry::make('approvals')
-                            ->hiddenLabel()
-                            ->view('filament.partials.team-ticket-approvals', ['rows' => $this->approvalRows($ticket)]),
-                    ]),
+                    ->view('filament.partials.team-ticket-summary', ['summary' => $this->summary($ticket, $cycle)]),
 
-                Infolists\Components\Section::make(__('ui.sla'))
-                    ->icon('heroicon-o-clock')
-                    ->columnSpanFull()
-                    ->columns(4)
-                    ->visible($cycle !== null)
-                    ->schema($cycle ? $this->slaEntries($cycle) : []),
+                Infolists\Components\Group::make([
+                    Infolists\Components\Section::make(__('ui.request'))
+                        ->icon('heroicon-o-inbox-stack')
+                        ->columns(['default' => 1, 'sm' => 3])
+                        ->schema([
+                            // Framed and larger: this is what everybody reads first.
+                            // Inline styles because Filament's prebuilt CSS does not
+                            // scan custom classes (see app/Filament/CLAUDE.md).
+                            Infolists\Components\TextEntry::make('description')
+                                ->label(__('ui.description'))
+                                ->state(new HtmlString(
+                                    '<style>.rq-text ul{list-style:disc;padding-left:1.4em}.rq-text ol{list-style:decimal;padding-left:1.4em}.rq-text a{color:#2563eb;text-decoration:underline}.rq-text h2,.rq-text h3{font-weight:700;font-size:1.1em}.rq-text blockquote{border-left:3px solid rgba(148,163,184,.6);padding-left:10px}.rq-text p+p,.rq-text ul,.rq-text ol{margin-top:.5em}</style>'
+                                    .'<div class="rq-text" style="overflow-wrap:anywhere;font-size:1rem;line-height:1.7;padding:16px 18px;border-radius:12px;background:rgba(148,163,184,.08);">'
+                                    .RichText::render($ticket->description)
+                                    .'</div>'
+                                ))
+                                // A one-line request is already the title above.
+                                ->visible($this->descriptionAddsToHeadline($ticket))
+                                ->columnSpanFull(),
+                            Infolists\Components\TextEntry::make('custom_fields_view')
+                                ->label(__('ui.form_fields'))
+                                ->state($this->customFieldsHtml($ticket))
+                                ->visible(filled($ticket->custom_fields))
+                                ->columnSpanFull(),
+                            Infolists\Components\TextEntry::make('location')
+                                ->label(__('ui.location'))
+                                ->icon('heroicon-o-map-pin')
+                                ->state(collect([$ticket->area?->name, $ticket->subArea?->name])->filter()->implode(' / ') ?: null)
+                                ->visible($ticket->area_id !== null || $ticket->sub_area_id !== null),
+                            Infolists\Components\TextEntry::make('topic.name')
+                                ->label(__('ui.team_topic'))
+                                ->badge()
+                                ->visible($ticket->topic_id !== null),
+                            Infolists\Components\TextEntry::make('hold_reason')
+                                ->label(__('ui.hold_reason'))
+                                ->formatStateUsing(fn (?string $state): ?string => HoldReason::labelFor($state))
+                                ->visible($ticket->status === TaskStatusEnum::ON_HOLD)
+                                ->badge()
+                                ->color('gray'),
+                            Infolists\Components\TextEntry::make('resolution_notes')
+                                ->label(__('ui.resolution_notes'))
+                                ->visible(filled($ticket->resolution_notes))
+                                ->columnSpanFull(),
+                        ]),
 
-                Infolists\Components\Section::make(__('ui.images'))
-                    ->icon('heroicon-o-paper-clip')
-                    ->columnSpanFull()
-                    ->collapsible()
-                    ->visible($ticket->getMedia('task_attachments')->isNotEmpty())
-                    ->schema([
-                        Infolists\Components\ViewEntry::make('attachments')
-                            ->hiddenLabel()
-                            ->view('filament.partials.team-ticket-attachments', [
-                                'media' => $ticket->getMedia('task_attachments'),
-                                'urlFor' => fn (Media $media): string => config('filesystems.disks.'.$media->disk.'.visibility') === 'private'
-                                    ? $media->getTemporaryUrl(now()->addMinutes(30))
-                                    : $media->getUrl(),
-                            ]),
-                    ]),
+                    Infolists\Components\Section::make(__('ui.approval_section'))
+                        ->icon('heroicon-o-shield-check')
+                        ->visible($ticket->approval_levels > 0)
+                        ->schema([
+                            Infolists\Components\ViewEntry::make('approvals')
+                                ->hiddenLabel()
+                                ->view('filament.partials.team-ticket-approvals', ['rows' => $this->approvalRows($ticket)]),
+                        ]),
 
-                Infolists\Components\Section::make(__('ui.history'))
-                    ->icon('heroicon-o-clock')
-                    ->columnSpanFull()
-                    ->collapsible()
-                    ->schema([
-                        Infolists\Components\ViewEntry::make('timeline')
-                            ->hiddenLabel()
-                            ->view('filament.partials.team-ticket-timeline', [
-                                'items' => $this->historyItems($ticket),
-                            ]),
-                    ]),
+                    Infolists\Components\Section::make(__('ui.attachments_count', ['count' => $media->count()]))
+                        ->icon('heroicon-o-paper-clip')
+                        ->collapsible()
+                        ->visible($media->isNotEmpty())
+                        ->schema([
+                            Infolists\Components\ViewEntry::make('attachments')
+                                ->hiddenLabel()
+                                ->view('filament.partials.team-ticket-attachments', [
+                                    'media' => $media,
+                                    'urlFor' => fn (Media $media): string => config('filesystems.disks.'.$media->disk.'.visibility') === 'private'
+                                        ? $media->getTemporaryUrl(now()->addMinutes(30))
+                                        : $media->getUrl(),
+                                ]),
+                        ]),
+
+                    Infolists\Components\Section::make(__('ui.history_activity'))
+                        ->icon('heroicon-o-chat-bubble-left-right')
+                        ->collapsible()
+                        ->schema([
+                            Infolists\Components\ViewEntry::make('timeline')
+                                ->hiddenLabel()
+                                ->view('filament.partials.team-ticket-timeline', [
+                                    'items' => $this->historyItems($ticket),
+                                ]),
+                        ]),
+                ])->columnSpan(['default' => 1, 'lg' => 2]),
+
+                Infolists\Components\Group::make([
+                    Infolists\Components\Section::make(__('ui.people'))
+                        ->icon('heroicon-o-users')
+                        ->schema([
+                            Infolists\Components\ViewEntry::make('people')
+                                ->hiddenLabel()
+                                ->view('filament.partials.team-ticket-people', ['rows' => $this->peopleRows($ticket)]),
+                        ]),
+
+                    Infolists\Components\Section::make(__('ui.sla'))
+                        ->icon('heroicon-o-clock')
+                        ->columns(1)
+                        ->collapsible()
+                        ->visible($cycle !== null)
+                        ->schema($cycle ? $this->slaEntries($cycle) : []),
+                ])->columnSpan(1),
             ]);
+    }
+
+    /**
+     * The request's first line, short: the title of the summary card.
+     */
+    private function headline(Ticket $ticket): string
+    {
+        $text = trim((string) $ticket->description);
+        $plain = preg_match('~^<(p|div|ul|ol|h2|h3|blockquote|pre)(\s[^>]*)?>~i', $text) ? RichText::plain($text) : $text;
+        $first = trim((string) Str::of($plain)->explode("\n")->first(fn (string $line): bool => trim($line) !== ''));
+
+        return Str::limit($first, 140) ?: $ticket->ticket_no;
+    }
+
+    /**
+     * Whether the description says more than the title above it.
+     */
+    private function descriptionAddsToHeadline(Ticket $ticket): bool
+    {
+        $text = trim((string) $ticket->description);
+        $rich = preg_match('~^<(p|div|ul|ol|h2|h3|blockquote|pre)(\s[^>]*)?>~i', $text) === 1;
+        $plain = $rich ? RichText::plain($text) : $text;
+
+        return trim($plain) !== $this->headline($ticket) || preg_match('~<(ul|ol|a|h2|h3|blockquote|pre|strong|b|em|i|u|del|s|code)\b~i', $text) === 1;
+    }
+
+    /**
+     * The card at the top: the request's first line as its title, the
+     * badges, who has it and the SLA time left.
+     *
+     * @return array<string, mixed>
+     */
+    private function summary(Ticket $ticket, ?TicketSlaCycle $cycle): array
+    {
+        $sla = null;
+
+        if ($cycle !== null) {
+            $workflow = $this->workflow();
+            $running = $cycle->outcome === null;
+            $ratio = $running ? $workflow->elapsedRatio($cycle) : null;
+            $remaining = $running ? $workflow->remainingWorkingMinutes($cycle) : 0;
+            $idle = $running && ! $cycle->isPaused() && ! app(WorkingTimeCalculator::class)->runsAt($cycle->clock());
+
+            $sla = [
+                'label' => match (true) {
+                    ! $running => $cycle->resolved_at
+                        ? __('ui.sla_resolved_at', ['time' => $cycle->resolved_at->translatedFormat('d M H:i')])
+                        : $cycle->outcome->getLabel(),
+                    $cycle->isPaused() => __('ui.sla_paused_left', ['time' => TeamTicketResource::workingDuration(max(0, $remaining))]),
+                    $idle => __('ui.sla_idle', ['left' => TeamTicketResource::remainingLabel($remaining)]),
+                    default => TeamTicketResource::remainingLabel($remaining),
+                },
+                'tone' => $idle && $remaining > 0 ? 'gray' : $this->slaTone($cycle, $ratio, $remaining),
+                'percent' => $running ? (int) round(min(1, $ratio ?? 0) * 100) : null,
+                'paused' => $cycle->isPaused(),
+                'due' => $running ? __('ui.summary_due', ['time' => $cycle->resolution_due_at->translatedFormat('d M H:i')]) : null,
+            ];
+        }
+
+        return [
+            'title' => $this->headline($ticket),
+            'type' => $ticket->ticketType?->name,
+            'type_color' => $ticket->ticketType?->color ?: 'gray',
+            'type_icon' => $ticket->ticketType?->icon,
+            'status' => $ticket->status?->getLabel(),
+            'status_color' => $ticket->status?->getColor() ?? 'gray',
+            'status_icon' => $ticket->status?->getIcon(),
+            'priority' => $ticket->priority?->getLabel(),
+            'priority_color' => $ticket->priority?->getColor() ?? 'gray',
+            'priority_icon' => $ticket->priority?->getIcon(),
+            'owner' => $ticket->employee?->name ?? ($ticket->isLive() ? __('ui.request_in_pool') : '—'),
+            'owner_pool' => $ticket->employee === null && $ticket->isLive(),
+            'team' => $ticket->team?->name,
+            'requester' => $ticket->createdBy?->employee?->name ?? $ticket->createdBy?->name,
+            'created' => $ticket->created_at?->translatedFormat('d M Y H:i'),
+            'created_ago' => $ticket->created_at?->diffForHumans(),
+            'sla' => $sla,
+        ];
     }
 
     /**
@@ -829,16 +910,6 @@ class ViewTeamTicket extends ViewRecord
                     $cycle->paused_minutes > 0 ? __('ui.sla_paused_total', ['time' => TeamTicketResource::humanMinutes($cycle->paused_minutes)]) : null,
                     $cycle->cycle_no > 1 ? __('ui.sla_cycle_no', ['no' => $cycle->cycle_no]) : null,
                 ])->filter()->implode(' · ')),
-
-            Infolists\Components\ViewEntry::make('sla_progress')
-                ->hiddenLabel()
-                ->visible($running)
-                ->columnSpanFull()
-                ->view('filament.partials.team-ticket-sla-bar', [
-                    'percent' => (int) round(min(1, $ratio ?? 0) * 100),
-                    'tone' => $this->slaTone($cycle, $ratio, $remaining),
-                    'paused' => $cycle->isPaused(),
-                ]),
 
             Infolists\Components\TextEntry::make('sla_exemption')
                 ->label(__('ui.exemption'))
@@ -942,7 +1013,7 @@ class ViewTeamTicket extends ViewRecord
      * Status steps, notes and SLA exemption requests and decisions, newest
      * first.
      *
-     * @return array<int, array{title: string, by: ?string, at: ?CarbonInterface, note: ?string, color: string}>
+     * @return array<int, array{title: string, kind: string, by: ?string, at: ?CarbonInterface, note: ?string, color: string}>
      */
     private function historyItems(Ticket $ticket): array
     {
@@ -954,6 +1025,13 @@ class ViewTeamTicket extends ViewRecord
                     $history->from_status === null => __('ui.history_created'),
                     $history->to_status !== null && $history->from_status !== $history->to_status => $history->from_status->getLabel().' → '.$history->to_status->getLabel(),
                     default => __('ui.history_note'),
+                },
+                'kind' => match (true) {
+                    $history->kind === TicketStatusHistory::KIND_WATCHERS => 'people',
+                    $history->kind === TicketStatusHistory::KIND_APPROVAL => 'approval',
+                    $history->from_status === null => 'created',
+                    $history->to_status !== null && $history->from_status !== $history->to_status => 'status',
+                    default => 'note',
                 },
                 'by' => $history->byLabel(),
                 'at' => $history->created_at,
@@ -967,6 +1045,7 @@ class ViewTeamTicket extends ViewRecord
             ->flatMap(fn (SlaExemption $exemption): array => array_values(array_filter([
                 [
                     'title' => __('ui.history_exemption_requested', ['reason' => $exemption->reason->getLabel()]),
+                    'kind' => 'exemption',
                     'by' => $exemption->requestedBy?->employee?->name ?? $exemption->requestedBy?->name,
                     'at' => $exemption->created_at,
                     'note' => $exemption->note,
@@ -975,6 +1054,7 @@ class ViewTeamTicket extends ViewRecord
                 ],
                 $exemption->decided_at === null ? null : [
                     'title' => __('ui.history_exemption_decided', ['status' => $exemption->status->getLabel()]),
+                    'kind' => 'exemption',
                     'by' => $exemption->decidedBy?->employee?->name ?? $exemption->decidedBy?->name,
                     'at' => $exemption->decided_at,
                     'note' => $exemption->decision_note,

@@ -429,6 +429,8 @@ Gelen bildirimin `data` alanı (tüm değerler metindir):
 | `approval_overridden` | Asıl onaycı | Talep onun yerine yönetici müdahalesiyle karara bağlandı |
 | `approval_approved`, `approval_declined` | Talep sahibi | Talep onaylandı ve ekibe ulaştı / onaylanmadı (gerekçe) |
 
+Onay beklerken geri çekilen talep onaycıya yalnızca e-posta ve panel zili ile bildirilir (18.12); telefon bildirimi gitmez, uygulamada değişiklik gerekmez.
+
 Uyarı eşiği panelden ayarlanır (varsayılan %80); uygulamada sabit yazmayın, `sla.tone` = `warning` aynı eşiği izler.
 
 Geçmişte (`history[]`) `kind` = `watchers` olan satırlar kişi ekleme/çıkarmadır, not değildir (`is_comment` = `false`).

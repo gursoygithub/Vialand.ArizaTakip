@@ -299,6 +299,20 @@ class ApprovalTest extends TestCase
         $this->assertSame(TicketApproval::CANCELLED, TicketApproval::query()->sole()->status);
     }
 
+    public function test_approvers_hear_when_a_waiting_request_is_withdrawn(): void
+    {
+        $ticket = $this->open('Yetki');
+        Notification::fake();
+
+        app(TicketWorkflowService::class)->cancel($ticket, $this->requester, 'Gerek kalmadı.');
+
+        Notification::assertSentTo($this->chief, TeamTicketNotification::class, fn (TeamTicketNotification $n): bool => $n->event === TeamTicketEventEnum::Cancelled
+            && in_array('mail', $n->via($this->chief), true)
+            && $n->audience === TeamTicketEventEnum::AUDIENCE_APPROVER);
+        Notification::assertNotSentTo($this->requester, TeamTicketNotification::class);
+        Notification::assertNotSentTo($this->supervisor, TeamTicketNotification::class);
+    }
+
     public function test_approvers_are_reminded_once_a_day(): void
     {
         $this->open('Yetki');

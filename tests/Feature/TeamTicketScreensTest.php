@@ -19,6 +19,7 @@ use App\Models\Ticket;
 use App\Models\TicketType;
 use App\Models\User;
 use App\Notifications\TicketCommentNotification;
+use App\Services\TicketCommentService;
 use App\Services\TicketWorkflowService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PermissionSeeder;
@@ -446,7 +447,7 @@ class TeamTicketScreensTest extends TestCase
 
         $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))
             ->assertOk()
-            ->assertSee('border-left:4px solid #3b82f6', false)
+            ->assertDontSee('Yazıcı <b>çalışmıyor</b>', false)
             ->assertSee('Yazıcı &lt;b&gt;çalışmıyor&lt;/b&gt;', false);
     }
 
@@ -461,5 +462,24 @@ class TeamTicketScreensTest extends TestCase
             ->assertRedirect(TeamTicketResource::getUrl('index'));
 
         $this->assertSame($otherTeam->id, $ticket->fresh()->team_id);
+    }
+
+    public function test_the_first_line_is_the_title_and_a_longer_description_stays_below(): void
+    {
+        $ticket = $this->openTicket();
+        $ticket->update(['description' => "Yazıcı çalışmıyor\nMuhasebe katındaki renkli yazıcı sabahtan beri kağıt almıyor."]);
+
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))
+            ->assertOk()
+            ->assertSee('Yazıcı çalışmıyor', false)
+            ->assertSee('class="rq-text"', false)
+            ->assertSee('sabahtan beri kağıt almıyor');
+
+        $ticket->update(['description' => 'Yazıcı çalışmıyor']);
+
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))
+            ->assertOk()
+            ->assertSee('Yazıcı çalışmıyor')
+            ->assertDontSee('class="rq-text"', false);
     }
 }
