@@ -103,6 +103,24 @@ class Ticket extends Model implements HasMedia
     /**
      * Why the request waits now (code kept on the request).
      */
+    /**
+     * The history row of the hold the request is in now, if any.
+     */
+    public function currentHoldEntry(): ?TicketStatusHistory
+    {
+        if ($this->status !== TaskStatusEnum::ON_HOLD) {
+            return null;
+        }
+
+        return $this->statusHistories()
+            ->reorder()
+            ->whereNull('kind')
+            ->where('to_status', TaskStatusEnum::ON_HOLD->value)
+            ->where('from_status', '!=', TaskStatusEnum::ON_HOLD->value)
+            ->latest('id')
+            ->first();
+    }
+
     public function holdReason(): BelongsTo
     {
         return $this->belongsTo(HoldReason::class, 'hold_reason', 'code');

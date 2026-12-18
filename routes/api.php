@@ -26,7 +26,7 @@ Route::prefix('v1')
         Route::get('tickets/{ticket}/options', [TicketController::class, 'options'])->whereNumber('ticket')->name('tickets.options');
         Route::post('tickets/{ticket}/actions/{action}', [TicketActionController::class, 'store'])
             ->whereNumber('ticket')
-            ->whereIn('action', TicketActionRules::ALL)
+            ->whereIn('action', [...TicketActionRules::ALL, TicketActionRules::EDIT_NOTE])
             ->name('tickets.actions');
 
         Route::post('devices', [DeviceController::class, 'store'])->name('devices.store');

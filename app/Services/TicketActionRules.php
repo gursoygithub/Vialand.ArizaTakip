@@ -59,6 +59,10 @@ class TicketActionRules
 
     public const OVERRIDE_APPROVAL = 'override_approval';
 
+    // Correct one's own note for a short while. Not a step of the request,
+    // so never in "actions": history[].can_edit says which note.
+    public const EDIT_NOTE = 'edit_note';
+
     public const ALL = [
         self::SELF_ASSIGN, self::ASSIGN, self::START_WORK, self::HOLD, self::RESUME, self::RESOLVE,
         self::CONFIRM, self::REJECT_RESOLUTION, self::REOPEN, self::COMMENT, self::TRANSFER,
@@ -117,7 +121,7 @@ class TicketActionRules
             self::CONFIRM, self::REJECT_RESOLUTION => $this->workflow->isRequester($ticket, $user) && $this->is($ticket, TaskStatusEnum::RESOLVED),
             self::REOPEN => $this->workflow->isRequester($ticket, $user) && $this->is($ticket, TaskStatusEnum::CLOSED)
                 && $ticket->reopen_until?->isFuture(),
-            self::COMMENT => $this->acceptsNotes($ticket)
+            self::COMMENT, self::EDIT_NOTE => $this->acceptsNotes($ticket)
                 && ($this->workflow->isRequester($ticket, $user) || $this->workflow->isAssignee($ticket, $user)
                     || ($ticket->status !== TaskStatusEnum::PENDING_APPROVAL && $this->workflow->managesTeam($ticket, $user))
                     || $ticket->isWatchedBy($user) || app(ApprovalService::class)->decision($ticket, $user) !== null),

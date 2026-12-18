@@ -21,6 +21,11 @@ class TicketWorkflowException extends DomainException
         return new self(__('ui.workflow_not_allowed'));
     }
 
+    public static function noteNotEditable(): self
+    {
+        return new self(__('ui.note_not_editable', ['minutes' => \App\Services\TicketCommentService::EDIT_MINUTES]));
+    }
+
     public static function wrongStatus(?TaskStatusEnum $status): self
     {
         return new self(__('ui.workflow_wrong_status', ['status' => $status?->getLabel() ?? '—']));

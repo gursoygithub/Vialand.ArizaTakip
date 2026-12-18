@@ -18,7 +18,8 @@ class TicketStatusHistory extends Model
      */
     public const KIND_APPROVAL = 'approval';
 
-    // Auto-managed timestamps; history rows are never edited.
+    // Auto-managed timestamps; only a note's text may be corrected by its
+    // author for a short while (edited_at, revisions).
     public $timestamps = true;
 
     protected $fillable = [
@@ -29,6 +30,8 @@ class TicketStatusHistory extends Model
         'note',
         'kind',
         'on_behalf_of_employee_id',
+        'parent_id',
+        'edited_at',
         'created_at',
         'updated_at',
     ];
@@ -38,11 +41,46 @@ class TicketStatusHistory extends Model
         'to_status' => TaskStatusEnum::class,
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
+        'edited_at' => 'datetime',
     ];
 
     public function ticket()
     {
         return $this->belongsTo(Ticket::class);
+    }
+
+    /**
+     * The note this one answers (one level: answers are never answered).
+     */
+    public function parent()
+    {
+        return $this->belongsTo(self::class, 'parent_id');
+    }
+
+    public function replies()
+    {
+        return $this->hasMany(self::class, 'parent_id')->oldest('id');
+    }
+
+    public function revisions()
+    {
+        return $this->hasMany(TicketNoteRevision::class)->oldest('id');
+    }
+
+    /**
+     * A note somebody wrote ("Not Ekle" or an answer), not a step.
+     */
+    public function isComment(): bool
+    {
+        return $this->kind === null && $this->from_status !== null && $this->from_status === $this->to_status;
+    }
+
+    /**
+     * The row of a step into "Beklemede": the question an answer goes under.
+     */
+    public function isHold(): bool
+    {
+        return $this->kind === null && $this->to_status === TaskStatusEnum::ON_HOLD && $this->from_status !== TaskStatusEnum::ON_HOLD;
     }
 
     public function changedBy()

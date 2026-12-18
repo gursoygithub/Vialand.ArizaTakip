@@ -33,6 +33,7 @@ use App\Models\TicketView;
 use App\Notifications\TeamTicketNotification;
 use App\Enums\TeamTicketEventEnum;
 use App\Services\TicketViews;
+use Illuminate\Support\Facades\Notification;
 
 class TeamTicketScreensTest extends TestCase
 {
@@ -618,4 +619,104 @@ class TeamTicketScreensTest extends TestCase
         $this->assertSame(['asset_no' => 'DMR-1001'], $ticket->custom_fields);
         $this->assertSame(['asset_no'], collect($this->type->fresh()->form_fields)->pluck('key')->all());
     }
+
+    // ── Notes: answers, corrections, the hold ───────────────────────────
+
+    private function heldForRequester(): Ticket
+    {
+        $ticket = $this->openTicket();
+        $workflow = app(TicketWorkflowService::class);
+        $workflow->assign($ticket, $this->tech->employee, $this->supervisor);
+        $workflow->startWork($ticket->fresh(), $this->tech);
+
+        return $workflow->hold($ticket->fresh(), $this->tech, 'awaiting_requester', 'Yazıcının modelini yazar mısınız?');
+    }
+
+    public function test_the_requester_sees_the_question_in_view_and_answers_it(): void
+    {
+        $ticket = $this->heldForRequester();
+
+        // Everybody sees why it waits; only the requester gets "Cevap Ver".
+        $this->actingAs($this->tech);
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()
+            ->assertSee(__('ui.hold_banner_others'))
+            ->assertSee('Yazıcının modelini yazar mısınız?')
+            ->assertDontSee("mountAction('answerHold')", false);
+
+        $this->actingAs($this->requester);
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()
+            ->assertSee(__('ui.hold_banner_requester'))
+            ->assertSee("mountAction('answerHold')", false)
+            // The bar that stays in view while the page scrolls.
+            ->assertSee('position:fixed;left:50%;bottom:20px', false);
+
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertActionVisible('answerHold')
+            ->callAction('answerHold', ['note' => 'HP LaserJet M404.'])
+            ->assertHasNoActionErrors();
+
+        $ticket->refresh();
+        $this->assertSame(TaskStatusEnum::IN_PROGRESS, $ticket->status);
+        $answer = $ticket->statusHistories()->reorder()->where('note', 'HP LaserJet M404.')->sole();
+        $this->assertNotNull($answer->parent_id);
+        $this->assertStringContainsString('Yazıcının modelini yazar mısınız?', $answer->parent->note);
+
+        // Answered: no question left on the page.
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()
+            ->assertDontSee(__('ui.hold_banner_requester'));
+    }
+
+    public function test_a_plain_note_does_not_answer_the_hold(): void
+    {
+        $ticket = $this->heldForRequester();
+        $this->actingAs($this->requester);
+
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->callAction('addComment', ['note' => 'Bakıp yazacağım.'])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame(TaskStatusEnum::ON_HOLD, $ticket->fresh()->status);
+    }
+
+    public function test_notes_are_answered_under_them_and_corrected_with_a_trace(): void
+    {
+        Notification::fake();
+        $ticket = $this->openTicket();
+        $note = app(TicketCommentService::class)->addComment($ticket, $this->requester, 'Yazıcı 2. katta.');
+
+        // An answer goes under the note; its writer hears "notunuza cevap yazdı".
+        $this->actingAs($this->supervisor);
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->callAction('replyNote', ['note' => 'Teşekkürler, ekip yolda.'], ['history' => $note->id])
+            ->assertHasNoActionErrors();
+        $answer = $note->replies()->sole();
+        $this->assertSame('Teşekkürler, ekip yolda.', $answer->note);
+        Notification::assertSentTo($this->requester, TicketCommentNotification::class, fn (TicketCommentNotification $n): bool => $n->answersReader);
+
+        // Answering an answer joins the same thread (one level).
+        $this->actingAs($this->requester);
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->callAction('replyNote', ['note' => 'Tamam.'], ['history' => $answer->id]);
+        $this->assertSame(2, $note->replies()->count());
+
+        // Answered notes are no longer corrected; one's own fresh one is.
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertActionHidden('editNote', ['history' => $note->id]);
+        $own = app(TicketCommentService::class)->addComment($ticket, $this->requester, 'Yazcı');
+        Livewire::test(ViewTeamTicket::class, ['record' => $ticket->id])
+            ->assertActionHidden('editNote', ['history' => $answer->id])
+            ->callAction('editNote', ['note' => 'Yazıcı'], ['history' => $own->id])
+            ->assertHasNoActionErrors();
+        $this->assertSame('Yazıcı', $own->fresh()->note);
+
+        // "düzenlendi" for all; the earlier wording for the supervisor only.
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()
+            ->assertSee(__('ui.note_edited'))
+            ->assertDontSee('Önceki hali');
+        $this->actingAs($this->supervisor);
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()
+            ->assertSee('Önceki hali', false)
+            ->assertSee('Yazcı');
+    }
 }
+

@@ -19,6 +19,8 @@ use App\Services\TicketCommentService;
 use App\Services\TicketWorkflowService;
 use App\Support\RequesterManagers;
 use Illuminate\Http\JsonResponse;
+use App\Models\TicketStatusHistory;
+use App\Support\MobileClient;
 
 /**
  * One step on a request, exactly as the panel's button does it: allowed
@@ -79,7 +81,20 @@ class TicketActionController extends Controller
             ),
             Actions::REJECT_RESOLUTION => $this->workflow->rejectResolution($ticket, $user, $data['reason']),
             Actions::REOPEN => $this->workflow->reopen($ticket, $user, $data['reason']),
-            Actions::COMMENT => app(TicketCommentService::class)->addComment($ticket, $user, $data['note']),
+            // An app not updated yet has no "Cevap Ver": any note of the
+            // requester still answers the hold there.
+            Actions::COMMENT => app(TicketCommentService::class)->addComment(
+                $ticket,
+                $user,
+                $data['note'],
+                filled($data['parent_id'] ?? null) ? (int) $data['parent_id'] : null,
+                ! MobileClient::knowsStepsV2(request()),
+            ),
+            Actions::EDIT_NOTE => app(TicketCommentService::class)->editNote(
+                TicketStatusHistory::query()->where('ticket_id', $ticket->id)->findOrFail((int) $data['history_id']),
+                $user,
+                $data['note'],
+            ),
             Actions::TRANSFER => $this->workflow->transfer($ticket, Team::query()->findOrFail($data['team_id']), $user, $data['reason']),
             Actions::REJECT => $this->workflow->reject($ticket, $user, RejectionReasonEnum::from($data['reason']), $data['note'] ?? null),
             Actions::REQUEST_EXEMPTION => app(SlaExemptionService::class)->request(

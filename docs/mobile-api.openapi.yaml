@@ -217,7 +217,8 @@ paths:
         | confirm | `satisfaction` (1–5, isteğe bağlı), `comment` (puan 1–2 ise zorunlu) |
         | reject_resolution | `reason` (zorunlu) |
         | reopen | `reason` (zorunlu) |
-        | comment | `note` (zorunlu) |
+        | comment | `note` (zorunlu), `parent_id` (cevaplanan not; `hold.history_id` = Cevap Ver) |
+        | edit_note | `history_id` (zorunlu, `history[].can_edit`), `note` (zorunlu) |
         | transfer | `team_id` (zorunlu, `/options` transfer_teams), `reason` (zorunlu) |
         | reject | `reason` (zorunlu, `lookups.rejection_reasons`), `note` |
         | request_exemption | `reason` (zorunlu, `lookups.exemption_reasons`), `note` (zorunlu) |
@@ -235,7 +236,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [self_assign, assign, start_work, hold, resume, resolve, confirm, reject_resolution, reopen, comment, transfer, reject, request_exemption, cancel, add_watchers, remove_watcher, release, approve, decline_approval, override_approval]
+            enum: [self_assign, assign, start_work, hold, resume, resolve, confirm, reject_resolution, reopen, comment, transfer, reject, request_exemption, cancel, add_watchers, remove_watcher, release, approve, decline_approval, override_approval, edit_note]
       requestBody:
         content:
           application/json:
@@ -418,7 +419,7 @@ components:
             sub_area: { type: object, nullable: true }
             topic: { type: object, nullable: true }
             resolution_notes: { type: string, nullable: true }
-            hold: { type: object, nullable: true, properties: { reason: { $ref: "#/components/schemas/Enum" }, since: { type: string, format: date-time } } }
+            hold: { type: object, nullable: true, properties: { reason: { $ref: "#/components/schemas/Enum" }, since: { type: string, format: date-time }, note: { type: string, nullable: true }, waits_for_requester: { type: boolean }, history_id: { type: integer, nullable: true, description: "Cevap Ver: comment + parent_id" }, can_answer: { type: boolean } } }
             reopen_until: { type: string, format: date-time, nullable: true }
             closed_at: { type: string, format: date-time, nullable: true }
             sla_response: { type: object, nullable: true, properties: { state: { type: string, enum: [waiting, overdue, met, late] }, label: { type: string }, tone: { type: string } } }
@@ -432,6 +433,11 @@ components:
               items:
                 type: object
                 properties:
+                  id: { type: integer }
+                  parent_id: { type: integer, nullable: true, description: Cevaplanan not }
+                  edited_at: { type: string, format: date-time, nullable: true }
+                  can_reply: { type: boolean }
+                  can_edit: { type: boolean }
                   from_status: { $ref: "#/components/schemas/Enum" }
                   to_status: { $ref: "#/components/schemas/Enum" }
                   by: { type: string, nullable: true }

@@ -57,6 +57,45 @@
             @endif
         </div>
 
+        @if ($summary['hold'])
+            @php
+                $hold = $summary['hold'];
+                $holdTone = $hold['waits'] ? '#d97706' : '#64748b';
+            @endphp
+            {{-- Everybody sees why it waits; only the requester answers. --}}
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:{{ $holdTone }}14;border:1px solid {{ $holdTone }}40;">
+                <span style="flex:none;color:{{ $holdTone }};">{{ svg($hold['waits'] ? 'heroicon-o-chat-bubble-left-ellipsis' : 'heroicon-o-pause-circle', '', ['style' => 'width:22px;height:22px']) }}</span>
+                <div style="flex:1;min-width:200px;">
+                    <div style="font-weight:700;color:{{ $holdTone }};">
+                        {{ $hold['waits'] ? ($hold['can_answer'] ? __('ui.hold_banner_requester') : __('ui.hold_banner_others')) : __('ui.hold_banner_hold', ['reason' => $hold['reason']]) }}
+                        @if ($hold['since'])
+                            <span style="font-weight:400;opacity:.75;font-size:.8rem;">· {{ __('ui.hold_banner_since', ['time' => $hold['since']->diffForHumans()]) }}</span>
+                        @endif
+                    </div>
+                    @if (filled($hold['note']))
+                        <div style="margin-top:2px;font-size:.9rem;white-space:pre-line;overflow-wrap:anywhere;">{{ $hold['note'] }}</div>
+                    @endif
+                </div>
+                @if ($hold['can_answer'])
+                    <button type="button" wire:click="mountAction('answerHold')"
+                            style="flex:none;padding:8px 16px;border-radius:10px;border:none;background:#d97706;color:#fff;font-weight:700;cursor:pointer;">
+                        {{ __('ui.hold_answer') }}
+                    </button>
+                @endif
+            </div>
+
+            @if ($hold['can_answer'])
+                {{-- Stays in view while the page scrolls, until it is answered. --}}
+                <div style="position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);padding:10px 12px 10px 18px;border-radius:9999px;background:#1f2937;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,.25);">
+                    <span style="font-size:.875rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ __('ui.hold_banner_requester') }}</span>
+                    <button type="button" wire:click="mountAction('answerHold')"
+                            style="flex:none;padding:7px 16px;border-radius:9999px;border:none;background:#d97706;color:#fff;font-weight:700;cursor:pointer;">
+                        {{ __('ui.hold_answer') }}
+                    </button>
+                </div>
+            @endif
+        @endif
+
         @if (filled($summary['title']))
             <h2 style="margin:0;font-size:1.3rem;line-height:1.4;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere;">
                 {{ $summary['title'] }}

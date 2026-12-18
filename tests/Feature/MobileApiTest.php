@@ -28,6 +28,7 @@ use Mockery\MockInterface;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
+use App\Services\TicketCommentService;
 
 /**
  * Mobile API (/api/v1): only a valid GYS mobile token gets in, the TC in it
@@ -516,4 +517,77 @@ class MobileApiTest extends TestCase
         $this->api('POST', "tickets/{$ticket->id}/actions/remove_watcher", '11111111110', ['employee_id' => $other->id])->assertOk();
         $this->assertSame(0, $ticket->watchers()->count());
     }
+
+    // ── Notes: answers, corrections, the hold ───────────────────────────
+
+    private function heldForRequester(): Ticket
+    {
+        $ticket = $this->openTicket();
+        $workflow = app(TicketWorkflowService::class);
+        $workflow->assign($ticket, $this->techPerson, $this->supervisor);
+        $workflow->startWork($ticket->fresh(), $this->tech);
+
+        return $workflow->hold($ticket->fresh(), $this->tech, 'awaiting_requester', 'Hangi kattaki klima?');
+    }
+
+    private function v2(string $method, string $uri, string $tc, array $data = []): TestResponse
+    {
+        $response = $this->withHeaders(['Authorization' => 'Bearer '.$this->token($tc), 'Accept' => 'application/json', 'X-Client-Features' => 'steps-v2'])
+            ->json($method, '/api/v1/'.$uri, $data);
+        $this->flushHeaders();
+
+        return $response;
+    }
+
+    public function test_an_app_not_updated_yet_answers_the_hold_with_any_note(): void
+    {
+        $ticket = $this->heldForRequester();
+
+        $this->api('POST', "tickets/{$ticket->id}/actions/comment", '11111111110', ['note' => '3. kattaki.'])->assertOk();
+
+        $this->assertSame(TaskStatusEnum::IN_PROGRESS, $ticket->fresh()->status);
+    }
+
+    public function test_an_updated_app_answers_the_hold_under_its_question_only(): void
+    {
+        $ticket = $this->heldForRequester();
+
+        $hold = $this->v2('GET', "tickets/{$ticket->id}", '11111111110')->assertOk()
+            ->assertJsonPath('data.hold.waits_for_requester', true)
+            ->assertJsonPath('data.hold.can_answer', true)
+            ->assertJsonPath('data.hold.note', 'Hangi kattaki klima?')
+            ->json('data.hold');
+        // The team sees the question but does not answer it.
+        $this->v2('GET', "tickets/{$ticket->id}", '33333333330')->assertJsonPath('data.hold.can_answer', false);
+
+        $this->v2('POST', "tickets/{$ticket->id}/actions/comment", '11111111110', ['note' => 'Bakıyorum.'])->assertOk();
+        $this->assertSame(TaskStatusEnum::ON_HOLD, $ticket->fresh()->status);
+
+        $this->v2('POST', "tickets/{$ticket->id}/actions/comment", '11111111110', ['note' => '3. kattaki.', 'parent_id' => $hold['history_id']])->assertOk();
+        $this->assertSame(TaskStatusEnum::IN_PROGRESS, $ticket->fresh()->status);
+
+        $history = collect($this->v2('GET', "tickets/{$ticket->id}", '11111111110')->json('data.history'));
+        $this->assertSame($hold['history_id'], $history->firstWhere('note', '3. kattaki.')['parent_id']);
+    }
+
+    public function test_one_corrects_only_their_own_fresh_note(): void
+    {
+        $ticket = $this->openTicket();
+        $note = app(TicketCommentService::class)->addComment($ticket, $this->requester, 'Klima su akıtyor.');
+
+        $row = collect($this->v2('GET', "tickets/{$ticket->id}", '11111111110')->json('data.history'))->firstWhere('id', $note->id);
+        $this->assertTrue($row['can_edit']);
+        $this->assertNotContains('edit_note', $this->v2('GET', "tickets/{$ticket->id}", '11111111110')->json('data.actions'));
+
+        $this->v2('POST', "tickets/{$ticket->id}/actions/edit_note", '22222222220', ['history_id' => $note->id, 'note' => 'Başkası'])->assertStatus(422);
+        $this->v2('POST', "tickets/{$ticket->id}/actions/edit_note", '11111111110', ['history_id' => $note->id, 'note' => 'Klima su akıtıyor.'])->assertOk();
+
+        $this->assertSame('Klima su akıtıyor.', $note->fresh()->note);
+        $this->assertNotNull($note->fresh()->edited_at);
+        $this->assertSame(['Klima su akıtyor.'], $note->fresh()->revisions->pluck('note')->all());
+
+        $this->travel(TicketCommentService::EDIT_MINUTES + 1)->minutes();
+        $this->v2('POST', "tickets/{$ticket->id}/actions/edit_note", '11111111110', ['history_id' => $note->id, 'note' => 'Geç düzeltme'])->assertStatus(422);
+    }
 }
+

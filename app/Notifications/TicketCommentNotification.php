@@ -19,6 +19,8 @@ class TicketCommentNotification extends Notification implements ShouldQueue
         public readonly Ticket $ticket,
         public readonly User $author,
         public readonly string $body,
+        // The reader wrote the note this one answers.
+        public readonly bool $answersReader = false,
     ) {}
 
     public function getNotificationType(): string
@@ -40,7 +42,9 @@ class TicketCommentNotification extends Notification implements ShouldQueue
     public function toDatabase(object $notifiable): array
     {
         return FilamentNotification::make()
-            ->title($this->ticket->ticket_no . ' — ' . $this->author->name)
+            ->title($this->ticket->ticket_no.' — '.($this->answersReader
+                ? __('ui.note_reply_title', ['name' => $this->author->employee?->name ?? $this->author->name])
+                : $this->author->name))
             ->body(\Illuminate\Support\Str::limit($this->body, 140))
             ->icon('heroicon-o-chat-bubble-left')
             ->iconColor('primary')

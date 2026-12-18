@@ -302,13 +302,13 @@ Liste alanlarına ek olarak:
 | `seen_by_team_at` | Ekipten (amir, üye ya da sorumlu) birinin talebi ilk açtığı an (ISO 8601) ya da null. Talep sahibine "Ekip gördü" diye gösterilebilir. Talebi uygulamada açmak da görüntüleme sayılır (18.12) |
 | `custom_fields` | `[{ key, label, value }]` |
 | `area`, `sub_area`, `topic` | `{ id, name }` ya da null |
-| `hold` | Beklemedeyse `{ reason, since }` |
+| `hold` | Beklemedeyse `{ reason, since, note, waits_for_requester, history_id, can_answer }`. `waits_for_requester` true ise talep sahibine soru sayfanın üstünde gösterilmeli; `can_answer` true olan kişi (yalnızca talep sahibi) **Cevap Ver** ile `comment` + `parent_id` = `history_id` gönderir. Diğerleri soruyu görür, cevaplayamaz |
 | `sla_response` | İlk müdahale: `{ state, label, tone }` ya da null (gösterilmez). `state`: `waiting`, `overdue`, `met`, `late` |
 | `sla_cycle` | Süre işlerken tarihler: `response_due_at`, `resolution_due_at`, `paused`, ihlal bilgileri. İşlemiyorsa null |
 | `assignee_sla` | Sorumlunun **kendi** kalan süresi: `{ label, tone, remaining_minutes, late }` ya da null (yalnızca sorumluya ve amire gelir). Performansa yalnızca bu yazılır |
 | `satisfaction_score` | Memnuniyet puanı (1–5) ya da null |
 | `watchers` | Bilgi verilen kişiler (CC) |
-| `history` | Durum geçmişi ve yorumlar: `{ from_status, to_status, by, note, is_comment, at }` (eskiden yeniye). Vekil yaptıysa `by` "Ad Soyad (Amir Adı adına)" biçimindedir. `is_comment` true ise yorum balonu; değilse durum değişikliğidir ve `note` o adımın gerekçesidir (ör. iptal nedeni) |
+| `history` | Durum geçmişi ve yorumlar: `{ id, parent_id, edited_at, can_reply, can_edit, from_status, to_status, by, note, is_comment, at }` (eskiden yeniye). `parent_id` dolu olanlar o notun altına cevaptır (tek seviye); `edited_at` doluysa notun yanında "düzenlendi" gösterin. Vekil yaptıysa `by` "Ad Soyad (Amir Adı adına)" biçimindedir. `is_comment` true ise yorum balonu; değilse durum değişikliğidir ve `note` o adımın gerekçesidir (ör. iptal nedeni) |
 | `attachments` | `{ id, name, mime_type, size, url }`. `url` 15 dakika geçerlidir, ekran açılınca yeniden alın |
 | `exemptions` | SLA muafiyet talepleri (eskiden yeniye): `{ status, reason, note, requested_by, requested_at, decided_by, decided_at, decision_note }`. Yalnızca ekip, amir/vekil, atanan kişi ve onaylayıcılar için dolu; talep sahibi ve bilgi verilecek kişiler için boş liste. Geçmişte "SLA muafiyeti istendi / onaylandı / reddedildi" satırı olarak gösterin |
 | `actions` | **Kişinin şu an yapabileceği adımlar.** Sadece bunlar için buton gösterin. Not kutusunu da yalnızca `comment` varsa gösterin: iptal ve ret sonrası not eklenemez |
@@ -379,7 +379,8 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 | `confirm` | Onayla | `satisfaction` (1–5, isteğe bağlı), `comment` (puan 1 ya da 2 ise ✔) |
 | `reject_resolution` | Çözümü Reddet | `reason` ✔ |
 | `reopen` | Yeniden Aç | `reason` ✔ |
-| `comment` | Not Ekle (talep sahibi "bilgi bekleniyor" ile bekletilen talebe yazarsa talep kendiliğinden Devam Ediyor olur) | `note` ✔ |
+| `comment` | Not Ekle; `parent_id` ile bir notun altına cevap (Yanıtla). **Cevap Ver:** talep sahibinden bilgi beklenirken `parent_id` = `hold.history_id` gönderilirse talep kendiliğinden Devam Ediyor olur. `steps-v2` başlığı olmayan (eski) uygulamada talep sahibinin her notu bu cevap sayılır (18.12) | `note` ✔, `parent_id` |
+| `edit_note` | Kendi notunu düzelt (yazdıktan sonra 15 dakika, cevap yazılmadıysa; hangi notun düzeltilebileceğini `history[].can_edit` söyler; `actions` listesinde çıkmaz) | `history_id` ✔, `note` ✔ |
 | `transfer` | Aktar | `team_id` ✔ (`options.transfer_teams`), `reason` ✔ |
 | `reject` | Reddet | `reason` ✔ (`rejection_reasons`), `note` |
 | `request_exemption` | SLA Muafiyeti İste | `reason` ✔ (`exemption_reasons`), `note` ✔ |

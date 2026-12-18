@@ -19,6 +19,7 @@ use Illuminate\Http\Request;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use App\Services\TicketViews;
 use App\Enums\TaskStatusEnum;
+use App\Services\TicketCommentService;
 
 /**
  * Everything the request page shows, plus the steps the signed-in person
@@ -52,6 +53,11 @@ class TicketDetailResource extends TicketListResource
             'hold' => $this->on_hold_since ? [
                 'reason' => $this->hold_reason ? ['value' => $this->hold_reason, 'label' => $this->holdReason?->name ?? $this->hold_reason] : null,
                 'since' => $this->on_hold_since->toIso8601String(),
+                'note' => \App\Models\TicketHold::query()->where('ticket_id', $this->id)->open()->latest('id')->value('note'),
+                'waits_for_requester' => (bool) $this->holdReason?->waits_for_requester,
+                // Answer the hold: comment with parent_id = history_id.
+                'history_id' => $this->currentHoldEntry()?->id,
+                'can_answer' => $request->user() !== null && app(TicketCommentService::class)->mayAnswerHold($this->resource, $request->user()),
             ] : null,
             // Manager approval: levels and who decided or may decide them.
             'approval' => $this->approval_levels > 0 ? [
@@ -93,11 +99,17 @@ class TicketDetailResource extends TicketListResource
                 'end_reason' => $assignment->end_reason,
             ])->values(),
             'history' => $this->statusHistories->map(fn (TicketStatusHistory $history): array => [
+                'id' => $history->id,
+                // The note this one answers; answers go under it.
+                'parent_id' => $history->parent_id,
+                'edited_at' => $history->edited_at?->toIso8601String(),
+                'can_reply' => $request->user() !== null && $history->parent_id === null && app(TicketCommentService::class)->mayReply($history, $request->user()),
+                'can_edit' => $request->user() !== null && app(TicketCommentService::class)->mayEdit($history, $request->user()),
                 'from_status' => ApiEnum::of($history->from_status),
                 'to_status' => ApiEnum::of($history->to_status),
                 'by' => $history->byLabel(),
                 'note' => $history->note,
-                'is_comment' => $history->kind === null && $history->from_status !== null && $history->from_status === $history->to_status,
+                'is_comment' => $history->isComment(),
                 'kind' => $history->kind,
                 'at' => $history->created_at?->toIso8601String(),
             ])->values(),

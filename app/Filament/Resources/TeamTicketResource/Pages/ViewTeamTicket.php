@@ -16,6 +16,7 @@ use App\Models\SlaExemption;
 use App\Models\Team;
 use App\Models\Ticket;
 use App\Models\TicketApproval;
+use App\Models\TicketHold;
 use App\Models\TicketSlaCycle;
 use App\Models\TicketStatusHistory;
 use App\Services\ApprovalService;
@@ -216,6 +217,91 @@ class ViewTeamTicket extends ViewRecord
         $this->record = $this->record->fresh();
     }
 
+    /**
+     * The requester answers the hold: the answer goes under the question
+     * and the request goes on.
+     */
+    public function answerHoldAction(): Action
+    {
+        $ticket = $this->ticket();
+
+        return Action::make('answerHold')
+            ->label(__('ui.hold_answer'))
+            ->icon('heroicon-o-chat-bubble-left-ellipsis')
+            ->color('warning')
+            ->visible(fn (): bool => auth()->user() !== null && app(TicketCommentService::class)->mayAnswerHold($this->ticket(), auth()->user()))
+            ->modalHeading(__('ui.hold_answer_heading'))
+            // The question as the assignee wrote it.
+            ->modalDescription(fn (): ?string => TicketHold::query()->where('ticket_id', $this->ticket()->id)->open()->latest('id')->value('note'))
+            ->modalSubmitActionLabel(__('ui.hold_answer'))
+            ->form([
+                $this->reasonField('note')
+                    ->label(__('ui.hold_answer'))
+                    ->helperText(__('ui.hold_answer_help')),
+            ])
+            ->action(function (array $data): void {
+                $hold = $this->ticket()->currentHoldEntry();
+                $this->run(function ($wf, $user) use ($data, $hold) {
+                    app(TicketCommentService::class)->addComment($this->ticket(), $user, $data['note'], $hold?->id);
+
+                    return $this->ticket()->fresh();
+                }, __('ui.action_done'));
+            });
+    }
+
+    /**
+     * "Yanıtla" under a note in "Hareketler" (mounted with the row's id).
+     */
+    public function replyNoteAction(): Action
+    {
+        return Action::make('replyNote')
+            ->label(__('ui.note_reply'))
+            ->modalHeading(__('ui.note_reply_heading'))
+            ->modalDescription(fn (array $arguments): ?string => $this->historyRow($arguments)?->note)
+            ->visible(fn (array $arguments): bool => ($row = $this->historyRow($arguments)) !== null
+                && auth()->user() !== null && app(TicketCommentService::class)->mayReply($row, auth()->user()))
+            ->form([$this->reasonField('note')])
+            ->action(function (array $data, array $arguments): void {
+                $this->run(function ($wf, $user) use ($data, $arguments) {
+                    app(TicketCommentService::class)->addComment($this->ticket(), $user, $data['note'], (int) ($arguments['history'] ?? 0));
+
+                    return $this->ticket()->fresh();
+                }, __('ui.action_done'));
+            });
+    }
+
+    /**
+     * "Düzenle" on one's own note, for a short while.
+     */
+    public function editNoteAction(): Action
+    {
+        return Action::make('editNote')
+            ->label(__('ui.note_edit'))
+            ->modalHeading(__('ui.note_edit_heading'))
+            ->visible(fn (array $arguments): bool => ($row = $this->historyRow($arguments)) !== null
+                && auth()->user() !== null && app(TicketCommentService::class)->mayEdit($row, auth()->user()))
+            ->fillForm(fn (array $arguments): array => ['note' => $this->historyRow($arguments)?->note])
+            ->form([$this->reasonField('note')->helperText(__('ui.note_edit_help'))])
+            ->action(function (array $data, array $arguments): void {
+                $this->run(function ($wf, $user) use ($data, $arguments) {
+                    $row = $this->historyRow($arguments) ?? throw TicketWorkflowException::noteNotEditable();
+                    app(TicketCommentService::class)->editNote($row, $user, $data['note']);
+
+                    return $this->ticket()->fresh();
+                }, __('ui.action_done'));
+            });
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     */
+    private function historyRow(array $arguments): ?TicketStatusHistory
+    {
+        return TicketStatusHistory::query()
+            ->where('ticket_id', $this->ticket()->id)
+            ->find((int) ($arguments['history'] ?? 0));
+    }
+
     private function reasonField(string $name = 'reason', bool $required = true): Forms\Components\Textarea
     {
         return Forms\Components\Textarea::make($name)
@@ -270,6 +356,11 @@ class ViewTeamTicket extends ViewRecord
         $ticket = $this->ticket();
 
         return [
+            // "Sizden bilgi bekleniyor": the requester's answer is the first
+            // thing on the page (also in the summary card and a bar that
+            // stays in view).
+            $this->answerHoldAction(),
+
             Action::make('selfAssign')
                 ->label(__('ui.action_self_assign'))
                 ->icon('heroicon-o-hand-raised')
@@ -461,7 +552,10 @@ class ViewTeamTicket extends ViewRecord
                 ->icon('heroicon-o-chat-bubble-left')
                 ->color('gray')
                 ->visible(fn (): bool => $this->allows(TicketActionRules::COMMENT))
-                ->form([$this->reasonField('note')])
+                ->form([$this->reasonField('note')
+                    // The requester asked for information: a note is not the answer.
+                    ->helperText(fn (): ?string => auth()->user() !== null && app(TicketCommentService::class)->mayAnswerHold($this->ticket(), auth()->user())
+                        ? __('ui.note_while_held_help') : null)])
                 ->action(function (array $data) use ($ticket): void {
                     app(TicketCommentService::class)->addComment($ticket, auth()->user(), $data['note']);
                     Notification::make()->title(__('ui.action_done'))->success()->send();
@@ -771,6 +865,26 @@ class ViewTeamTicket extends ViewRecord
     }
 
     /**
+     * @return array{waits: bool, reason: string, note: ?string, since: ?CarbonInterface, can_answer: bool}|null
+     */
+    private function holdBanner(Ticket $ticket): ?array
+    {
+        if ($ticket->status !== TaskStatusEnum::ON_HOLD) {
+            return null;
+        }
+
+        $hold = TicketHold::query()->where('ticket_id', $ticket->id)->open()->latest('id')->first();
+
+        return [
+            'waits' => (bool) $ticket->holdReason?->waits_for_requester,
+            'reason' => HoldReason::labelFor($ticket->hold_reason) ?? '—',
+            'note' => $hold?->note,
+            'since' => $ticket->on_hold_since,
+            'can_answer' => auth()->user() !== null && app(TicketCommentService::class)->mayAnswerHold($ticket, auth()->user()),
+        ];
+    }
+
+    /**
      * The card at the top: the request's first line as its title, the
      * badges, who has it and the SLA time left.
      *
@@ -831,6 +945,8 @@ class ViewTeamTicket extends ViewRecord
             'requester' => $ticket->createdBy?->employee?->name ?? $ticket->createdBy?->name,
             'created' => $ticket->created_at?->translatedFormat('d M Y H:i'),
             'created_ago' => $ticket->created_at?->diffForHumans(),
+            // On hold: why, since when, and whether the reader is the one to answer.
+            'hold' => $this->holdBanner($ticket),
             // The team does not see a request waiting for approval: nothing to tell yet.
             'seen' => $ticket->status === TaskStatusEnum::PENDING_APPROVAL ? null : ['at' => app(TicketViews::class)->firstSeenByTeam($ticket)],
             'sla' => $sla,
@@ -1039,31 +1155,58 @@ class ViewTeamTicket extends ViewRecord
      * Status steps, notes and SLA exemption requests and decisions, newest
      * first.
      *
-     * @return array<int, array{title: string, kind: string, by: ?string, at: ?CarbonInterface, note: ?string, color: string}>
+     * @return array<int, array<string, mixed>> rows with their answers under "replies"
      */
     private function historyItems(Ticket $ticket): array
     {
-        $steps = $ticket->statusHistories()->with(['changedBy.employee', 'onBehalfOf'])->get()
+        $user = auth()->user();
+        $comments = app(TicketCommentService::class);
+        $seesRevisions = $user !== null && $comments->maySeeRevisions($ticket, $user);
+        $holdEntry = $ticket->currentHoldEntry();
+        $answersHold = $user !== null && $comments->mayAnswerHold($ticket, $user);
+
+        $rows = $ticket->statusHistories()->with(['changedBy.employee', 'onBehalfOf', 'revisions', 'replies'])->get();
+        $ids = $rows->pluck('id')->all();
+
+        $item = fn (TicketStatusHistory $history): array => [
+            'id' => $history->id,
+            'title' => match (true) {
+                $history->kind === TicketStatusHistory::KIND_WATCHERS => __('ui.history_watchers'),
+                $history->kind === TicketStatusHistory::KIND_APPROVAL => __('ui.history_approval'),
+                $history->from_status === null => __('ui.history_created'),
+                $history->to_status !== null && $history->from_status !== $history->to_status => $history->from_status->getLabel().' → '.$history->to_status->getLabel(),
+                default => __('ui.history_note'),
+            },
+            'kind' => match (true) {
+                $history->kind === TicketStatusHistory::KIND_WATCHERS => 'people',
+                $history->kind === TicketStatusHistory::KIND_APPROVAL => 'approval',
+                $history->from_status === null => 'created',
+                $history->to_status !== null && $history->from_status !== $history->to_status => 'status',
+                default => 'note',
+            },
+            'by' => $history->byLabel(),
+            'at' => $history->created_at,
+            'note' => $history->note,
+            'color' => '#3b82f6',
+            'order' => $history->id,
+            'edited_at' => $history->edited_at,
+            'revisions' => $seesRevisions ? $history->revisions->map(fn ($revision): string => __('ui.note_edited_before', [
+                'time' => $revision->replaced_at->translatedFormat('d M H:i'), 'note' => $revision->note,
+            ]))->all() : [],
+            // The question of the hold the requester is asked to answer now.
+            'answers_hold' => $answersHold && $holdEntry !== null && (int) $holdEntry->id === (int) $history->id,
+            'can_reply' => $user !== null && $comments->mayReply($history, $user),
+            'can_edit' => $user !== null && $comments->mayEdit($history, $user),
+            'replies' => [],
+        ];
+
+        // Answers sit under the note they answer, oldest first.
+        $replies = $rows->filter(fn (TicketStatusHistory $history): bool => $history->parent_id !== null && in_array($history->parent_id, $ids, true))
+            ->groupBy('parent_id');
+        $steps = $rows->reject(fn (TicketStatusHistory $history): bool => $history->parent_id !== null && in_array($history->parent_id, $ids, true))
             ->map(fn (TicketStatusHistory $history): array => [
-                'title' => match (true) {
-                    $history->kind === TicketStatusHistory::KIND_WATCHERS => __('ui.history_watchers'),
-                    $history->kind === TicketStatusHistory::KIND_APPROVAL => __('ui.history_approval'),
-                    $history->from_status === null => __('ui.history_created'),
-                    $history->to_status !== null && $history->from_status !== $history->to_status => $history->from_status->getLabel().' → '.$history->to_status->getLabel(),
-                    default => __('ui.history_note'),
-                },
-                'kind' => match (true) {
-                    $history->kind === TicketStatusHistory::KIND_WATCHERS => 'people',
-                    $history->kind === TicketStatusHistory::KIND_APPROVAL => 'approval',
-                    $history->from_status === null => 'created',
-                    $history->to_status !== null && $history->from_status !== $history->to_status => 'status',
-                    default => 'note',
-                },
-                'by' => $history->byLabel(),
-                'at' => $history->created_at,
-                'note' => $history->note,
-                'color' => '#3b82f6',
-                'order' => $history->id,
+                ...$item($history),
+                'replies' => ($replies[$history->id] ?? collect())->sortBy('id')->map(fn (TicketStatusHistory $reply): array => [...$item($reply), 'can_reply' => false])->values()->all(),
             ]);
 
         // SLA matters stay inside the team.
@@ -1077,6 +1220,7 @@ class ViewTeamTicket extends ViewRecord
                     'note' => $exemption->note,
                     'color' => '#7c3aed',
                     'order' => 0,
+                    'replies' => [],
                 ],
                 $exemption->decided_at === null ? null : [
                     'title' => __('ui.history_exemption_decided', ['status' => $exemption->status->getLabel()]),
@@ -1086,6 +1230,7 @@ class ViewTeamTicket extends ViewRecord
                     'note' => $exemption->decision_note,
                     'color' => $exemption->status === ExemptionStatusEnum::Approved ? '#16a34a' : '#dc2626',
                     'order' => 0,
+                    'replies' => [],
                 ],
             ])));
 

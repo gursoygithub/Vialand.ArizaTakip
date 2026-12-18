@@ -413,7 +413,7 @@ class TicketWorkflowService
             $ticket->hold_reason = $reason->code;
             $ticket->on_hold_since = $now;
 
-            return $this->moveTo($ticket, TaskStatusEnum::ON_HOLD, $actor, trim($reason->name.' '.($note ?? '')), $cycle,
+            return $this->moveTo($ticket, TaskStatusEnum::ON_HOLD, $actor, trim($reason->name."\n".($note ?? '')), $cycle,
                 TeamTicketEventEnum::Held, ['hold_reason' => $reason, 'note' => $note]);
         });
     }

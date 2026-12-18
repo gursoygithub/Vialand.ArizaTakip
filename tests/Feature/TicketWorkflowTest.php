@@ -357,7 +357,7 @@ class TicketWorkflowTest extends TestCase
         $this->travel(90)->minutes();
         Notification::fake();
 
-        app(TicketCommentService::class)->addComment($ticket, $this->requester, 'B kapısındaki turnike.');
+        app(TicketCommentService::class)->addComment($ticket, $this->requester, 'B kapısındaki turnike.', $ticket->currentHoldEntry()->id);
 
         $ticket->refresh();
         $this->assertSame(TaskStatusEnum::IN_PROGRESS, $ticket->status);
@@ -379,7 +379,15 @@ class TicketWorkflowTest extends TestCase
         $this->assertSame(TaskStatusEnum::ON_HOLD, $parts->fresh()->status);
 
         $asked = $this->workflow->hold($this->openAssignedAndStarted(), $this->tech1, 'awaiting_requester', 'Hangi turnike?');
-        app(TicketCommentService::class)->addComment($asked, $this->supervisor, 'Talep sahibine telefonla da sordum.');
+        $supervisorNote = app(TicketCommentService::class)->addComment($asked, $this->supervisor, 'Talep sahibine telefonla da sordum.');
+        $this->assertSame(TaskStatusEnum::ON_HOLD, $asked->fresh()->status);
+
+        // Nobody else answers for the requester, even on the question itself.
+        app(TicketCommentService::class)->addComment($asked->fresh(), $this->supervisor, 'Ben cevaplıyorum.', $asked->fresh()->currentHoldEntry()->id);
+        $this->assertSame(TaskStatusEnum::ON_HOLD, $asked->fresh()->status);
+
+        // The requester answering somebody else's note is a conversation, not the answer.
+        app(TicketCommentService::class)->addComment($asked->fresh(), $this->requester, 'Tamam, teşekkürler.', $supervisorNote->id);
         $this->assertSame(TaskStatusEnum::ON_HOLD, $asked->fresh()->status);
     }
 

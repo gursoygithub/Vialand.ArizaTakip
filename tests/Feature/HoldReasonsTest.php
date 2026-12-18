@@ -156,9 +156,16 @@ class HoldReasonsTest extends TestCase
         $reason = HoldReason::create(['name' => 'Fotoğraf bekleniyor', 'waits_for_requester' => true]);
         $ticket = $this->workflow->hold($this->started(), $this->tech, $reason, 'Arızanın fotoğrafını ekler misiniz?');
 
-        app(TicketCommentService::class)->addComment($ticket, $this->requester, 'Fotoğraf ekte.');
+        // A plain note is not the answer: the request keeps waiting.
+        app(TicketCommentService::class)->addComment($ticket, $this->requester, 'Teşekkürler, bakıyorum.');
+        $this->assertSame(TaskStatusEnum::ON_HOLD, $ticket->fresh()->status);
+
+        // "Cevap Ver": the answer goes under the question and the request goes on.
+        $question = $ticket->fresh()->currentHoldEntry();
+        $answer = app(TicketCommentService::class)->addComment($ticket->fresh(), $this->requester, 'Fotoğraf ekte.', $question->id);
 
         $this->assertSame(TaskStatusEnum::IN_PROGRESS, $ticket->fresh()->status);
+        $this->assertSame($question->id, $answer->parent_id);
     }
 
     public function test_the_hold_form_offers_active_reasons_with_their_hint(): void

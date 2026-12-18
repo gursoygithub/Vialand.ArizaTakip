@@ -47,7 +47,9 @@ class TicketActionRequest extends FormRequest
             Actions::REJECT_RESOLUTION, Actions::REOPEN, Actions::CANCEL, Actions::RELEASE, Actions::DECLINE_APPROVAL => ['reason' => ['required', ...$text]],
             Actions::APPROVE => ['note' => ['nullable', ...$text], 'escalate' => ['nullable', 'boolean']],
             Actions::OVERRIDE_APPROVAL => ['decision' => ['required', Rule::in(['approve', 'decline'])], 'reason' => ['required', ...$text], 'escalate' => ['nullable', 'boolean']],
-            Actions::COMMENT => ['note' => ['required', ...$text]],
+            // parent_id: the note answered (the hold's history_id answers the hold).
+            Actions::COMMENT => ['note' => ['required', ...$text], 'parent_id' => ['nullable', 'integer']],
+            Actions::EDIT_NOTE => ['history_id' => ['required', 'integer'], 'note' => ['required', ...$text]],
             Actions::TRANSFER => ['team_id' => ['required', 'integer'], 'reason' => ['required', ...$text]],
             Actions::REJECT => ['reason' => ['required', Rule::enum(RejectionReasonEnum::class)], 'note' => ['nullable', ...$text]],
             Actions::REQUEST_EXEMPTION => ['reason' => ['required', Rule::enum(ExemptionReasonEnum::class)], 'note' => ['required', ...$text]],
