@@ -33,6 +33,7 @@ use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
 use App\Models\TicketHold;
+use App\Models\TicketStatusHistory;
 
 /**
  * Team workflow rules from the agreement. The team runs 7/24 (no calendar)
@@ -610,6 +611,13 @@ class TicketWorkflowTest extends TestCase
         $this->assertSame(TaskStatusEnum::OPEN, $ticket->status);
         $this->assertNull($ticket->employee_id);
         $this->assertEquals(now()->addMinutes(120), $new->resolution_due_at);
+
+        // "Hareketler" tells it was a transfer, and between which teams.
+        $row = $ticket->statusHistories()->reorder('id', 'desc')->first();
+        $this->assertSame(TicketStatusHistory::KIND_TRANSFER, $row->kind);
+        $this->assertStringStartsWith($this->team->name.' → '.$target->name."\n", $row->note);
+        $this->assertFalse($row->isComment());
+
     }
 
     public function test_a_request_on_hold_can_be_transferred_and_its_hold_ends(): void

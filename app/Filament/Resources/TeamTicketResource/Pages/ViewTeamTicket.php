@@ -864,6 +864,29 @@ class ViewTeamTicket extends ViewRecord
     }
 
     /**
+     * "3. süre dönemi (2 kez başka ekibe aktarıldı)": the time starts again
+     * on a transfer or a reopening, never on "Çözülmedi".
+     */
+    private function cycleLabel(TicketSlaCycle $cycle): string
+    {
+        $earlier = TicketSlaCycle::query()
+            ->where('ticket_id', $cycle->ticket_id)
+            ->where('cycle_no', '<', $cycle->cycle_no)
+            ->get();
+        // A transfer always changes the team; a reopening keeps it.
+        $transfers = $earlier->filter(fn (TicketSlaCycle $old): bool => (int) $old->team_id !== (int) (($earlier->firstWhere('cycle_no', $old->cycle_no + 1) ?? $cycle)->team_id))->count();
+        $reopens = $earlier->count() - $transfers;
+
+        return __('ui.sla_cycle_no', [
+            'no' => $cycle->cycle_no,
+            'why' => collect([
+                $transfers > 0 ? __('ui.sla_cycle_transfers', ['count' => $transfers]) : null,
+                $reopens > 0 ? __('ui.sla_cycle_reopens', ['count' => $reopens]) : null,
+            ])->filter()->implode(', '),
+        ]);
+    }
+
+    /**
      * How often the request was marked resolved ("Çözüldü" steps).
      */
     private function resolutionCount(Ticket $ticket): int
@@ -1070,7 +1093,7 @@ class ViewTeamTicket extends ViewRecord
                 ->helperText(collect([
                     TeamTicketResource::clockLabel($clock),
                     $cycle->paused_minutes > 0 ? __('ui.sla_paused_total', ['time' => TeamTicketResource::humanMinutes($cycle->paused_minutes)]) : null,
-                    $cycle->cycle_no > 1 ? __('ui.sla_cycle_no', ['no' => $cycle->cycle_no]) : null,
+                    $cycle->cycle_no > 1 ? $this->cycleLabel($cycle) : null,
                 ])->filter()->implode(' · ')),
 
             Infolists\Components\TextEntry::make('sla_exemption')
@@ -1193,6 +1216,8 @@ class ViewTeamTicket extends ViewRecord
             'title' => match (true) {
                 $history->kind === TicketStatusHistory::KIND_WATCHERS => __('ui.history_watchers'),
                 $history->kind === TicketStatusHistory::KIND_APPROVAL => __('ui.history_approval'),
+                $history->kind === TicketStatusHistory::KIND_TRANSFER => __('ui.history_transfer'),
+                $history->kind === TicketStatusHistory::KIND_POOL => __('ui.history_pool'),
                 $history->from_status === null => __('ui.history_created'),
                 $history->to_status !== null && $history->from_status !== $history->to_status => $history->from_status->getLabel().' → '.$history->to_status->getLabel(),
                 default => __('ui.history_note'),
@@ -1200,6 +1225,7 @@ class ViewTeamTicket extends ViewRecord
             'kind' => match (true) {
                 $history->kind === TicketStatusHistory::KIND_WATCHERS => 'people',
                 $history->kind === TicketStatusHistory::KIND_APPROVAL => 'approval',
+                $history->kind === TicketStatusHistory::KIND_TRANSFER, $history->kind === TicketStatusHistory::KIND_POOL => 'status',
                 $history->from_status === null => 'created',
                 $history->to_status !== null && $history->from_status !== $history->to_status => 'status',
                 default => 'note',

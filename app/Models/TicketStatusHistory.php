@@ -18,6 +18,16 @@ class TicketStatusHistory extends Model
      */
     public const KIND_APPROVAL = 'approval';
 
+    /**
+     * Moved to another team (the note starts with "Old → New").
+     */
+    public const KIND_TRANSFER = 'transfer';
+
+    /**
+     * Back to the team's pool ("Havuza Bırak", a leaver's requests).
+     */
+    public const KIND_POOL = 'pool';
+
     // Auto-managed timestamps; only a note's text may be corrected by its
     // author for a short while (edited_at, revisions).
     public $timestamps = true;

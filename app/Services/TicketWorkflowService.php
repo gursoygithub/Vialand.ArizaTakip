@@ -772,8 +772,11 @@ class TicketWorkflowService
             $ticket->employee_id = null;
             $ticket->assigned_at = null;
 
-            return $this->moveTo($ticket, TaskStatusEnum::OPEN, $actor, $reason, $cycle,
-                TeamTicketEventEnum::Transferred, ['previous_team_id' => $old->team_id, 'note' => $reason]);
+            // Which teams it moved between, then why: "Hareketler" shows it as a transfer.
+            $teams = Team::query()->whereKey([$old->team_id, $target->id])->pluck('name', 'id');
+
+            return $this->moveTo($ticket, TaskStatusEnum::OPEN, $actor, ($teams[$old->team_id] ?? '—').' → '.$target->name."\n".$reason, $cycle,
+                TeamTicketEventEnum::Transferred, ['previous_team_id' => $old->team_id, 'note' => $reason], TicketStatusHistory::KIND_TRANSFER);
         });
     }
 
@@ -808,7 +811,7 @@ class TicketWorkflowService
             $ticket->assigned_at = null;
 
             return $this->moveTo($ticket, TaskStatusEnum::OPEN, $actor, $note, $cycle,
-                $notify ? TeamTicketEventEnum::ReturnedToPool : null, ['note' => $note]);
+                $notify ? TeamTicketEventEnum::ReturnedToPool : null, ['note' => $note], TicketStatusHistory::KIND_POOL);
         });
     }
 
@@ -1429,6 +1432,7 @@ class TicketWorkflowService
         TicketSlaCycle $cycle,
         ?TeamTicketEventEnum $event = null,
         array $context = [],
+        ?string $kind = null,
     ): Ticket {
         $from = $ticket->status;
         $ticket->status = $to;
@@ -1441,6 +1445,7 @@ class TicketWorkflowService
             'to_status' => $to->value,
             'changed_by' => $actor?->id,
             'note' => $note,
+            'kind' => $kind,
         ]);
 
         $fresh = $ticket->fresh();

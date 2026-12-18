@@ -443,7 +443,7 @@ components:
                   by: { type: string, nullable: true }
                   note: { type: string, nullable: true }
                   is_comment: { type: boolean }
-                  kind: { type: string, nullable: true, description: "watchers = kişi eklendi/çıkarıldı; boşsa durum değişikliği ya da not" }
+                  kind: { type: string, nullable: true, description: "watchers = kişi eklendi/çıkarıldı; approval = onay kademesi; transfer = başka ekibe aktarıldı (not: Eski → Yeni ekip, sonra neden); pool = havuza bırakıldı; boşsa durum değişikliği ya da not" }
                   at: { type: string, format: date-time }
             attachments:
               type: array

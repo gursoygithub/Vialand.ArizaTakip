@@ -745,5 +745,25 @@ class TeamTicketScreensTest extends TestCase
             ->assertSee('Kartuş da değişti.')
             ->assertSee(__('ui.earlier_resolutions', ['count' => 2]));
     }
+
+    public function test_the_sla_says_why_its_time_started_again(): void
+    {
+        $other = Team::factory()->create(['ticket_type_id' => $this->type->id, 'supervisor_employee_id' => $this->supervisor->employee->id]);
+        $ticket = $this->openTicket();
+        $workflow = app(TicketWorkflowService::class);
+        $ticket = $workflow->transfer($ticket, $other, $this->supervisor, 'Diğer ekibin işi.');
+        $ticket = $workflow->transfer($ticket, $this->team, $this->supervisor, 'Geri geldi.');
+
+        // Sent back while still "Açık": a transfer row, not a note.
+        $row = $ticket->statusHistories()->reorder('id', 'desc')->first();
+        $this->assertSame(TaskStatusEnum::OPEN, $row->from_status);
+        $this->assertSame(TaskStatusEnum::OPEN, $row->to_status);
+        $this->assertFalse($row->isComment());
+
+        $this->actingAs($this->supervisor);
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()
+            ->assertSee(__('ui.sla_cycle_no', ['no' => 3, 'why' => __('ui.sla_cycle_transfers', ['count' => 2])]))
+            ->assertSee(__('ui.history_transfer'));
+    }
 }
 

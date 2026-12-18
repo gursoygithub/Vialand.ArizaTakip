@@ -438,7 +438,7 @@ Onay beklerken geri çekilen talep onaycıya yalnızca e-posta ve panel zili ile
 
 Uyarı eşiği panelden ayarlanır (varsayılan %80); uygulamada sabit yazmayın, `sla.tone` = `warning` aynı eşiği izler.
 
-Geçmişte (`history[]`) `kind` = `watchers` olan satırlar kişi ekleme/çıkarmadır, not değildir (`is_comment` = `false`).
+Geçmişte (`history[]`) `kind`: `watchers` kişi ekleme/çıkarma, `approval` onay kademesi, `transfer` başka ekibe aktarma (notun ilk satırı "Eski ekip → Yeni ekip", sonrası neden), `pool` havuza bırakma (18.12). Bunlar not değildir (`is_comment` = `false`).
 
 Bekleme nedenleri panelden yönetilir; listeyi uygulamada sabit yazmayın, her açılışta `lookups.hold_reasons`'tan alın. Mevcut kodlar (`awaiting_parts` vb.) değişmedi.
 
