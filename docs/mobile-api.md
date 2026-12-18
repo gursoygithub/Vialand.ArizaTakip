@@ -146,6 +146,23 @@ Durum değerleri: 10 Açık, 11 Atandı, 12 Devam Ediyor, 13 Çözüldü, 14 Kap
 
 İş bitince değiştirdiğin dosyaları ve yukarıdaki listeyi maddeler halinde raporla; doğrulayamadığın maddeyi açıkça belirt.
 
+### 0.6 Güncelleme talimatı (17–18.12.2026)
+
+> 0.1–0.5 yapıldıysa bu bölüm yeni özellikleri ekler. Uygulama bu maddeleri tamamladığında **her istekte** `X-Client-Features: steps-v2` başlığını göndermeye başlar; başlık gönderilmeden önceki davranış değişmez (3. bölümdeki "Güncellenmemiş uygulama" notu). Ayrıntılar 3. bölümde, aşağıda yalnızca ne yapılacağı var.
+
+1. **Konu (`title`).** Talep formunda açıklamanın üstüne "Konu" alanı (zorunlu yapın, en fazla 150 karakter) ve `POST /tickets` ile `title` gönderin. Listede talep numarasının altında, detayda başlık olarak `title` gösterin (null olabilir: eski talepler). Arama konu üzerinde de çalışır.
+2. **Yönetici onayı.** Durum 18 (Onay Bekliyor) ve detaydaki `approval` kademelerini gösterin; `actions` içinde `approve` / `decline_approval` / `override_approval` gelirse butonlarını koyun. Talep formunda `/me` → `approvers` ile "Bu talep onaya gider: …" satırı ve isteğe bağlı `request_approval` kutusu.
+3. **Yöneticimi bilgilendir.** `/me` → `managers` doluysa formda kutu; işaretliyse `notify_manager: true`.
+4. **Havuza Bırak** (`release`, gerekçe zorunlu) ve **Bilgilendirilecek Kişi Ekle / Çıkar** (`add_watchers`, `remove_watcher`). Çıkar listesinde yalnızca `watchers[].can_remove` true olanları gösterin.
+5. **Beklet.** Nedenler `lookups.hold_reasons`'tan (sabit liste yazmayın); not zorunlu; `note_hint` doluysa alanın altında gösterin.
+6. **Cevap Ver.** Detayda `hold.waits_for_requester` true ise soruyu (`hold.note`) ekranın üstünde belirgin bir bantta gösterin. `hold.can_answer` true ise (yalnızca talep sahibi) bantta ve ekranın altında sabit duran bir **Cevap Ver** butonu olsun: `comment` + `parent_id` = `hold.history_id`. Talep o zaman devam eder; düz not devam ettirmez (not kutusunun altına bunu yazın).
+7. **Notlar konuşma.** `history[]` içinde `parent_id` dolu olanları o notun altında içeriden gösterin (tek seviye). `can_reply` true olan notta **Yanıtla** (`comment` + `parent_id` = o notun `id`); `can_edit` true olan notta **Düzenle** (`edit_note`, `history_id` + `note`); `edited_at` doluysa "(düzenlendi)".
+8. **Geçmiş satır türleri.** `kind`: `transfer` → "Başka ekibe aktarıldı" (notun ilk satırı "Eski ekip → Yeni ekip"), `pool` → "Havuza bırakıldı", `watchers` → kişi eklendi/çıkarıldı, `approval` → onay kademesi. Bunlar balon değil durum satırıdır.
+9. **Ekip gördü.** Detaydaki `seen_by_team_at` doluysa talep sahibine "Ekip gördü · {saat}", null ise "Ekip henüz görmedi" (durum 18 iken göstermeyin).
+10. **Çözüm notu.** `resolution_notes` yalnızca Çözüldü / Kapatıldı iken dolu gelir; null ise göstermeyin. `topic` artık "Kategori" diye etiketlenmeli ("Konu" `title`'dır).
+
+**Bitti sayılması için:** başlık gönderilince 1–10 çalışıyor; başlık kaldırılınca uygulama eskisi gibi çalışıyor; bilgi beklenen talepte düz not talebi devam ettirmiyor, Cevap Ver ettiriyor; başkasının eklediği CC kişisi, `can_remove` false iken çıkarma listesinde yok.
+
 ## 1. Kimlik
 
 Her istekte GYS mobil girişinin verdiği token gönderilir:
@@ -199,7 +216,7 @@ Ayrı bir giriş ya da kayıt yoktur. Kişi token'daki TC ile bulunur. `401` gel
 
 `managers`: kişinin İK'daki yöneticileri ("Yöneticimi bilgilendir" için). Boşsa talep formunda bu kutuyu göstermeyin; doluysa kutunun altında isimleri yazın.
 
-`approvers`: talebi onaya giderse kimin onaylayacağı, kademe kademe: `[{ level: 1, source: "hr", names: ["AYŞE ŞEF"] }, { level: 2, ... }]`. `source` = `hr` (İK'daki yönetici), `fallback` (yönetici bulunamadı, yedek onaycı), `admin` (sistem yöneticisi). Hangi kademenin gerektiği tipin `approval_levels` değeri ve seçilen konunun `form_fields[].approval_options_0/1/2` listelerinden çıkar: konu bir listede varsa o kademe, yoksa tipin değeri. Formda bunu gösterin: "Bu talep ekibe gitmeden önce onaya gider: AYŞE ŞEF → MEHMET DİREKTÖR".
+`approvers`: talebi onaya giderse kimin onaylayacağı, kademe kademe: `[{ level: 1, source: "hr", names: ["AYŞE ŞEF"] }, { level: 2, ... }]`. `source` = `hr` (İK'daki yönetici), `fallback` (yönetici bulunamadı, yedek onaycı), `admin` (sistem yöneticisi). Hangi kademenin gerektiği tipin `approval_levels` değeri ve ek alanda seçilen seçeneğin `form_fields[].approval_options_0/1/2` listelerinden çıkar: seçenek bir listede varsa o kademe, yoksa tipin değeri. Formda bunu gösterin: "Bu talep ekibe gitmeden önce onaya gider: AYŞE ŞEF → MEHMET DİREKTÖR".
 
 - `create_requests` false ise "Talep Aç" butonunu gizleyin.
 - `tabs` kişiye göre değişir: olası anahtarlar `assigned`, `team`, `supervised`, `created`, `watching`, `all`. Listede ne geldiyse onu gösterin.
@@ -330,7 +347,7 @@ Kişinin göremediği bir talep `404` döner.
 | `custom_fields[<key>]` | alana göre | `form_fields[].required` olanlar zorunlu |
 | `watchers[]` | tipe göre | CC kişileri (`/watcher-candidates`); `cc_required` ise en az bir kişi (`notify_manager` ile eklenen yönetici de sayılır) |
 | `notify_manager` | – | `true`: `/me` içindeki `managers` talebe CC olarak eklenir |
-| `request_approval` | – | `true`: konu onay istemese de talep önce yöneticinin onayına gider (kural onay istiyorsa zaten gider; azaltılamaz) |
+| `request_approval` | – | `true`: seçimler onay istemese de talep önce yöneticinin onayına gider (kural onay istiyorsa zaten gider; azaltılamaz) |
 | `attachments[]` | – | En fazla 5 dosya: jpeg, png, webp, pdf; her biri en fazla 10 MB |
 
 Uygulama göndermeden önce kısa bir onay göstersin (ekip, öncelik, bilgilendirilecekler); panel de böyle yapıyor, çünkü talep açılınca ekibin süresi başlar.
@@ -365,7 +382,7 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 
 `action`, detaydaki `actions` listesinden biridir:
 
-> **Güncellenmemiş uygulama (başlık yok):** sunucu 17.12.2026 öncesi davranışı korur: `actions` yalnızca eski adımlar; `hold` için `note` boş gelebilir (geçmişe "Mobil uygulamadan; not girilmedi." yazılır); "Onay Bekliyor" (18) durumu listelerde ve `lookups.statuses`'ta yoktur, `/me` sekmelerinde onay sekmeleri yoktur; bir talep yine de 18 ise `status` `{ value: 10, label: "Onay Bekliyor" }` gelir; `sla.state` hiç `idle` olmaz (`paused` + açıklayıcı `label`).
+> **Güncellenmemiş uygulama (başlık yok):** sunucu 17.12.2026 öncesi davranışı korur: `actions` yalnızca eski adımlar; `hold` için `note` boş gelebilir (geçmişe "Mobil uygulamadan; not girilmedi." yazılır); "Onay Bekliyor" (18) durumu listelerde ve `lookups.statuses`'ta yoktur, `/me` sekmelerinde onay sekmeleri yoktur; bir talep yine de 18 ise `status` `{ value: 10, label: "Onay Bekliyor" }` gelir; `sla.state` hiç `idle` olmaz (`paused` + açıklayıcı `label`). Talep sahibinden bilgi beklenirken talep sahibinin yazdığı her not bekleyen soruya cevap sayılır (yeni uygulamada yalnızca Cevap Ver).
 >
 > **Yeni adımlar için başlık:** `add_watchers`, `remove_watcher`, `release`, `approve`, `decline_approval`, `override_approval` adımları ancak istekte `X-Client-Features: steps-v2` başlığı varsa `actions` listesinde gelir. Başlık yoksa uygulama yalnızca eski adımları görür; güncellenmemiş uygulama tanımadığı bir adımla karşılaşmaz. Bu adımları ekleyince başlığı gönderin.
 
@@ -376,22 +393,22 @@ Sadece kişinin yapabildiği adımların seçeneklerini döner:
 | `start_work` | İşleme Al | – |
 | `hold` | Beklet | `reason` ✔ (`lookups.hold_reasons[].value`), `note` ✔ (neyin beklendiği; `note_hint` doluysa alanın altında gösterin) |
 | `resume` | Devam Et | – |
-| `resolve` | Çözüldü | `note` ✔, `topic_id` (`topic_required` ise ✔; liste talep tipine göre gelir), `area_id`, `sub_area_id` |
+| `resolve` | Çözüldü | `note` ✔, `topic_id` = çözüm **kategorisi** (`topic_required` ise ✔; liste talep tipine göre gelir), `area_id`, `sub_area_id` |
 | `confirm` | Onayla | `satisfaction` (1–5, isteğe bağlı), `comment` (puan 1 ya da 2 ise ✔) |
 | `reject_resolution` | Çözümü Reddet | `reason` ✔ |
 | `reopen` | Yeniden Aç | `reason` ✔ |
 | `comment` | Not Ekle; `parent_id` ile bir notun altına cevap (Yanıtla). **Cevap Ver:** talep sahibinden bilgi beklenirken `parent_id` = `hold.history_id` gönderilirse talep kendiliğinden Devam Ediyor olur. `steps-v2` başlığı olmayan (eski) uygulamada talep sahibinin her notu bu cevap sayılır (18.12) | `note` ✔, `parent_id` |
 | `edit_note` | Kendi notunu düzelt (yazdıktan sonra 15 dakika, cevap yazılmadıysa; hangi notun düzeltilebileceğini `history[].can_edit` söyler; `actions` listesinde çıkmaz) | `history_id` ✔, `note` ✔ |
-| `transfer` | Aktar | `team_id` ✔ (`options.transfer_teams`), `reason` ✔ |
+| `transfer` | Aktar (ekip amiri, "Başka ekibe aktarma" vekili ya da sistem yöneticisi; Açık, Atandı, Devam Ediyor ya da Beklemede iken; beklemede aktarılınca bekleme biter) | `team_id` ✔ (`options.transfer_teams`), `reason` ✔ |
 | `reject` | Reddet | `reason` ✔ (`rejection_reasons`), `note` |
 | `request_exemption` | SLA Muafiyeti İste | `reason` ✔ (`exemption_reasons`), `note` ✔ |
 | `cancel` | İptal Et | `reason` ✔ |
 | `approve` | Onayla (onaycı ya da vekili) | `note` – , `escalate` – (true: 1. kademe onaycı talebi üst onaya da gönderir) |
 | `decline_approval` | Reddet (onaycı ya da vekili) | `reason` ✔ |
 | `override_approval` | Onaycı adına karar ver ("Yönetici müdahalesi" yetkisi) | `decision` ✔ (`approve` / `decline`), `reason` ✔, `escalate` – |
-| `release` | Havuza Bırak (talebi tutan kişi ya da amir; Atandı veya Devam Ediyor iken) | `reason` ✔ |
+| `release` | Havuza Bırak (talebi tutan kişi, ekip amiri, "Atama ve devretme" vekili ya da sistem yöneticisi; Atandı veya Devam Ediyor iken) | `reason` ✔ |
 | `add_watchers` | Bilgilendirilecek Kişi Ekle (talep sonuçlanmadan: talep sahibi, ekip amiri, sistem yöneticisi ve talebi üzerinde tutan kişi; vekalet bu hakkı vermez) | `watchers[]` (`/watcher-candidates`), `notify_manager` (yalnızca talep sahibi: `/me` içindeki `managers` eklenir); en az biri ✔ |
-| `remove_watcher` | Bilgilendirilecek Kişiyi Çıkar (talep sahibi, amir, sistem yöneticisi herkesi; talebi tutan kişi yalnızca kendi eklediklerini) | `employee_id` ✔ (`watchers` içinde `can_remove` olan); | CC zorunlu tipte son kişi çıkarılamaz |
+| `remove_watcher` | Bilgilendirilecek Kişiyi Çıkar (talep sahibi, amir, sistem yöneticisi herkesi; talebi tutan kişi yalnızca kendi eklediklerini) | `employee_id` ✔ (`watchers` içinde `can_remove` olan); CC zorunlu tipte son kişi çıkarılamaz |
 
 Yanıt:
 
@@ -427,7 +444,7 @@ Gelen bildirimin `data` alanı (tüm değerler metindir):
 | `opened`, `transferred`, `returned_to_pool` | Amir | Yeni / aktarılan / havuza dönen talep |
 | `assigned`, `resolution_rejected`, `reopened` | Sorumlu (yeniden açılanda sorumlu yoksa amir) | Atandı / çözüm kabul edilmedi / yeniden açıldı |
 | `held`, `resolved`, `rejected`, `cancelled` | Talep sahibi | Bilgi bekleniyor / çözüldü / reddedildi / iptal |
-| `requester_replied` | Sorumlu | "Talep sahibinden bilgi bekleniyor" ile beklettiği talebe talep sahibi not yazdı; talep kendiliğinden devam ediyor |
+| `requester_replied` | Sorumlu | "Talep sahibinden bilgi bekleniyor" ile beklettiği talebe talep sahibi Cevap Ver ile cevap verdi (eski uygulamada: herhangi bir not yazdı); talep kendiliğinden devam ediyor |
 | `comment` | Talebin ilgilileri | Yeni not |
 | `watcher_added` | Talebe eklenen kişi | Bilgi verilecek kişi olarak eklendi |
 | `approval_requested`, `approval_reminder` | Onaycı (ve vekili) | Onayını bekleyen talep / bir iş günü sonra günlük hatırlatma |
