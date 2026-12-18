@@ -141,6 +141,7 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
     public static function form(Form $form): Form
     {
         return $form
+            ->columns(['default' => 1, 'lg' => 3])
             ->schema([
                 Forms\Components\Placeholder::make('own_email_warning')
                     ->hiddenLabel()
@@ -148,160 +149,212 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                     ->visible(fn (): bool => CompanyEmail::ownWarning(auth()->user()) !== null)
                     ->columnSpanFull(),
 
-                Forms\Components\Section::make(__('ui.request_type_step'))
-                    ->icon('heroicon-o-rectangle-stack')
-                    ->schema([
-                        Forms\Components\ToggleButtons::make('ticket_type_id')
-                            ->hiddenLabel()
-                            ->options(fn (): array => TicketType::active()->ordered()->pluck('name', 'id')->all())
-                            ->icons(fn (): array => TicketType::active()->pluck('icon', 'id')->filter()->all())
-                            ->colors(fn (): array => TicketType::active()->pluck('color', 'id')->filter()->all())
-                            ->inline()
-                            ->required()
-                            ->live()
-                            ->afterStateUpdated(function (Set $set, mixed $state): void {
-                                $set('team_id', null);
-                                $set('custom_fields', self::blankCustomFields($state));
-                                $set('area_id', null);
-                                $set('sub_area_id', null);
-                            })
-                            ->validationMessages(['required' => __('ui.request_type_required')]),
-                    ]),
+                Forms\Components\Group::make(self::createSections())
+                    ->columnSpan(['default' => 1, 'lg' => 2]),
 
-                Forms\Components\Section::make(__('ui.request_team_step'))
-                    ->icon('heroicon-o-user-group')
-                    ->columns(2)
-                    ->visible(fn (Get $get): bool => filled($get('ticket_type_id')))
-                    ->schema([
-                        Forms\Components\Select::make('team_id')
-                            ->label(__('ui.team'))
-                            ->options(fn (Get $get): array => Team::query()
-                                ->active()
-                                ->where('ticket_type_id', $get('ticket_type_id'))
-                                ->orderBy('name')
-                                ->pluck('name', 'id')
-                                ->all())
-                            ->helperText(fn (Get $get): ?string => self::teamHint($get('team_id')))
-                            ->required()
-                            ->live()
-                            ->native(false)
-                            ->validationMessages(['required' => __('ui.request_team_required')]),
-
-                        Forms\Components\ToggleButtons::make('priority')
-                            ->label(__('ui.priority'))
-                            ->options(TaskPriorityEnum::class)
-                            ->default(TaskPriorityEnum::Medium->value)
-                            ->inline()
-                            ->required(),
-
-                        Forms\Components\Placeholder::make('sla_preview')
-                            ->label(__('ui.sla_targets'))
-                            ->visible(fn (Get $get): bool => filled($get('team_id')))
-                            ->content(fn (Get $get): ?HtmlString => self::slaPreview($get('team_id'), $get('priority')))
-                            ->columnSpanFull(),
-                    ]),
-
-                Forms\Components\Section::make(__('ui.location'))
-                    ->icon('heroicon-o-map-pin')
-                    ->columns(2)
-                    ->visible(fn (Get $get): bool => self::locationRequirement($get('ticket_type_id')) !== LocationRequirementEnum::Hidden
-                        && filled($get('ticket_type_id')))
-                    ->schema([
-                        Forms\Components\Select::make('area_id')
-                            ->label(__('ui.area'))
-                            ->options(fn (): array => AreaOptions::grouped(auth()->user()?->employee?->company_id))
-                            ->searchable()
-                            ->live()
-                            ->afterStateUpdated(fn (Set $set) => $set('sub_area_id', null))
-                            ->required(fn (Get $get): bool => self::locationRequirement($get('ticket_type_id')) === LocationRequirementEnum::Required),
-
-                        Forms\Components\Select::make('sub_area_id')
-                            ->label(__('ui.sub_area'))
-                            ->options(fn (Get $get): array => $get('area_id')
-                                ? SubArea::where('area_id', $get('area_id'))->orderBy('name')->pluck('name', 'id')->all()
-                                : [])
-                            ->searchable()
-                            ->required(fn (Get $get): bool => self::locationRequirement($get('ticket_type_id')) === LocationRequirementEnum::Required),
-                    ]),
-
-                Forms\Components\Section::make(__('ui.request_details_step'))
-                    ->icon('heroicon-o-document-text')
-                    ->visible(fn (Get $get): bool => filled($get('ticket_type_id')))
-                    ->schema([
-                        Forms\Components\Group::make()
-                            ->statePath('custom_fields')
-                            ->columns(2)
-                            ->schema(fn (Get $get): array => self::customFieldComponents($get('ticket_type_id'))),
-
-                        // No attachFiles: the editor would put files on a public
-                        // URL; they belong in the attachments field below.
-                        Forms\Components\RichEditor::make('description')
-                            ->label(__('ui.description'))
-                            ->helperText(__('ui.request_description_help'))
-                            ->toolbarButtons(['bold', 'italic', 'underline', 'strike', 'link', 'bulletList', 'orderedList', 'h3', 'blockquote', 'undo', 'redo'])
-                            ->required()
-                            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                                if (mb_strlen(RichText::plain($value)) < 10) {
-                                    $fail(__('ui.request_description_short'));
-                                } elseif (strlen((string) $value) > 50000) {
-                                    $fail(__('ui.request_description_long'));
-                                }
-                            }),
-
-                        Forms\Components\Select::make('watchers')
-                            ->label(__('ui.watchers'))
-                            ->helperText(__('ui.watchers_help'))
-                            ->multiple()
-                            ->searchable()
-                            ->getSearchResultsUsing(fn (string $search): array => self::watcherCandidates()
-                                ->where(fn (Builder $query) => $query->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))
-                                ->limit(30)
-                                ->get()
-                                ->mapWithKeys(fn (Employee $employee): array => [$employee->id => TeamResource::employeeLabel($employee)])
-                                ->all())
-                            ->getOptionLabelsUsing(fn (array $values): array => Employee::with('company')->whereKey($values)->get()
-                                ->mapWithKeys(fn (Employee $employee): array => [$employee->id => TeamResource::employeeLabel($employee)])
-                                ->all())
-                            ->required(fn (Get $get, Component $livewire): bool => ! ($get('notify_manager') && self::requesterManagers($livewire)['reachable']->isNotEmpty())
-                                && (bool) TicketType::find($get('ticket_type_id'))?->requiresWatchers((array) $get('custom_fields')))
-                            ->validationMessages(['required' => __('ui.workflow_watchers_required')])
-                            ->columnSpanFull(),
-
-                        Forms\Components\Checkbox::make('notify_manager')
-                            ->label(__('ui.notify_manager'))
-                            ->helperText(fn (Component $livewire): string => self::notifyManagerHint(self::requesterManagers($livewire)))
-                            ->visible(fn (Component $livewire): bool => self::requesterManagers($livewire)['reachable']->isNotEmpty())
-                            ->live()
-                            ->columnSpanFull(),
-
-                        // The rule's approval, or the one the requester may ask for.
-                        Forms\Components\Checkbox::make('request_approval')
-                            ->label(__('ui.request_approval'))
-                            ->helperText(__('ui.request_approval_help'))
-                            ->visible(fn (Get $get): bool => filled($get('team_id')) && self::approvalLevels($get) === 0)
-                            ->live()
-                            ->columnSpanFull(),
-
-                        Forms\Components\Placeholder::make('approval_preview')
-                            ->hiddenLabel()
-                            ->visible(fn (Get $get): bool => filled($get('team_id')) && self::approvalLevels($get, (bool) $get('request_approval')) > 0)
-                            ->content(fn (Get $get): HtmlString => self::approvalPreview(self::approvalLevels($get, (bool) $get('request_approval'))))
-                            ->columnSpanFull(),
-
-                        Forms\Components\SpatieMediaLibraryFileUpload::make('task_attachments')
-                            ->label(__('ui.images'))
-                            ->collection('task_attachments')
-                            ->multiple()
-                            ->maxFiles(5)
-                            ->maxSize(10240)
-                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
-                            ->panelLayout('grid')
-                            ->imagePreviewHeight('140')
-                            ->openable()
-                            ->helperText(__('ui.attachments_help'))
-                            ->columnSpanFull(),
-                    ]),
+                // What the request will be, built up while the form is filled.
+                Forms\Components\Group::make([
+                    Forms\Components\Section::make(__('ui.request_summary'))
+                        ->icon('heroicon-o-clipboard-document-check')
+                        ->schema([
+                            Forms\Components\Placeholder::make('request_summary')
+                                ->hiddenLabel()
+                                ->content(fn (Get $get, Component $livewire): HtmlString => self::createSummary($get, $livewire)),
+                        ]),
+                ])
+                    ->columnSpan(1)
+                    ->extraAttributes(['style' => 'position:sticky;top:5.5rem;align-self:start;']),
             ]);
+    }
+
+    /**
+     * The steps of the create form, numbered in the order they are filled.
+     *
+     * @return array<int, Forms\Components\Component>
+     */
+    private static function createSections(): array
+    {
+        return [
+            Forms\Components\Section::make('1 · '.__('ui.request_type_step'))
+                ->icon('heroicon-o-rectangle-stack')
+                ->schema([
+                    Forms\Components\ToggleButtons::make('ticket_type_id')
+                        ->hiddenLabel()
+                        ->options(fn (): array => TicketType::active()->ordered()->pluck('name', 'id')->all())
+                        ->icons(fn (): array => TicketType::active()->pluck('icon', 'id')->filter()->all())
+                        ->colors(fn (): array => TicketType::active()->pluck('color', 'id')->filter()->all())
+                        ->inline()
+                        ->required()
+                        ->live()
+                        ->afterStateUpdated(function (Set $set, mixed $state): void {
+                            $set('team_id', null);
+                            $set('custom_fields', self::blankCustomFields($state));
+                            $set('area_id', null);
+                            $set('sub_area_id', null);
+                        })
+                        ->validationMessages(['required' => __('ui.request_type_required')]),
+                ]),
+
+            Forms\Components\Section::make('2 · '.__('ui.request_team_step'))
+                ->icon('heroicon-o-user-group')
+                ->columns(2)
+                ->visible(fn (Get $get): bool => filled($get('ticket_type_id')))
+                ->schema([
+                    Forms\Components\Select::make('team_id')
+                        ->label(__('ui.team'))
+                        ->options(fn (Get $get): array => Team::query()
+                            ->active()
+                            ->where('ticket_type_id', $get('ticket_type_id'))
+                            ->orderBy('name')
+                            ->pluck('name', 'id')
+                            ->all())
+                        ->helperText(fn (Get $get): ?string => self::teamHint($get('team_id')))
+                        ->required()
+                        ->live()
+                        ->native(false)
+                        ->validationMessages(['required' => __('ui.request_team_required')]),
+
+                    Forms\Components\ToggleButtons::make('priority')
+                        ->label(__('ui.priority'))
+                        ->options(TaskPriorityEnum::class)
+                        ->default(TaskPriorityEnum::Medium->value)
+                        ->grouped()
+                        ->live()
+                        ->required(),
+
+                ]),
+
+            Forms\Components\Section::make(fn (Get $get): string => '3 · '.__('ui.location'))
+                ->icon('heroicon-o-map-pin')
+                ->columns(2)
+                ->visible(fn (Get $get): bool => self::locationRequirement($get('ticket_type_id')) !== LocationRequirementEnum::Hidden
+                    && filled($get('ticket_type_id')))
+                ->schema([
+                    Forms\Components\Select::make('area_id')
+                        ->label(__('ui.area'))
+                        ->options(fn (): array => AreaOptions::grouped(auth()->user()?->employee?->company_id))
+                        ->searchable()
+                        ->live()
+                        ->afterStateUpdated(fn (Set $set) => $set('sub_area_id', null))
+                        ->required(fn (Get $get): bool => self::locationRequirement($get('ticket_type_id')) === LocationRequirementEnum::Required),
+
+                    Forms\Components\Select::make('sub_area_id')
+                        ->label(__('ui.sub_area'))
+                        ->options(fn (Get $get): array => $get('area_id')
+                            ? SubArea::where('area_id', $get('area_id'))->orderBy('name')->pluck('name', 'id')->all()
+                            : [])
+                        ->searchable()
+                        ->required(fn (Get $get): bool => self::locationRequirement($get('ticket_type_id')) === LocationRequirementEnum::Required),
+                ]),
+
+            Forms\Components\Section::make(fn (Get $get): string => (self::locationRequirement($get('ticket_type_id')) === LocationRequirementEnum::Hidden ? '3' : '4').' · '.__('ui.request_details_step'))
+                ->icon('heroicon-o-document-text')
+                ->visible(fn (Get $get): bool => filled($get('ticket_type_id')))
+                ->schema([
+                    Forms\Components\Group::make()
+                        ->statePath('custom_fields')
+                        ->columns(['default' => 1, 'md' => 6])
+                        ->schema(fn (Get $get): array => self::customFieldComponents($get('ticket_type_id'))),
+
+                    // No attachFiles: the editor would put files on a public
+                    // URL; they belong in the attachments field below.
+                    Forms\Components\RichEditor::make('description')
+                        ->label(__('ui.description'))
+                        ->helperText(__('ui.request_description_help'))
+                        ->toolbarButtons(['bold', 'italic', 'underline', 'strike', 'link', 'bulletList', 'orderedList', 'h3', 'blockquote', 'undo', 'redo'])
+                        ->required()
+                        ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                            if (mb_strlen(RichText::plain($value)) < 10) {
+                                $fail(__('ui.request_description_short'));
+                            } elseif (strlen((string) $value) > 50000) {
+                                $fail(__('ui.request_description_long'));
+                            }
+                        }),
+
+                    Forms\Components\Select::make('watchers')
+                        ->label(__('ui.watchers'))
+                        ->helperText(__('ui.watchers_help'))
+                        ->multiple()
+                        ->searchable()
+                        ->getSearchResultsUsing(fn (string $search): array => self::watcherCandidates()
+                            ->where(fn (Builder $query) => $query->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))
+                            ->limit(30)
+                            ->get()
+                            ->mapWithKeys(fn (Employee $employee): array => [$employee->id => TeamResource::employeeLabel($employee)])
+                            ->all())
+                        ->getOptionLabelsUsing(fn (array $values): array => Employee::with('company')->whereKey($values)->get()
+                            ->mapWithKeys(fn (Employee $employee): array => [$employee->id => TeamResource::employeeLabel($employee)])
+                            ->all())
+                        ->required(fn (Get $get, Component $livewire): bool => ! ($get('notify_manager') && self::requesterManagers($livewire)['reachable']->isNotEmpty())
+                            && (bool) TicketType::find($get('ticket_type_id'))?->requiresWatchers((array) $get('custom_fields')))
+                        ->validationMessages(['required' => __('ui.workflow_watchers_required')])
+                        ->live()
+                        ->columnSpanFull(),
+
+                    Forms\Components\Checkbox::make('notify_manager')
+                        ->label(__('ui.notify_manager'))
+                        ->helperText(fn (Component $livewire): string => self::notifyManagerHint(self::requesterManagers($livewire)))
+                        ->visible(fn (Component $livewire): bool => self::requesterManagers($livewire)['reachable']->isNotEmpty())
+                        ->live()
+                        ->columnSpanFull(),
+
+                    // The rule's approval, or the one the requester may ask for.
+                    Forms\Components\Checkbox::make('request_approval')
+                        ->label(__('ui.request_approval'))
+                        ->helperText(__('ui.request_approval_help'))
+                        ->visible(fn (Get $get): bool => filled($get('team_id')) && self::approvalLevels($get) === 0)
+                        ->live()
+                        ->columnSpanFull(),
+
+                    Forms\Components\Placeholder::make('approval_preview')
+                        ->hiddenLabel()
+                        ->visible(fn (Get $get): bool => filled($get('team_id')) && self::approvalLevels($get, (bool) $get('request_approval')) > 0)
+                        ->content(fn (Get $get): HtmlString => self::approvalPreview(self::approvalLevels($get, (bool) $get('request_approval'))))
+                        ->columnSpanFull(),
+
+                    Forms\Components\SpatieMediaLibraryFileUpload::make('task_attachments')
+                        ->label(__('ui.images'))
+                        ->collection('task_attachments')
+                        ->multiple()
+                        ->maxFiles(5)
+                        ->maxSize(10240)
+                        ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
+                        ->panelLayout('grid')
+                        ->imagePreviewHeight('140')
+                        ->openable()
+                        ->helperText(__('ui.attachments_help'))
+                        ->columnSpanFull(),
+                ]),
+        ];
+    }
+
+    /**
+     * The live card beside the create form: type, team and its supervisor,
+     * priority, SLA targets, approval and who will be informed.
+     */
+    public static function createSummary(Get $get, Component $livewire): HtmlString
+    {
+        $type = filled($get('ticket_type_id')) ? TicketType::find($get('ticket_type_id')) : null;
+        $team = filled($get('team_id')) ? Team::query()->with(['supervisor', 'slaPolicies', 'workCalendar'])->find($get('team_id')) : null;
+        $priorityState = $get('priority');
+        $priority = $priorityState instanceof TaskPriorityEnum ? $priorityState : TaskPriorityEnum::tryFrom((int) $priorityState);
+        $policy = $team && $priority ? $team->slaPolicyFor($priority) : null;
+        $levels = $team ? self::approvalLevels($get, (bool) $get('request_approval')) : 0;
+        $informed = count((array) $get('watchers'))
+            + ($get('notify_manager') ? self::requesterManagers($livewire)['reachable']->count() : 0);
+
+        return new HtmlString(view('filament.partials.request-create-summary', [
+            'type' => $type,
+            'team' => $team,
+            'priority' => $priority,
+            'policy' => $policy ? [
+                'response' => self::humanMinutes($policy->response_minutes),
+                'resolution' => self::humanMinutes($policy->resolution_minutes),
+                'clock' => self::clockLabel($team->clock()),
+            ] : null,
+            'levels' => $levels,
+            'informed' => $informed,
+        ])->render());
     }
 
     /**
@@ -317,8 +370,17 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
 
         $fields = TicketType::find($ticketTypeId)?->form_fields ?? [];
 
+        // One field fills the row, two share it, four make two rows of two,
+        // otherwise three a row. Long texts always take the whole row.
+        $short = collect($fields)->reject(fn (array $field): bool => ($field['type'] ?? null) === FormFieldTypeEnum::Textarea->value)->count();
+        $span = match (true) {
+            $short <= 1 => 6,
+            $short === 2, $short === 4 => 3,
+            default => 2,
+        };
+
         return collect($fields)
-            ->map(function (array $field): ?Forms\Components\Component {
+            ->map(function (array $field) use ($span): ?Forms\Components\Component {
                 $type = FormFieldTypeEnum::tryFrom($field['type'] ?? '');
 
                 $component = match ($type) {
@@ -336,7 +398,8 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                 };
 
                 return $component
-                    ?->label($field['label'])
+                    ?->columnSpan($type === FormFieldTypeEnum::Textarea ? 'full' : ['default' => 1, 'md' => $span])
+                    ->label($field['label'])
                     ->required((bool) ($field['required'] ?? false) && $type !== FormFieldTypeEnum::Checkbox)
                     ->helperText($field['help'] ?? null);
             })
@@ -464,23 +527,6 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
 
         return __('ui.request_team_hint', ['name' => TeamResource::employeeLabel($team->supervisor)])
             .($nobodyAtWork ? ' · '.__('ui.request_team_nobody_at_work') : '');
-    }
-
-    private static function slaPreview(mixed $teamId, mixed $priority): ?HtmlString
-    {
-        $team = $teamId ? Team::with('slaPolicies', 'workCalendar')->find($teamId) : null;
-        $priority = $priority instanceof TaskPriorityEnum ? $priority : TaskPriorityEnum::tryFrom((int) $priority);
-        $policy = $team && $priority ? $team->slaPolicyFor($priority) : null;
-
-        if (! $policy) {
-            return null;
-        }
-
-        return new HtmlString(e(__('ui.request_sla_preview', [
-            'response' => self::humanMinutes($policy->response_minutes),
-            'resolution' => self::humanMinutes($policy->resolution_minutes),
-            'calendar' => self::clockLabel($team->clock()),
-        ])));
     }
 
     public static function humanMinutes(int $minutes): string

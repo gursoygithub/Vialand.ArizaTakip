@@ -652,9 +652,11 @@ class ViewTeamTicket extends ViewRecord
                                 // A one-line request is already the title above.
                                 ->visible($this->descriptionAddsToHeadline($ticket))
                                 ->columnSpanFull(),
-                            Infolists\Components\TextEntry::make('custom_fields_view')
+                            // A view, not a text entry: a text entry shrinks to its
+                            // content, so the tiles could not share the row.
+                            Infolists\Components\ViewEntry::make('custom_fields_view')
                                 ->label(__('ui.form_fields'))
-                                ->state($this->customFieldsHtml($ticket))
+                                ->view('filament.partials.team-ticket-fields', ['html' => $this->customFieldsHtml($ticket)])
                                 ->visible(filled($ticket->custom_fields))
                                 ->columnSpanFull(),
                             Infolists\Components\TextEntry::make('location')
@@ -1074,18 +1076,31 @@ class ViewTeamTicket extends ViewRecord
         return $employee?->company?->name ?? $employee?->company_name;
     }
 
+    /**
+     * The type's own fields as small label/value tiles: one fills the row,
+     * two or four go two a row, otherwise three (fewer on a narrow screen).
+     */
     private function customFieldsHtml(Ticket $ticket): HtmlString
     {
         $labels = collect($ticket->ticketType?->form_fields ?? [])->pluck('label', 'key');
 
-        $rows = collect($ticket->custom_fields ?? [])
+        $tiles = collect($ticket->custom_fields ?? [])
             ->reject(fn ($value): bool => $value === null || $value === '')
             ->map(function ($value, string $key) use ($labels): string {
                 $display = is_bool($value) ? ($value ? __('ui.yes') : __('ui.no')) : (string) $value;
 
-                return '<div><span class="font-medium">'.e($labels[$key] ?? $key).':</span> '.e($display).'</div>';
+                return '<div style="padding:10px 12px;border-radius:10px;background:rgba(148,163,184,.08);min-width:0;">'
+                    .'<div style="font-size:.72rem;opacity:.6;margin-bottom:2px;">'.e($labels[$key] ?? $key).'</div>'
+                    .'<div style="font-weight:600;overflow-wrap:anywhere;white-space:pre-line;">'.e($display).'</div></div>';
             });
 
-        return new HtmlString($rows->implode(''));
+        $perRow = match (true) {
+            $tiles->count() <= 1 => 1,
+            in_array($tiles->count(), [2, 4], true) => 2,
+            default => 3,
+        };
+
+        return new HtmlString('<div style="display:grid;width:100%;gap:10px;grid-template-columns:repeat(auto-fit,minmax(max(180px,calc((100% - '.(($perRow - 1) * 10).'px) / '.$perRow.')),1fr));">'
+            .$tiles->implode('').'</div>');
     }
 }

@@ -38,7 +38,9 @@ class CreateTeamTicket extends CreateRecord
         $type = request()->integer('type');
 
         if ($type && TicketType::active()->whereKey($type)->exists()) {
-            $this->form->fill(['ticket_type_id' => $type]);
+            // Only the type: fill() would drop the defaults (priority Orta).
+            $this->data['ticket_type_id'] = $type;
+            $this->data['custom_fields'] = TeamTicketResource::blankCustomFields($type);
         }
     }
 

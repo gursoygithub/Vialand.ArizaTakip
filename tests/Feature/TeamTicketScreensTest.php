@@ -217,7 +217,24 @@ class TeamTicketScreensTest extends TestCase
 
         Livewire::withQueryParams(['type' => $this->type->id])
             ->test(CreateTeamTicket::class)
-            ->assertFormSet(['ticket_type_id' => $this->type->id]);
+            ->assertFormSet(['ticket_type_id' => $this->type->id, 'priority' => TaskPriorityEnum::Medium->value]);
+    }
+
+    public function test_type_fields_share_the_row_by_how_many_there_are(): void
+    {
+        $spans = fn (): array => collect(TeamTicketResource::customFieldComponents($this->type->id))
+            ->map(fn ($component): mixed => $component->getColumnSpan()['md'] ?? $component->getColumnSpan()['default'])
+            ->all();
+
+        // Two short fields: half each.
+        $this->assertSame([3, 3], $spans());
+
+        $this->type->update(['form_fields' => [['key' => 'topic', 'label' => 'Konu', 'type' => FormFieldTypeEnum::Text->value]]]);
+        $this->assertSame([6], $spans());
+
+        $this->type->update(['form_fields' => collect(range(1, 3))->map(fn (int $no): array => ['key' => 'f'.$no, 'label' => 'Alan '.$no, 'type' => FormFieldTypeEnum::Text->value])
+            ->push(['key' => 'notes', 'label' => 'Not', 'type' => FormFieldTypeEnum::Textarea->value])->all()]);
+        $this->assertSame([2, 2, 2, 'full'], $spans());
     }
 
     // ── Visibility ──────────────────────────────────────────────────────
