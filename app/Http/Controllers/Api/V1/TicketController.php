@@ -56,7 +56,7 @@ class TicketController extends Controller
         $user = $request->user();
         $tab = (string) $request->input('tab', TicketListTabs::defaultKey($user));
 
-        $tickets = TicketListTabs::query($user, $tab)
+        $tickets = app(TicketViews::class)->withNoteCounts(TicketListTabs::query($user, $tab), $user)
             ->with(['ticketType', 'team', 'employee', 'createdBy.employee', 'currentCycle.workCalendar'])
             ->when(! MobileClient::knowsStepsV2($request), fn (Builder $q) => $q->where('status', '!=', TaskStatusEnum::PENDING_APPROVAL))
             ->when($request->filled('status'), fn (Builder $q) => $q->whereIn('status', (array) $request->input('status')))

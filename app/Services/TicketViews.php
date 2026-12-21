@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Console\Commands\PruneOldDataCommand;
 use App\Models\Ticket;
 use App\Models\TicketView;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -28,6 +30,46 @@ class TicketViews
             ['ticket_id', 'user_id'],
             ['last_viewed_at' => $now, 'view_count' => DB::raw('view_count + 1')],
         );
+    }
+
+    /**
+     * `notes_count` and, of those, `new_notes_count` for a list.
+     */
+    public function withNoteCounts(Builder $query, User $user): Builder
+    {
+        return $query->withCount([
+            'comments as notes_count',
+            'comments as new_notes_count' => fn (Builder $notes): Builder => $this->newFor($notes, $user),
+        ]);
+    }
+
+    /**
+     * Requests with a note this person has not seen.
+     */
+    public function withNewNotes(Builder $query, User $user): Builder
+    {
+        return $query->whereHas('comments', fn (Builder $notes): Builder => $this->newFor($notes, $user));
+    }
+
+    /**
+     * Somebody else's notes, written since this person last opened the
+     * request or wrote on it. Muted requests have none. Visits are kept
+     * for a while only, so older notes are never called new.
+     */
+    private function newFor(Builder $notes, User $user): Builder
+    {
+        $of = fn (string $table) => DB::table($table)->whereColumn("{$table}.ticket_id", 'ticket_status_histories.ticket_id');
+
+        return $notes
+            ->where(fn (Builder $q) => $q->whereNull('changed_by')->orWhere('changed_by', '!=', $user->id))
+            ->where('ticket_status_histories.created_at', '>=', now()->subDays(PruneOldDataCommand::KEEP_DAYS['ticket_views']))
+            ->whereNotExists($of('ticket_views')->where('user_id', $user->id)
+                ->whereColumn('last_viewed_at', '>=', 'ticket_status_histories.created_at'))
+            ->whereNotExists(DB::table('ticket_status_histories', 'own')
+                ->whereColumn('own.ticket_id', 'ticket_status_histories.ticket_id')
+                ->where('own.changed_by', $user->id)
+                ->whereColumn('own.id', '>', 'ticket_status_histories.id'))
+            ->whereNotExists($of('ticket_mutes')->where('user_id', $user->id));
     }
 
     public function mayList(Ticket $ticket, User $user): bool

@@ -274,6 +274,19 @@ class Ticket extends Model implements HasMedia
         return $this->hasMany(TicketStatusHistory::class)->orderBy('created_at', 'asc');
     }
 
+    /**
+     * Notes people wrote ("Not Ekle" and answers), without the steps.
+     */
+    public function comments(): HasMany
+    {
+        return $this->hasMany(TicketStatusHistory::class)->comments();
+    }
+
+    public function latestComment(): HasOne
+    {
+        return $this->hasOne(TicketStatusHistory::class)->ofMany(['id' => 'max'], fn (Builder $query) => $query->comments());
+    }
+
     public function mutes()
     {
         return $this->hasMany(TicketMute::class);

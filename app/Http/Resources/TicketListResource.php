@@ -40,6 +40,9 @@ class TicketListResource extends JsonResource
             'summary' => Str::limit(RichText::plain($this->description), 140),
             'assignee_label' => $this->employee?->name ?? ($this->isLive() ? __('ui.request_in_pool') : null),
             'sla' => SlaSummary::for($this->resource)->toArray(),
+            // List only: all notes, and those the user has not seen.
+            'notes_count' => $this->whenHas('notes_count'),
+            'new_notes_count' => $this->whenHas('new_notes_count'),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];

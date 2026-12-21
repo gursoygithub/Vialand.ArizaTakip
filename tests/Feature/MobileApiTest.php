@@ -329,6 +329,17 @@ class MobileApiTest extends TestCase
         $this->api('GET', 'tickets?tab=all&search='.$ticket->ticket_no, '22222222220')->assertOk()->assertJsonCount(1, 'data');
     }
 
+    public function test_the_list_tells_which_notes_are_new(): void
+    {
+        $ticket = $this->openTicket();
+        app(\App\Services\TicketCommentService::class)->addComment($ticket, $this->requester, 'Hâlâ akıtıyor.');
+        $row = fn () => $this->api('GET', 'tickets?tab=supervised', '22222222220')->assertOk();
+
+        $row()->assertJsonPath('data.0.notes_count', 1)->assertJsonPath('data.0.new_notes_count', 1);
+        $this->api('GET', "tickets/{$ticket->id}", '22222222220')->assertOk()->assertJsonMissingPath('data.new_notes_count');
+        $row()->assertJsonPath('data.0.notes_count', 1)->assertJsonPath('data.0.new_notes_count', 0);
+    }
+
     // ── Opening ─────────────────────────────────────────────────────────
 
     public function test_a_request_is_opened_with_attachments_and_validation_speaks_turkish(): void

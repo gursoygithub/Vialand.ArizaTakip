@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\TaskStatusEnum;
 use App\Services\DelegationService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class TicketStatusHistory extends Model
@@ -91,6 +92,14 @@ class TicketStatusHistory extends Model
     public function isHold(): bool
     {
         return $this->kind === null && $this->to_status === TaskStatusEnum::ON_HOLD && $this->from_status !== TaskStatusEnum::ON_HOLD;
+    }
+
+    /**
+     * The same as isComment(), in a query.
+     */
+    public function scopeComments(Builder $query): Builder
+    {
+        return $query->whereNull('kind')->whereNotNull('from_status')->whereColumn('from_status', 'to_status');
     }
 
     public function changedBy()

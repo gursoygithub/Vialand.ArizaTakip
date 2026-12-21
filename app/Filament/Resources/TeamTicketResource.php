@@ -24,6 +24,7 @@ use App\Support\AreaOptions;
 use App\Support\CompanyEmail;
 use App\Support\RichText;
 use App\Support\SlaSummary;
+use App\Services\TicketViews;
 use App\Services\WorkingTimeCalculator;
 use App\Support\TeamClock;
 use BezhanSalleh\FilamentShield\Contracts\HasShieldPermissions;
@@ -557,9 +558,9 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with([
-                'ticketType', 'team', 'employee', 'createdBy', 'currentCycle.workCalendar', 'area', 'subArea', 'topic',
-            ]))
+            ->modifyQueryUsing(fn (Builder $query) => app(TicketViews::class)->withNoteCounts($query->with([
+                'ticketType', 'team', 'employee', 'createdBy', 'currentCycle.workCalendar', 'area', 'subArea', 'topic', 'latestComment.changedBy.employee',
+            ]), auth()->user()))
             ->defaultSort('created_at', 'desc')
             ->poll('60s')
             ->columns([
@@ -571,6 +572,14 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                     ->tooltip(fn (Ticket $record): ?string => filled($record->title) && mb_strlen($record->title) > 60 ? $record->title : null)
                     ->searchable(['ticket_no', 'title'])
                     ->copyable(),
+
+                // Lit up while there is a note the viewer has not seen;
+                // opens the request at its notes.
+                Tables\Columns\ViewColumn::make('notes_count')
+                    ->label(__('ui.list_notes'))
+                    ->view('filament.tables.columns.request-notes')
+                    ->url(fn (Ticket $record): string => $record->panelUrl($record->notes_count > 0 ? Ticket::SECTION_ACTIVITY : null))
+                    ->toggleable(),
 
                 Tables\Columns\TextColumn::make('ticketType.name')
                     ->label(__('ui.ticket_type'))
@@ -700,6 +709,10 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                         false: fn (Builder $query): Builder => $query->slaBreached(false),
                         blank: fn (Builder $query): Builder => $query,
                     ),
+                Tables\Filters\Filter::make('new_notes')
+                    ->label(__('ui.filter_new_notes'))
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => app(TicketViews::class)->withNewNotes($query, auth()->user())),
                 Tables\Filters\Filter::make('created_between')
                     ->form([
                         Forms\Components\DatePicker::make('from')->label(__('ui.filter_created_from')),

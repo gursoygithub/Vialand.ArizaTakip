@@ -146,7 +146,7 @@ Durum değerleri: 10 Açık, 11 Atandı, 12 Devam Ediyor, 13 Çözüldü, 14 Kap
 
 İş bitince değiştirdiğin dosyaları ve yukarıdaki listeyi maddeler halinde raporla; doğrulayamadığın maddeyi açıkça belirt.
 
-### 0.6 Güncelleme talimatı (17–18.12.2026)
+### 0.6 Güncelleme talimatı (17–21.12.2026)
 
 > 0.1–0.5 yapıldıysa bu bölüm yeni özellikleri ekler. Uygulama bu maddeleri tamamladığında **her istekte** `X-Client-Features: steps-v2` başlığını göndermeye başlar; başlık gönderilmeden önceki davranış değişmez (3. bölümdeki "Güncellenmemiş uygulama" notu). Ayrıntılar 3. bölümde, aşağıda yalnızca ne yapılacağı var.
 
@@ -160,8 +160,9 @@ Durum değerleri: 10 Açık, 11 Atandı, 12 Devam Ediyor, 13 Çözüldü, 14 Kap
 8. **Geçmiş satır türleri.** `kind`: `transfer` → "Başka ekibe aktarıldı" (notun ilk satırı "Eski ekip → Yeni ekip"), `pool` → "Havuza bırakıldı", `watchers` → kişi eklendi/çıkarıldı, `approval` → onay kademesi. Bunlar balon değil durum satırıdır.
 9. **Ekip gördü.** Detaydaki `seen_by_team_at` doluysa talep sahibine "Ekip gördü · {saat}", null ise "Ekip henüz görmedi" (durum 18 iken göstermeyin).
 10. **Çözüm notu.** `resolution_notes` yalnızca Çözüldü / Kapatıldı iken dolu gelir; null ise göstermeyin. `topic` artık "Kategori" diye etiketlenmeli ("Konu" `title`'dır).
+11. **Listede notlar (21.12.2026).** `GET /tickets` satırlarında `notes_count` (yazılmış not sayısı) ve `new_notes_count` (kişinin henüz görmediği) gelir. `new_notes_count` 0'dan büyükse satırda mavi, noktalı bir rozetle "{n} yeni", değilse ve `notes_count` 0'dan büyükse gri not simgesi ve sayı gösterin; ikisi de 0 ise bir şey göstermeyin. Talep detayı açılınca notlar görülmüş sayılır: listeye dönünce satırı yenileyin. Bu alanlar başlıktan bağımsız gelir, detayda yoktur.
 
-**Bitti sayılması için:** başlık gönderilince 1–10 çalışıyor; başlık kaldırılınca uygulama eskisi gibi çalışıyor; bilgi beklenen talepte düz not talebi devam ettirmiyor, Cevap Ver ettiriyor; başkasının eklediği CC kişisi, `can_remove` false iken çıkarma listesinde yok.
+**Bitti sayılması için:** başlık gönderilince 1–11 çalışıyor; başlık kaldırılınca uygulama eskisi gibi çalışıyor; bilgi beklenen talepte düz not talebi devam ettirmiyor, Cevap Ver ettiriyor; başkasının eklediği CC kişisi, `can_remove` false iken çıkarma listesinde yok.
 
 ## 1. Kimlik
 
@@ -287,6 +288,8 @@ Talep açma formu ve adım formları için seçenekler:
         "due_at": "2026-12-08T10:00:00+03:00", "breached": false,
         "remaining_minutes": 200, "percent": 58
       },
+      "notes_count": 4,
+      "new_notes_count": 1,
       "created_at": "2026-12-07T09:12:00+03:00",
       "updated_at": "2026-12-07T09:40:00+03:00"
     }
