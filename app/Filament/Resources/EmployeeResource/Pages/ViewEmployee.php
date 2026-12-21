@@ -285,7 +285,7 @@ class ViewEmployee extends ViewRecord
                                         ->color('info')
                                         ->badge(),
                                     TextEntry::make('all_resolution')
-                                        ->label(__('ui.report_avg_resolution'))
+                                        ->label(__('ui.report_avg_own_time'))
                                         ->state($all['avg_resolution_minutes'] === null ? '—' : TeamTicketResource::workingDuration($all['avg_resolution_minutes'])),
                                     TextEntry::make('all_satisfaction')
                                         ->label(__('ui.report_satisfaction'))

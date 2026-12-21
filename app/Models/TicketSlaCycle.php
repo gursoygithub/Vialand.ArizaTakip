@@ -59,6 +59,7 @@ class TicketSlaCycle extends Model
         'paused_since',
         'pause_kind',
         'paused_minutes',
+        'worked_minutes',
         'grace_minutes',
         'response_breached',
         'resolution_breached',
@@ -98,6 +99,7 @@ class TicketSlaCycle extends Model
             'breach_attribution' => BreachAttributionEnum::class,
             'outcome' => SlaCycleOutcomeEnum::class,
             'paused_minutes' => 'integer',
+            'worked_minutes' => 'integer',
             'grace_minutes' => 'integer',
             'resolution_rejections' => 'integer',
         ];

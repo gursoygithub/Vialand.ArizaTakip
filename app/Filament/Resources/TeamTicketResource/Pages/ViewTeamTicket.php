@@ -1086,14 +1086,14 @@ class ViewTeamTicket extends ViewRecord
             Infolists\Components\TextEntry::make('sla_meta')
                 ->label(__('ui.sla_targets'))
                 ->state([
-                    __('ui.sla_target_response', ['time' => TeamTicketResource::humanMinutes($cycle->response_minutes)]),
-                    __('ui.sla_target_resolution', ['time' => TeamTicketResource::humanMinutes($cycle->resolution_minutes)]),
+                    __('ui.sla_target_response', ['time' => TeamTicketResource::targetDuration($cycle->response_minutes, $clock)]),
+                    __('ui.sla_target_resolution', ['time' => TeamTicketResource::targetDuration($cycle->resolution_minutes, $clock)]),
                 ])
                 ->badge()
                 ->color('gray')
                 ->helperText(collect([
                     TeamTicketResource::clockLabel($clock),
-                    $cycle->paused_minutes > 0 ? __('ui.sla_paused_total', ['time' => TeamTicketResource::humanMinutes($cycle->paused_minutes)]) : null,
+                    $cycle->paused_minutes > 0 ? __('ui.sla_paused_total', ['time' => TeamTicketResource::targetDuration($cycle->paused_minutes, $clock)]) : null,
                     $cycle->cycle_no > 1 ? $this->cycleLabel($cycle) : null,
                 ])->filter()->implode(' · ')),
 

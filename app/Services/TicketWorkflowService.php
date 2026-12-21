@@ -513,6 +513,7 @@ class TicketWorkflowService
 
             $this->evaluateResolutionBreach($cycle, $now);
             $cycle->resolved_at = $now;
+            $cycle->worked_minutes = $this->workedMinutes($cycle);
             $this->pause($cycle, TicketSlaCycle::PAUSE_AWAITING_CONFIRMATION, $now);
 
             $ticket->resolved_at = $now;
@@ -626,6 +627,7 @@ class TicketWorkflowService
             $this->unpause($cycle, $now);
             $this->giveGrace($cycle, $now);
             $cycle->resolved_at = null;
+            $cycle->worked_minutes = null;
             $cycle->resolution_rejections++;
             $cycle->save();
 
@@ -1147,6 +1149,8 @@ class TicketWorkflowService
             $cycle->paused_since = null;
             $cycle->pause_kind = null;
             $cycle->outcome = $cycle->resolution_breached ? SlaCycleOutcomeEnum::Breached : SlaCycleOutcomeEnum::OnTime;
+            // Resolved before this was kept.
+            $cycle->worked_minutes ??= $this->workedMinutes($cycle);
             $cycle->ended_at = $now;
             $cycle->save();
 
@@ -1296,6 +1300,16 @@ class TicketWorkflowService
         });
 
         return max(0, $worked - $paused);
+    }
+
+    /**
+     * Working minutes the team needed until it was resolved, without holds
+     * and waiting for the requester. Null while it is not resolved.
+     */
+    public function workedMinutes(TicketSlaCycle $cycle): ?int
+    {
+        return $cycle->resolved_at === null ? null : max(0, $this->calculator
+            ->workingMinutesBetween($cycle->started_at, $cycle->resolved_at, $cycle->clock()) - $cycle->paused_minutes);
     }
 
     /**

@@ -2,20 +2,28 @@
 
 namespace App\Filament\Pages;
 
+use App\Exports\TeamPerformanceExport;
+use App\Filament\Resources\EmployeeResource;
 use App\Filament\Resources\TeamTicketResource;
-use App\Models\TicketType;
+use App\Models\Team;
 use App\Services\TeamPerformanceService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
 use Filament\Pages\Page;
+use Illuminate\Support\Collection;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Performance of the team model: summary, teams, people, types, companies.
+ * Performance of the team model: summary, trend, teams, people, the late
+ * requests behind the numbers and breakdowns; downloads as Excel and PDF.
  * Supervisors see their own teams; super_admin / ticket.view.all see all.
  */
 class TeamPerformanceReport extends Page implements HasForms
@@ -70,21 +78,88 @@ class TeamPerformanceReport extends Page implements HasForms
     {
         return $form
             ->statePath('filters')
-            ->columns(4)
+            ->columns(['default' => 1, 'sm' => 2, 'lg' => 4])
             ->schema([
                 Forms\Components\DatePicker::make('from')->label(__('ui.date_from'))->required()->live(),
                 Forms\Components\DatePicker::make('to')->label(__('ui.date_to'))->required()->live(),
                 Forms\Components\Select::make('team_ids')
                     ->label(__('ui.teams'))
                     ->multiple()
-                    ->options(fn (): array => app(TeamPerformanceService::class)
-                        ->teamsVisibleTo(auth()->user())->pluck('name', 'id')->all())
+                    ->options(fn (): array => $this->teams()->pluck('name', 'id')->all())
+                    ->placeholder(__('ui.report_all_teams'))
                     ->live(),
                 Forms\Components\Select::make('ticket_type_id')
                     ->label(__('ui.ticket_type'))
-                    ->options(fn (): array => TicketType::ordered()->pluck('name', 'id')->all())
+                    // Only the types of the viewer's teams: the others would always be empty.
+                    ->options(fn (): array => $this->teams()->pluck('ticketType')->filter()->sortBy('sort_order')->pluck('name', 'id')->all())
                     ->live(),
             ]);
+    }
+
+    /**
+     * @return Collection<int, Team>
+     */
+    private function teams(): Collection
+    {
+        return app(TeamPerformanceService::class)->teamsVisibleTo(auth()->user());
+    }
+
+    /**
+     * "Bu ay", "Geçen ay" …: the dates of a named period.
+     *
+     * @return array<string, array{0: CarbonImmutable, 1: CarbonImmutable}>
+     */
+    private function periods(): array
+    {
+        $today = CarbonImmutable::now()->startOfDay();
+        $month = $today->startOfMonth();
+
+        return [
+            'this_month' => [$month, $today],
+            'last_month' => [$month->subMonth(), $month->subDay()],
+            'last_3' => [$month->subMonths(2), $today],
+            'this_year' => [$today->startOfYear(), $today],
+        ];
+    }
+
+    public function usePeriod(string $name): void
+    {
+        if (([$from, $to] = $this->periods()[$name] ?? [null, null]) && $from !== null) {
+            $this->filters['from'] = $from->toDateString();
+            $this->filters['to'] = $to->toDateString();
+        }
+    }
+
+    public function onlyTeam(?int $teamId = null): void
+    {
+        $this->filters['team_ids'] = $teamId === null ? [] : [$teamId];
+    }
+
+    /**
+     * Dates entered the wrong way round mean the same period.
+     *
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable}
+     */
+    private function period(): array
+    {
+        $dates = [
+            CarbonImmutable::parse($this->filters['from'] ?? now()->startOfMonth()),
+            CarbonImmutable::parse($this->filters['to'] ?? now()),
+        ];
+        sort($dates);
+
+        return [$dates[0]->startOfDay(), $dates[1]->endOfDay()];
+    }
+
+    /**
+     * @return array{team_ids: array<int, int>, ticket_type_id: ?int}
+     */
+    private function choices(): array
+    {
+        return [
+            'team_ids' => array_map('intval', $this->filters['team_ids'] ?? []),
+            'ticket_type_id' => filled($this->filters['ticket_type_id'] ?? null) ? (int) $this->filters['ticket_type_id'] : null,
+        ];
     }
 
     /**
@@ -92,13 +167,7 @@ class TeamPerformanceReport extends Page implements HasForms
      */
     public function report(): array
     {
-        $from = CarbonImmutable::parse($this->filters['from'] ?? now()->startOfMonth())->startOfDay();
-        $to = CarbonImmutable::parse($this->filters['to'] ?? now())->endOfDay();
-
-        return app(TeamPerformanceService::class)->report($from, $to, auth()->user(), [
-            'team_ids' => array_map('intval', $this->filters['team_ids'] ?? []),
-            'ticket_type_id' => $this->filters['ticket_type_id'] ?? null,
-        ]);
+        return app(TeamPerformanceService::class)->report(...[...$this->period(), auth()->user(), $this->choices()]);
     }
 
     /**
@@ -106,48 +175,88 @@ class TeamPerformanceReport extends Page implements HasForms
      */
     protected function getViewData(): array
     {
+        [$from, $to] = $this->period();
+        $user = auth()->user();
+
         return [
             'report' => $this->report(),
-            'minutes' => fn (?int $minutes): string => $minutes === null ? '—' : TeamTicketResource::humanMinutes($minutes),
+            'trend' => app(TeamPerformanceService::class)->trend($to, $user, $this->choices()),
+            'period' => $this->periodLabel(),
+            'chosen' => collect($this->periods())->search(fn (array $dates): bool => $dates[0]->isSameDay($from) && $dates[1]->isSameDay($to)),
+            'periodNames' => array_keys($this->periods()),
+            'minutes' => fn (?int $minutes): string => $minutes === null ? '—' : TeamTicketResource::workingDuration($minutes),
+            // The person's own page, for whoever may open every person's.
+            'personUrl' => fn (int $id): ?string => $user->hasRole('super_admin') || ($user->can('view_employee') && $user->can('view_all_employees'))
+                ? EmployeeResource::getUrl('view', ['record' => $id]) : null,
         ];
+    }
+
+    private function periodLabel(): string
+    {
+        [$from, $to] = $this->period();
+
+        return $from->translatedFormat('d F Y').' – '.$to->translatedFormat('d F Y');
+    }
+
+    private function mayDownload(): bool
+    {
+        return (bool) (auth()->user()?->hasRole('super_admin') || auth()->user()?->can('ticket.export'));
     }
 
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('exportCsv')
-                ->label(__('ui.export_csv'))
+            ActionGroup::make([
+                Action::make('downloadExcel')
+                    ->label(__('ui.report_download_excel'))
+                    ->icon('heroicon-o-table-cells')
+                    ->visible(fn (): bool => $this->mayDownload())
+                    ->action(fn (): BinaryFileResponse => $this->downloadExcel()),
+                Action::make('downloadPdf')
+                    ->label(__('ui.report_download_pdf'))
+                    ->icon('heroicon-o-document-text')
+                    ->visible(fn (): bool => $this->mayDownload())
+                    ->action(fn (): StreamedResponse => $this->downloadPdf()),
+            ])
+                ->label(__('ui.report_download'))
                 ->icon('heroicon-o-arrow-down-tray')
-                ->visible(fn (): bool => (bool) (auth()->user()?->hasRole('super_admin') || auth()->user()?->can('ticket.export')))
-                ->action(fn (): StreamedResponse => $this->exportCsv()),
+                ->color('gray')
+                ->button(),
         ];
     }
 
-    private function exportCsv(): StreamedResponse
+    private function export(): TeamPerformanceExport
     {
-        abort_unless(auth()->user()?->hasRole('super_admin') || auth()->user()?->can('ticket.export'), 403);
+        abort_unless($this->mayDownload(), 403);
 
-        $report = $this->report();
-        $file = 'ekip-performans-'.($this->filters['from'] ?? '').'_'.($this->filters['to'] ?? '').'.csv';
+        $choices = $this->choices();
+        $teams = $this->teams();
 
-        return response()->streamDownload(function () use ($report): void {
-            $out = fopen('php://output', 'w');
-            fwrite($out, "\xEF\xBB\xBF");
+        return new TeamPerformanceExport($this->report(), [
+            __('ui.report_period') => $this->periodLabel(),
+            __('ui.teams') => $choices['team_ids'] === [] ? __('ui.report_all_teams') : $teams->whereIn('id', $choices['team_ids'])->pluck('name')->implode(', '),
+            ...($choices['ticket_type_id'] === null ? [] : [__('ui.ticket_type') => (string) $teams->firstWhere('ticket_type_id', $choices['ticket_type_id'])?->ticketType?->name]),
+            __('ui.report_created') => now()->translatedFormat('d F Y H:i'),
+        ]);
+    }
 
-            fputcsv($out, [__('ui.teams')], ';');
-            fputcsv($out, [__('ui.name'), __('ui.ticket_type'), __('ui.report_sealed'), __('ui.report_on_time'), __('ui.report_breached'), __('ui.report_compliance'), __('ui.breach_dispatch'), __('ui.breach_handover'), __('ui.report_exempted'), __('ui.report_reopen_rate'), __('ui.report_satisfaction')], ';');
-            foreach ($report['teams'] as $row) {
-                fputcsv($out, [$row['name'], $row['type'], $row['total'], $row['on_time'], $row['breached'], $row['compliance'], $row['dispatch_delays'], $row['handover_breaches'], $row['exempted'], $row['reopen_rate'], $row['satisfaction']], ';');
-            }
+    private function fileName(string $extension): string
+    {
+        [$from, $to] = $this->period();
 
-            fputcsv($out, [], ';');
-            fputcsv($out, [__('ui.report_people')], ';');
-            fputcsv($out, [__('ui.name'), __('ui.company'), __('ui.report_sealed'), __('ui.report_resolved'), __('ui.report_personal_breaches'), __('ui.report_compliance'), __('ui.report_reopened'), __('ui.report_rejections'), __('ui.report_satisfaction'), __('ui.report_avg_resolution')], ';');
-            foreach ($report['people'] as $row) {
-                fputcsv($out, [$row['name'], $row['company'], $row['total'], $row['resolved'], $row['personal_breaches'], $row['compliance'], $row['reopened'], $row['rejections'], $row['satisfaction'], $row['avg_resolution_minutes']], ';');
-            }
+        return "ekip-performans-{$from->toDateString()}_{$to->toDateString()}.{$extension}";
+    }
 
-            fclose($out);
-        }, $file, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    private function downloadExcel(): BinaryFileResponse
+    {
+        return Excel::download($this->export(), $this->fileName('xlsx'));
+    }
+
+    private function downloadPdf(): StreamedResponse
+    {
+        $pdf = Pdf::loadView('pdf.team-performance', ['tables' => $this->export()->tables(), 'period' => $this->periodLabel()])
+            ->setPaper('a4', 'landscape');
+
+        return response()->streamDownload(fn () => print ($pdf->output()), $this->fileName('pdf'), ['Content-Type' => 'application/pdf']);
     }
 }

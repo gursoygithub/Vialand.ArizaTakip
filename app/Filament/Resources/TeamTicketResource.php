@@ -24,6 +24,7 @@ use App\Support\AreaOptions;
 use App\Support\CompanyEmail;
 use App\Support\RichText;
 use App\Support\SlaSummary;
+use App\Services\WorkingTimeCalculator;
 use App\Support\TeamClock;
 use BezhanSalleh\FilamentShield\Contracts\HasShieldPermissions;
 use Closure;
@@ -357,8 +358,8 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
             'team' => $team,
             'priority' => $priority,
             'policy' => $policy ? [
-                'response' => self::humanMinutes($policy->response_minutes),
-                'resolution' => self::humanMinutes($policy->resolution_minutes),
+                'response' => self::targetDuration($policy->response_minutes, $team->clock()),
+                'resolution' => self::targetDuration($policy->resolution_minutes, $team->clock()),
                 'clock' => self::clockLabel($team->clock()),
             ] : null,
             'levels' => $levels,
@@ -784,6 +785,17 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
             $hours ? $hours.' '.__('ui.hours_short') : null,
             $rest || ! $hours ? $rest.' '.__('ui.minutes_short') : null,
         ])->filter()->implode(' ');
+    }
+
+    /**
+     * An SLA target or pause: days only where time runs around the clock.
+     * 24 working hours are about three working days, not "1 gün".
+     */
+    public static function targetDuration(int $minutes, WorkCalendar|TeamClock|null $clock): string
+    {
+        return app(WorkingTimeCalculator::class)->isContinuous($clock)
+            ? self::humanMinutes($minutes)
+            : self::workingDuration($minutes);
     }
 
     public static function slaColor(Ticket $ticket): string

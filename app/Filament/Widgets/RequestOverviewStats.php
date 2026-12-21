@@ -110,6 +110,8 @@ class RequestOverviewStats extends StatsOverviewWidget
     {
         $cycles = TicketSlaCycle::query()
             ->running()
+            // An approved exemption: the delay no longer counts.
+            ->where('exempted', false)
             ->whereIn('ticket_id', $this->visible()->whereIn('status', self::ACTIVE)->select('tickets.id'))
             ->with('workCalendar')
             ->limit(1000)
