@@ -562,7 +562,7 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                 'ticketType', 'team', 'employee', 'createdBy', 'currentCycle.workCalendar', 'area', 'subArea', 'topic', 'latestComment.changedBy.employee',
             ]), auth()->user()))
             ->defaultSort('created_at', 'desc')
-            ->poll('60s')
+            ->poll('20s')
             ->columns([
                 // The subject under the number, cut short; the whole of it on hover.
                 Tables\Columns\TextColumn::make('ticket_no')
@@ -578,6 +578,8 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
                 Tables\Columns\ViewColumn::make('notes_count')
                     ->label(__('ui.list_notes'))
                     ->view('filament.tables.columns.request-notes')
+                    // The first click ("asc") brings the latest note to the top.
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => app(TicketViews::class)->sortByLatestNote($query, newestFirst: $direction === 'asc'))
                     ->url(fn (Ticket $record): string => $record->panelUrl($record->notes_count > 0 ? Ticket::SECTION_ACTIVITY : null))
                     ->toggleable(),
 

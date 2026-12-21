@@ -7,6 +7,7 @@ use App\Enums\TaskPriorityEnum;
 use App\Enums\UserStatusEnum;
 use App\Filament\Resources\TeamTicketResource\Pages\ListTeamTickets;
 use App\Filament\Resources\TeamTicketResource\Pages\ViewTeamTicket;
+use App\Livewire\RequestNews;
 use App\Models\Employee;
 use App\Models\Team;
 use App\Models\Ticket;
@@ -145,5 +146,52 @@ class RequestNotesInListTest extends TestCase
             ->assertDontSee(__('ui.list_notes_new', ['count' => 1]))
             ->filterTable('new_notes')
             ->assertCanNotSeeTableRecords([$this->ticket]);
+    }
+
+    public function test_the_first_click_on_the_column_brings_the_latest_note_up(): void
+    {
+        $open = fn (string $title): Ticket => app(TicketWorkflowService::class)->open($this->requester, $this->ticket->team, TaskPriorityEnum::Medium, 'x', [], ['title' => $title]);
+        $silent = $this->ticket;
+        $older = $open('Eski not');
+        $latest = $open('Son not');
+        $this->ticket = $latest;
+        $this->note($this->requester);
+        $this->ticket = $older;
+        $this->note($this->requester);
+        $this->ticket = $latest;
+        $this->note($this->requester);
+        $this->travel(1)->minute();
+        $newest = $open('Yeni, notsuz');
+        $this->actingAs($this->member);
+
+        Livewire::test(ListTeamTickets::class, ['activeTab' => 'team'])
+            ->assertCanSeeTableRecords([$newest, $latest, $older, $silent])
+            ->sortTable('notes_count')
+            ->assertCanSeeTableRecords([$latest, $older, $newest, $silent], inOrder: true)
+            ->sortTable('notes_count', 'desc')
+            ->assertCanSeeTableRecords([$older, $latest, $newest, $silent], inOrder: true);
+    }
+
+    public function test_an_open_page_tells_about_what_others_add(): void
+    {
+        $this->note($this->requester);
+        $this->actingAs($this->member);
+        Livewire::test(ViewTeamTicket::class, ['record' => $this->ticket->id])->assertOk()->assertSeeLivewire(RequestNews::class);
+
+        $news = Livewire::test(RequestNews::class, ['ticketId' => $this->ticket->id])->assertDontSee(__('ui.news_show'));
+
+        $this->note($this->requester, 'Bir şey daha.');
+        $news->call('$refresh')->assertSee(__('ui.news_notes', ['count' => 1, 'by' => 'Talep Sahibi']))->assertSee(__('ui.news_show'));
+
+        // Own note: the page has been drawn again with everything on it.
+        $this->note($this->member, 'Tamam.');
+        $news->call('$refresh')->assertDontSee(__('ui.news_show'));
+
+        app(TicketWorkflowService::class)->cancel($this->ticket->fresh(), $this->requester, 'Gerek kalmadı.');
+        $news->call('$refresh')->assertSee(__('ui.news_steps'));
+
+        // Somebody who may not see the request learns nothing.
+        $this->actingAs($this->person('Yabancı'));
+        $news->call('$refresh')->assertDontSee(__('ui.news_show'));
     }
 }

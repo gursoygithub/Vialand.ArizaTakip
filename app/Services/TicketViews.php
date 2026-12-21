@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Console\Commands\PruneOldDataCommand;
 use App\Models\Ticket;
+use App\Models\TicketStatusHistory;
 use App\Models\TicketView;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -41,6 +42,24 @@ class TicketViews
             'comments as notes_count',
             'comments as new_notes_count' => fn (Builder $notes): Builder => $this->newFor($notes, $user),
         ]);
+    }
+
+    /**
+     * By the last note written; requests without notes always come last,
+     * newest first.
+     */
+    public function sortByLatestNote(Builder $query, bool $newestFirst = true): Builder
+    {
+        $lastNote = fn () => TicketStatusHistory::query()->comments()
+            ->selectRaw('max(ticket_status_histories.id)')
+            ->whereColumn('ticket_status_histories.ticket_id', 'tickets.id');
+
+        return $query
+            ->orderByDesc(TicketStatusHistory::query()->comments()
+                ->selectRaw('count(*) > 0')
+                ->whereColumn('ticket_status_histories.ticket_id', 'tickets.id'))
+            ->orderBy($lastNote(), $newestFirst ? 'desc' : 'asc')
+            ->orderByDesc('tickets.created_at');
     }
 
     /**

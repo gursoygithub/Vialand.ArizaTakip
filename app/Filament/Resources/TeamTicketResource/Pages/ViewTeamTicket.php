@@ -39,6 +39,7 @@ use Filament\Infolists;
 use Filament\Infolists\Infolist;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
@@ -68,6 +69,14 @@ class ViewTeamTicket extends ViewRecord
         if (auth()->user() !== null) {
             app(TicketViews::class)->record($this->ticket(), auth()->user());
         }
+    }
+
+    /**
+     * The page does not refresh itself; this tells when there is more.
+     */
+    public function getFooter(): ?View
+    {
+        return view('filament.partials.request-news', ['ticketId' => $this->ticket()->id]);
     }
 
     private function workflow(): TicketWorkflowService
