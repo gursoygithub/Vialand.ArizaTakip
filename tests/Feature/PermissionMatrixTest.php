@@ -6,6 +6,8 @@ use App\Enums\ActiveStatusEnum;
 use App\Enums\FormFieldTypeEnum;
 use App\Enums\LocationRequirementEnum;
 use App\Enums\TaskPriorityEnum;
+use App\Filament\Pages\TeamPerformanceReport;
+use App\Filament\Resources\EmployeeResource;
 use App\Jobs\ProcessTeamTicketSla;
 use App\Models\Employee;
 use App\Models\OrgUnit;
@@ -16,6 +18,7 @@ use App\Models\User;
 use App\Services\ApprovalService;
 use App\Services\DelegationService;
 use App\Services\FcmService;
+use App\Services\TeamPerformanceService;
 use App\Services\TicketActionRules;
 use App\Services\TicketCommentService;
 use App\Services\TicketViews;
@@ -28,6 +31,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Mockery\MockInterface;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -56,10 +60,13 @@ class PermissionMatrixTest extends TestCase
         'd_reject' => 'Vekil: Reddetme',
         'd_cancel' => 'Vekil: İptal etme',
         'd_exemption' => 'Vekil: SLA muafiyeti isteme',
+        'd_report' => 'Vekil: Performans raporu',
         'cc' => 'Bilgi verilecek kişi (CC)',
         'approver' => 'Onaycı (İK yöneticisi)',
         'd_approval' => 'Vekil: Talep onayı',
         'override' => 'Yönetici müdahalesi yetkisi',
+        'staff' => 'Tüm personeli görme yetkisi',
+        'all_tickets' => 'Tüm talepleri görme yetkisi',
         'admin' => 'Sistem yöneticisi',
         'outsider' => 'İlgisiz çalışan',
     ];
@@ -101,6 +108,9 @@ class PermissionMatrixTest extends TestCase
         ['Görüntüleyenler kartı', 'work', 'viewers'],
         ['Düzenlenmiş notların eski hali', 'work', 'revisions'],
         ['SLA iç bilgileri (muafiyet, kişinin süresi)', 'work', 'internals'],
+        ['Ekip Performans Raporu', 'work', 'report'],
+        ['Personel sayfasını açma (talebi tutanın)', 'work', 'person'],
+        ['Kişinin performansını görme (talebi tutanın)', 'work', 'performance'],
     ];
 
     /**
@@ -109,8 +119,8 @@ class PermissionMatrixTest extends TestCase
      * @var array<string, array<int, string>>
      */
     public const AGREED = [
-        'Talebi görme' => ['requester', 'assignee', 'member', 'supervisor', 'd_assign', 'd_transfer', 'd_reject', 'd_cancel', 'd_exemption', 'cc', 'admin'],
-        'Talebi görme (yönetici onayı beklerken)' => ['requester', 'cc', 'approver', 'd_approval', 'override', 'admin'],
+        'Talebi görme' => ['requester', 'assignee', 'member', 'supervisor', 'd_assign', 'd_transfer', 'd_reject', 'd_cancel', 'd_exemption', 'cc', 'all_tickets', 'admin'],
+        'Talebi görme (yönetici onayı beklerken)' => ['requester', 'cc', 'approver', 'd_approval', 'override', 'all_tickets', 'admin'],
         'Üzerime Al' => ['assignee', 'member', 'supervisor'],
         'Ata' => ['supervisor', 'd_assign', 'admin'],
         'İşleme Al' => ['assignee'],
@@ -139,7 +149,10 @@ class PermissionMatrixTest extends TestCase
         'İptal Et (onay beklerken)' => ['requester', 'admin'],
         'Görüntüleyenler kartı' => ['supervisor', 'd_assign', 'd_transfer', 'd_reject', 'd_cancel', 'd_exemption', 'admin'],
         'Düzenlenmiş notların eski hali' => ['supervisor', 'd_assign', 'd_transfer', 'd_reject', 'd_cancel', 'd_exemption', 'admin'],
-        'SLA iç bilgileri (muafiyet, kişinin süresi)' => ['assignee', 'member', 'supervisor', 'd_assign', 'd_transfer', 'd_reject', 'd_cancel', 'd_exemption', 'admin'],
+        'SLA iç bilgileri (muafiyet, kişinin süresi)' => ['assignee', 'member', 'supervisor', 'd_assign', 'd_transfer', 'd_reject', 'd_cancel', 'd_exemption', 'all_tickets', 'admin'],
+        'Ekip Performans Raporu' => ['supervisor', 'd_report', 'admin'],
+        'Personel sayfasını açma (talebi tutanın)' => ['supervisor', 'staff', 'admin'],
+        'Kişinin performansını görme (talebi tutanın)' => ['supervisor', 'admin'],
     ];
 
     /** @var array<string, User> */
@@ -168,11 +181,16 @@ class PermissionMatrixTest extends TestCase
         $p['assignee'] = $this->account($it, 'ATANAN KİŞİ');
         $p['member'] = $this->account($it, 'EKİP ÜYESİ');
 
-        foreach (['d_assign', 'd_transfer', 'd_reject', 'd_cancel', 'd_exemption', 'd_approval', 'cc', 'override', 'admin', 'outsider'] as $key) {
+        foreach (['d_assign', 'd_transfer', 'd_reject', 'd_cancel', 'd_exemption', 'd_report', 'd_approval', 'cc', 'override', 'staff', 'all_tickets', 'admin', 'outsider'] as $key) {
             $p[$key] = $this->account($top, mb_strtoupper(str_replace('_', ' ', $key)));
         }
 
         $p['override']->givePermissionTo(ApprovalService::PERMISSION_OVERRIDE);
+        foreach (['view_any_employee', 'view_employee', 'view_all_employees', 'ticket.view.all'] as $name) {
+            Permission::findOrCreate($name, 'web');
+        }
+        $p['staff']->givePermissionTo('view_any_employee', 'view_employee', 'view_all_employees');
+        $p['all_tickets']->givePermissionTo('ticket.view.all');
         $p['admin']->assignRole('super_admin');
 
         $type = TicketType::factory()->create([
@@ -205,6 +223,7 @@ class PermissionMatrixTest extends TestCase
             'd_reject' => DelegationService::REJECT,
             'd_cancel' => DelegationService::CANCEL,
             'd_exemption' => DelegationService::REQUEST_EXEMPTION,
+            'd_report' => DelegationService::VIEW_REPORT,
         ] as $key => $right) {
             $delegations->grant($p['supervisor'], ['delegate_employee_id' => $p[$key]->employee->id, 'rights' => [$right], 'team_ids' => [$this->team->id]]);
         }
@@ -261,6 +280,9 @@ class PermissionMatrixTest extends TestCase
 
     private function may(string $check, Ticket $ticket, User $user): bool
     {
+        // The screens ask the signed-in user.
+        auth()->setUser($user);
+
         return match ($check) {
             'view' => Ticket::query()->visibleInTeamWorkflow($user)->whereKey($ticket->id)->exists(),
             'answer_hold' => app(TicketCommentService::class)->mayAnswerHold($ticket, $user),
@@ -268,6 +290,10 @@ class PermissionMatrixTest extends TestCase
             'viewers' => app(TicketViews::class)->mayList($ticket, $user),
             'revisions' => app(TicketCommentService::class)->maySeeRevisions($ticket, $user),
             'internals' => app(TicketWorkflowService::class)->seesTeamInternals($ticket, $user),
+            'report' => TeamPerformanceReport::canAccess(),
+            'person' => EmployeeResource::canView($this->people['assignee']->employee),
+            'performance' => EmployeeResource::canView($this->people['assignee']->employee)
+                && in_array($this->team->id, app(TeamPerformanceService::class)->reportTeamIds($user), true),
             default => app(TicketActionRules::class)->allows($check, $ticket, $user),
         };
     }

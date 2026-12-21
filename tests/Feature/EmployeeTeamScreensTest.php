@@ -64,7 +64,7 @@ class EmployeeTeamScreensTest extends TestCase
         foreach (['view_any_employee', 'view_employee', 'view_all_employees', 'view_any_team::ticket', 'view_team::ticket', 'view_any_team', 'view_team'] as $permission) {
             Permission::findOrCreate($permission, 'web');
         }
-        $this->viewer->givePermissionTo(['view_any_employee', 'view_employee', 'view_all_employees', 'view_any_team::ticket', 'view_team::ticket', 'view_any_team', 'view_team', 'ticket.view.all']);
+        $this->viewer->givePermissionTo(['view_any_employee', 'view_employee', 'view_all_employees', 'view_any_team::ticket', 'view_team::ticket', 'view_any_team', 'view_team', 'ticket.view.all', 'page_TeamPerformanceReport']);
 
         $this->actingAs($this->requester);
         $this->team = Team::factory()->create(['name' => 'Teknik', 'supervisor_employee_id' => $supervisorEmployee->id]);

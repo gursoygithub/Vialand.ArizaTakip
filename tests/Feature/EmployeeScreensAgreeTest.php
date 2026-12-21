@@ -7,6 +7,7 @@ use App\Enums\TaskPriorityEnum;
 use App\Enums\TaskStatusEnum;
 use App\Enums\UserStatusEnum;
 use App\Filament\Pages\OrganizationChart;
+use App\Filament\Pages\TeamPerformanceReport;
 use App\Filament\Resources\EmployeeResource;
 use App\Filament\Resources\EmployeeResource\Pages\ListEmployees;
 use App\Filament\Resources\EmployeeResource\Pages\ViewEmployee;
@@ -20,6 +21,7 @@ use App\Models\Ticket;
 use App\Models\TicketApproval;
 use App\Models\TicketSlaCycle;
 use App\Models\User;
+use App\Services\DelegationService;
 use App\Services\FcmService;
 use App\Services\TeamPerformanceService;
 use App\Services\TicketWorkflowService;
@@ -39,7 +41,7 @@ class EmployeeScreensAgreeTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const EVERYTHING = ['view_any_employee', 'view_employee', 'view_all_employees', 'view_any_team::ticket', 'view_team::ticket', 'view_any_team', 'view_team', 'ticket.view.all'];
+    private const EVERYTHING = ['view_any_employee', 'view_employee', 'view_all_employees', 'view_any_team::ticket', 'view_team::ticket', 'view_any_team', 'view_team', 'ticket.view.all', 'page_TeamPerformanceReport'];
 
     private TicketWorkflowService $workflow;
 
@@ -322,5 +324,93 @@ class EmployeeScreensAgreeTest extends TestCase
             $this->assertSame($own, array_intersect_key($people[$employee->name], $own), $employee->name);
         }
         $this->assertSame([2, 1], [$people['Ali Yılmaz']['total'], $people['Ali Yılmaz']['personal_breaches']]);
+    }
+
+    /**
+     * Opening a person needs the personnel right, the figures need the report.
+     */
+    public function test_the_personnel_right_alone_shows_no_performance(): void
+    {
+        $this->started($this->ali, $this->aliOld);
+        $this->travel(150)->minutes();
+        $this->viewer(['view_any_employee', 'view_employee', 'view_all_employees', 'view_any_team::ticket', 'view_team::ticket', 'ticket.view.all']);
+
+        Livewire::test(ViewEmployee::class, ['record' => $this->aliNew->id])
+            ->assertOk()
+            ->assertSee('Teknik')
+            ->assertDontSee(__('ui.employee_sla_analysis'))
+            ->assertDontSee(__('ui.employee_team_breakdown'));
+        Livewire::test(ListEmployees::class)
+            ->assertCanSeeTableRecords([$this->aliNew])
+            ->assertTableColumnHidden('held_requests_count')
+            ->assertTableColumnHidden('overdue_requests_count');
+        $this->tickets($this->aliNew)->assertCountTableRecords(1)->assertTableColumnHidden('outcome');
+    }
+
+    public function test_a_supervisor_opens_their_people_and_sees_only_their_teams_figures(): void
+    {
+        // Ali also works in somebody else's team, late there.
+        $otherSupervisor = $this->person('Başka Amir');
+        $otherTeam = Team::factory()->create(['name' => 'Elektrik', 'supervisor_employee_id' => $otherSupervisor->employee->id]);
+        $otherTeam->members()->attach($this->aliNew->id);
+        $stranger = $this->person('Yabancı')->employee;
+        $otherTeam->members()->attach($stranger->id);
+
+        $this->finish($this->started($this->ali, $this->aliOld), $this->ali);
+        $there = $this->workflow->open($this->requester, $otherTeam, TaskPriorityEnum::Urgent, 'Kablo.');
+        $this->workflow->startWork($this->workflow->assign($there, $this->aliNew, $otherSupervisor), $this->ali);
+        $this->travel(150)->minutes();
+
+        // No personnel permission at all: the "Ekip Amiri" role is enough.
+        $this->supervisor->givePermissionTo('page_TeamPerformanceReport', 'view_any_team::ticket', 'view_team::ticket');
+        $this->actingAs($this->supervisor);
+
+        $this->get(EmployeeResource::getUrl('index'))->assertOk();
+        $this->get(EmployeeResource::getUrl('view', ['record' => $this->aliNew]))->assertOk()
+            ->assertSee(__('ui.employee_scope_teams'))
+            ->assertSee('%100,0')
+            ->assertDontSee('%50,0');
+        $this->get(EmployeeResource::getUrl('view', ['record' => $stranger]))->assertNotFound();
+
+        Livewire::test(ListEmployees::class)
+            ->assertCanSeeTableRecords([$this->aliOld, $this->aliNew, $this->veli->employee, $this->supervisor->employee])
+            ->assertCanNotSeeTableRecords([$stranger, $otherSupervisor->employee, $this->requester->employee])
+            ->assertTableColumnStateSet('overdue_requests_count', 0, $this->aliNew)
+            ->assertActionHidden('emailIssues');
+
+        // The same person, the same figures as in this supervisor's report.
+        $service = app(TeamPerformanceService::class);
+        $own = $service->personReport($this->aliNew, $service->reportTeamIds($this->supervisor))['summary'];
+        $inReport = collect($service->report(now()->startOfMonth(), now()->endOfDay(), $this->supervisor)['people'])->firstWhere('name', 'Ali Yılmaz');
+        $this->assertSame($own, array_intersect_key($inReport, $own));
+        $this->assertSame([1, 0], [$own['total'], $own['personal_breaches']]);
+        $this->assertSame([2, 1], array_values(array_intersect_key($service->personReport($this->aliNew)['summary'], ['total' => 1, 'personal_breaches' => 1])));
+    }
+
+    public function test_supervising_does_not_widen_the_right_to_see_everybody(): void
+    {
+        // "Tüm personeli görme" without the personnel screen itself.
+        $this->supervisor->givePermissionTo('view_all_employees');
+        $this->actingAs($this->supervisor);
+
+        $this->assertFalse(EmployeeResource::seesEverybody());
+        $this->assertFalse(EmployeeResource::canView($this->requester->employee));
+        Livewire::test(ListEmployees::class)->assertCanNotSeeTableRecords([$this->requester->employee]);
+    }
+
+    public function test_a_report_delegate_sees_the_figures_but_opens_nobody(): void
+    {
+        Permission::findOrCreate(DelegationService::PERMISSION_GRANT, 'web');
+        $this->supervisor->givePermissionTo(DelegationService::PERMISSION_GRANT);
+        $delegate = $this->person('Rapor Vekili');
+        app(DelegationService::class)->grant($this->supervisor, ['delegate_employee_id' => $delegate->employee->id, 'rights' => [DelegationService::VIEW_REPORT], 'team_ids' => [$this->team->id]]);
+        $this->finish($this->started($this->ali, $this->aliOld), $this->ali);
+        $this->travel(1)->minute();
+        $this->actingAs($delegate);
+
+        Livewire::test(TeamPerformanceReport::class)->assertSee('Ali Yılmaz')
+            ->assertDontSeeHtml(EmployeeResource::getUrl('view', ['record' => $this->aliOld]));
+        $this->assertFalse(EmployeeResource::canViewAny());
+        $this->assertFalse(EmployeeResource::canView($this->aliOld));
     }
 }

@@ -3,7 +3,6 @@
 namespace App\Filament\Resources;
 
 use App\Enums\ActiveStatusEnum;
-use App\Filament\Concerns\ScopedByVisibility;
 use App\Filament\Resources\EmployeeResource\Pages;
 use App\Filament\Resources\EmployeeResource\RelationManagers;
 use App\Models\Employee;
@@ -19,8 +18,6 @@ use Illuminate\Database\Eloquent\Model;
 
 class EmployeeResource extends Resource
 {
-    use ScopedByVisibility;
-
     protected static string $viewAllPermission = 'view_all_employees';
 
     protected static ?string $model = Employee::class;
@@ -69,13 +66,17 @@ class EmployeeResource extends Resource
      */
     public static function teamTable(Table $table): Table
     {
+        // Performance is for those who may see the report, and only for the
+        // teams they see there.
+        $scope = app(TeamPerformanceService::class)->reportTeamIds(auth()->user());
+
         // Read once per request, and only when a column or filter asks.
         $memo = [];
         $teams = function () use (&$memo): array {
             return $memo['teams'] ??= static::teamsByPerson();
         };
-        $loads = function () use (&$memo): array {
-            return $memo['loads'] ??= app(TeamPerformanceService::class)->workloads();
+        $loads = function () use (&$memo, $scope): array {
+            return $memo['loads'] ??= app(TeamPerformanceService::class)->workloads(null, $scope);
         };
         $load = fn (string $figure) => fn (Employee $record): int => $loads()[$record->id][$figure] ?? 0;
         $having = fn (string $figure): array => array_keys(array_filter($loads(), fn (array $row): bool => $row[$figure] > 0));
@@ -131,12 +132,14 @@ class EmployeeResource extends Resource
                     ->color(fn (int $state): string => $state > 0 ? 'info' : 'gray'),
                 Tables\Columns\TextColumn::make('held_requests_count')
                     ->label(__('ui.employee_requests_on_them'))
+                    ->visible($scope !== [])
                     ->state($load('active'))
                     ->badge()
                     ->color(fn ($state) => $state > 0 ? 'warning' : 'gray')
                     ->sortable(query: $byLoad('active')),
                 Tables\Columns\TextColumn::make('overdue_requests_count')
                     ->label(__('ui.employee_requests_overdue'))
+                    ->visible($scope !== [])
                     ->tooltip(__('ui.employee_requests_overdue_hint'))
                     ->state($load('breached'))
                     ->badge()
@@ -172,10 +175,12 @@ class EmployeeResource extends Resource
                             ->orWhereHas('supervisedTeams', fn (Builder $t) => $t->whereIn('id', $teamIds))
                             ->pluck('id')->all())))),
                 Tables\Filters\Filter::make('busy')
+                    ->visible($scope !== [])
                     ->label(__('ui.employee_filter_busy'))
                     ->toggle()
                     ->query(fn (Builder $query): Builder => $query->whereKey($having('active'))),
                 Tables\Filters\Filter::make('overdue')
+                    ->visible($scope !== [])
                     ->label(__('ui.employee_filter_overdue'))
                     ->toggle()
                     ->query(fn (Builder $query): Builder => $query->whereKey($having('breached'))),
@@ -265,7 +270,50 @@ class EmployeeResource extends Resource
     {
         $user = auth()->user();
 
-        return (bool) ($user?->hasRole('super_admin') || $user?->can(static::$viewAllPermission));
+        return (bool) ($user?->hasRole('super_admin') || ($user?->can(static::$viewAllPermission) && parent::canViewAny()));
+    }
+
+    /**
+     * People of the teams the user supervises, themselves included.
+     * Supervisors open these without any personnel right; delegates do not.
+     *
+     * @return array<int, int> employee ids, every HR record of each person
+     */
+    private static function supervisedPersonIds(): array
+    {
+        $user = auth()->user();
+
+        if ($user === null) {
+            return [];
+        }
+
+        // Asked for every row of a table: read once per request.
+        $key = "supervised-people-{$user->id}";
+        $known = request()->attributes;
+
+        if (! $known->has($key)) {
+            $teams = Team::query()->whereIn('supervisor_employee_id', $user->employeeIds())->with('members:id')->get();
+
+            $known->set($key, $teams->isEmpty() ? [] : Employee::personIdsOf($teams
+                ->flatMap(fn (Team $team): array => [...$team->members->modelKeys(), $team->supervisor_employee_id])
+                ->unique()->values()->all()));
+        }
+
+        return $known->get($key);
+    }
+
+    public static function canViewAny(): bool
+    {
+        return parent::canViewAny() || static::supervisedPersonIds() !== [];
+    }
+
+    public static function getEloquentQuery(): Builder
+    {
+        $query = parent::getEloquentQuery();
+
+        return static::seesEverybody() ? $query : $query->where(fn (Builder $q) => $q
+            ->whereKey(static::supervisedPersonIds())
+            ->when(parent::canViewAny(), fn (Builder $own) => $own->orWhere('created_by', auth()->id())));
     }
 
     /**
@@ -274,8 +322,8 @@ class EmployeeResource extends Resource
      */
     public static function canView(Model $record): bool
     {
-        return parent::canView($record)
-            && (static::seesEverybody() || (int) $record->created_by === (int) auth()->id());
+        return in_array((int) $record->getKey(), static::supervisedPersonIds(), true)
+            || (parent::canView($record) && (static::seesEverybody() || (int) $record->created_by === (int) auth()->id()));
     }
 
     /**

@@ -72,6 +72,28 @@ class TeamPerformanceService
     }
 
     /**
+     * May see performance figures at all: the report and the figures on a
+     * person's page. Which teams' figures: teamsVisibleTo().
+     */
+    public function mayReport(?User $viewer): bool
+    {
+        return $viewer !== null && ($viewer->hasRole('super_admin')
+            || $viewer->can('page_TeamPerformanceReport')
+            || app(DelegationService::class)->delegatedTeamIds($viewer, DelegationService::VIEW_REPORT) !== []);
+    }
+
+    /**
+     * Ids of the teams whose figures the viewer may see; none without the
+     * report. Pass them to the person methods below.
+     *
+     * @return array<int, int>
+     */
+    public function reportTeamIds(?User $viewer): array
+    {
+        return $this->mayReport($viewer) ? $this->teamsVisibleTo($viewer)->modelKeys() : [];
+    }
+
+    /**
      * Teams the viewer may report on: all for super_admin / ticket.view.all,
      * otherwise the teams they supervise.
      *
@@ -268,11 +290,12 @@ class TeamPerformanceService
      * One person's figures across every team they worked in, by the same
      * rules as the report.
      *
+     * @param  array<int, int>|null  $teamIds  only work done in these teams (reportTeamIds()); null = all
      * @return array{summary: array<string, mixed>, last30: array<string, mixed>, teams: array<int, array<string, mixed>>, priorities: array<int, array<string, mixed>>, holds: array<string, mixed>, holds_last30: array<string, mixed>}
      */
-    public function personReport(Employee $employee): array
+    public function personReport(Employee $employee, ?array $teamIds = null): array
     {
-        $rows = $this->personRows($employee)->filter(fn (array $row): bool => $this->isTheirs($row, $employee))->values();
+        $rows = $this->personRows($employee, $teamIds)->filter(fn (array $row): bool => $this->isTheirs($row, $employee))->values();
 
         $since = now()->subDays(30);
 
@@ -291,8 +314,8 @@ class TeamPerformanceService
                     'priority' => $group->first()['priority'],
                 ] + $this->personFigures($group, $employee))
                 ->values()->all(),
-            'holds' => $this->holdFigures($employee),
-            'holds_last30' => $this->holdFigures($employee, $since),
+            'holds' => $this->holdFigures($employee, null, $teamIds),
+            'holds_last30' => $this->holdFigures($employee, $since, $teamIds),
         ];
     }
 
@@ -300,11 +323,12 @@ class TeamPerformanceService
      * What each request did to the person's score: the requests behind
      * personReport(). Exempted ones are named, everything else is absent.
      *
+     * @param  array<int, int>|null  $teamIds
      * @return array<int, 'late'|'on_time'|'exempted'> by ticket id
      */
-    public function personOutcomes(Employee $employee): array
+    public function personOutcomes(Employee $employee, ?array $teamIds = null): array
     {
-        $rows = $this->personRows($employee);
+        $rows = $this->personRows($employee, $teamIds);
         $theirs = $rows->filter(fn (array $row): bool => $this->isTheirs($row, $employee));
         $late = $theirs->filter(fn (array $row): bool => $this->isLate($row, $employee));
 
@@ -317,11 +341,13 @@ class TeamPerformanceService
     /**
      * Cycles the person held at some time, under any of their HR records.
      *
+     * @param  array<int, int>|null  $teamIds
      * @return Collection<int, array<string, mixed>>
      */
-    private function personRows(Employee $employee): Collection
+    private function personRows(Employee $employee, ?array $teamIds): Collection
     {
         return $this->rows(TicketSlaCycle::query()
+            ->when($teamIds !== null, fn (Builder $q) => $q->whereIn('team_id', $teamIds))
             ->whereHas('assignments', fn (Builder $a) => $a->whereIn('employee_id', $employee->personIds())));
     }
 
@@ -340,12 +366,14 @@ class TeamPerformanceService
      * open hold counts up to now), how many outlasted the team's alert
      * limit, and the split by reason.
      *
+     * @param  array<int, int>|null  $teamIds
      * @return array{count: int, open: int, minutes: int, overdue: int, reasons: array<string, int>}
      */
-    public function holdFigures(Employee $employee, ?CarbonInterface $since = null): array
+    public function holdFigures(Employee $employee, ?CarbonInterface $since = null, ?array $teamIds = null): array
     {
         $holds = TicketHold::query()
             ->whereIn('employee_id', $employee->personIds())
+            ->when($teamIds !== null, fn (Builder $q) => $q->whereIn('team_id', $teamIds))
             ->whereHas('ticket')
             ->when($since, fn (Builder $q) => $q->where('started_at', '>=', $since))
             ->with(['team.workCalendar', 'holdReason'])
@@ -365,11 +393,12 @@ class TeamPerformanceService
      * Requests on the person's plate right now, and those they are late on
      * themselves.
      *
+     * @param  array<int, int>|null  $teamIds
      * @return array{active: int, breached: int}
      */
-    public function currentWorkload(Employee $employee): array
+    public function currentWorkload(Employee $employee, ?array $teamIds = null): array
     {
-        return $this->workloads($employee->personIds())[$employee->id] ?? ['active' => 0, 'breached' => 0];
+        return $this->workloads($employee->personIds(), $teamIds)[$employee->id] ?? ['active' => 0, 'breached' => 0];
     }
 
     /**
@@ -377,14 +406,16 @@ class TeamPerformanceService
      * under every HR record of the person: list and detail read this.
      *
      * @param  array<int, int>|null  $employeeIds
+     * @param  array<int, int>|null  $teamIds
      * @return array<int, array{active: int, breached: int}> by employee id
      */
-    public function workloads(?array $employeeIds = null): array
+    public function workloads(?array $employeeIds = null, ?array $teamIds = null): array
     {
         $holders = Ticket::query()
             ->whereNotNull('team_id')
             ->whereNotNull('employee_id')
             ->when($employeeIds !== null, fn (Builder $q) => $q->whereIn('employee_id', $employeeIds))
+            ->when($teamIds !== null, fn (Builder $q) => $q->whereIn('team_id', $teamIds))
             ->whereIn('status', self::ACTIVE_STATUSES)
             ->pluck('employee_id', 'id');
 

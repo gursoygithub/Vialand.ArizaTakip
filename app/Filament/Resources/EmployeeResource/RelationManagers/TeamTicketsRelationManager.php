@@ -79,11 +79,21 @@ class TeamTicketsRelationManager extends RelationManager
     }
 
     /**
+     * Teams whose figures the viewer may see, as in the report.
+     *
+     * @return array<int, int>
+     */
+    private function scope(): array
+    {
+        return $this->memo['scope'] ??= app(TeamPerformanceService::class)->reportTeamIds(auth()->user());
+    }
+
+    /**
      * @return array<int, 'late'|'on_time'|'exempted'>
      */
     private function outcomes(): array
     {
-        return $this->memo['outcomes'] ??= app(TeamPerformanceService::class)->personOutcomes($this->getOwnerRecord());
+        return $this->memo['outcomes'] ??= app(TeamPerformanceService::class)->personOutcomes($this->getOwnerRecord(), $this->scope());
     }
 
     /**
@@ -226,6 +236,7 @@ class TeamTicketsRelationManager extends RelationManager
 
                 // Empty: does not count for this person (yet).
                 Tables\Columns\TextColumn::make('outcome')
+                    ->visible(fn (): bool => $this->scope() !== [])
                     ->label(__('ui.employee_outcome'))
                     ->tooltip(__('ui.employee_outcome_hint'))
                     ->state(fn (Ticket $record): ?string => $outcomeLabels[$this->outcomes()[$record->id] ?? ''] ?? null)
@@ -258,6 +269,7 @@ class TeamTicketsRelationManager extends RelationManager
                         ? $this->applyInvolvement($query, $data['value'])
                         : $query),
                 Tables\Filters\SelectFilter::make('outcome')
+                    ->visible(fn (): bool => $this->scope() !== [])
                     ->label(__('ui.employee_outcome'))
                     ->options($outcomeLabels)
                     ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)

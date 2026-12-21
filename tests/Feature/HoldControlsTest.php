@@ -265,10 +265,10 @@ class HoldControlsTest extends TestCase
         $this->assertSame(['Parça / tedarik bekleniyor' => 1, 'Dış firma bekleniyor' => 1], $holds['reasons']);
 
         $viewer = $this->person()[1];
-        foreach (['view_any_employee', 'view_employee', 'view_all_employees'] as $permission) {
+        foreach (['view_any_employee', 'view_employee', 'view_all_employees', 'page_TeamPerformanceReport', 'ticket.view.all'] as $permission) {
             Permission::findOrCreate($permission, 'web');
         }
-        $viewer->givePermissionTo(['view_any_employee', 'view_employee', 'view_all_employees']);
+        $viewer->givePermissionTo(['view_any_employee', 'view_employee', 'view_all_employees', 'page_TeamPerformanceReport', 'ticket.view.all']);
         $this->actingAs($viewer);
 
         Livewire::test(ViewEmployee::class, ['record' => $this->tech->employee->getKey()])

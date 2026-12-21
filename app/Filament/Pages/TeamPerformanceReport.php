@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Exports\TeamPerformanceExport;
 use App\Filament\Resources\EmployeeResource;
 use App\Filament\Resources\TeamTicketResource;
+use App\Models\Employee;
 use App\Models\Team;
 use App\Services\TeamPerformanceService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -58,10 +59,7 @@ class TeamPerformanceReport extends Page implements HasForms
 
     public static function canAccess(): bool
     {
-        $user = auth()->user();
-
-        return (bool) ($user?->hasRole('super_admin') || $user?->can('page_TeamPerformanceReport')
-            || ($user !== null && app(\App\Services\DelegationService::class)->delegatedTeamIds($user, \App\Services\DelegationService::VIEW_REPORT) !== []));
+        return app(TeamPerformanceService::class)->mayReport(auth()->user());
     }
 
     public function mount(): void
@@ -186,8 +184,7 @@ class TeamPerformanceReport extends Page implements HasForms
             'periodNames' => array_keys($this->periods()),
             'minutes' => fn (?int $minutes): string => $minutes === null ? '—' : TeamTicketResource::workingDuration($minutes),
             // The person's own page, for whoever may open every person's.
-            'personUrl' => fn (int $id): ?string => EmployeeResource::seesEverybody() && $user->can('view_employee')
-                ? EmployeeResource::getUrl('view', ['record' => $id]) : null,
+            'personUrl' => fn (int $id): ?string => EmployeeResource::personUrl(Employee::query()->find($id)),
         ];
     }
 

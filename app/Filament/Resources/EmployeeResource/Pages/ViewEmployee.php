@@ -39,8 +39,12 @@ class ViewEmployee extends ViewRecord
         /** @var Employee $record */
         $record = $this->getRecord();
         $service = app(TeamPerformanceService::class);
-        $workload = $service->currentWorkload($record);
-        $report = $service->personReport($record);
+        // The teams whose figures this viewer sees in the report; none: the
+        // page is contact, teams and work plan only.
+        $scope = $service->reportTeamIds(auth()->user());
+        $everyTeam = auth()->user()?->hasRole('super_admin') || auth()->user()?->can('ticket.view.all');
+        $workload = $service->currentWorkload($record, $scope);
+        $report = $service->personReport($record, $scope);
         $all = $report['summary'];
         $last30 = $report['last30'];
 
@@ -222,7 +226,8 @@ class ViewEmployee extends ViewRecord
                     ]),
 
                 Section::make(__('ui.employee_sla_analysis'))
-                    ->description(__('ui.report_people_hint'))
+                    ->description(__('ui.report_people_hint').($everyTeam ? '' : ' '.__('ui.employee_scope_teams')))
+                    ->visible($scope !== [])
                     ->icon('heroicon-o-presentation-chart-line')
                     ->collapsible()
                     ->schema([
