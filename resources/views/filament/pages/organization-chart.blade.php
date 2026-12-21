@@ -180,7 +180,9 @@
                             </div>
                         @endforeach
                     @else
-                        <a href="{{ $this->person['url'] }}" style="font-size:.8rem;color:#2563eb">{{ __('ui.org_open_person') }}</a>
+                        @if ($this->person['url'])
+                            <a href="{{ $this->person['url'] }}" style="font-size:.8rem;color:#2563eb">{{ __('ui.org_open_person') }}</a>
+                        @endif
                         <div class="oc-level">{{ __('ui.org_units_of_person') }}</div>
                         @forelse ($this->person['units'] as $path)
                             <div class="oc-row">{{ $path }}</div>
@@ -190,7 +192,7 @@
                         @foreach ([1, 2] as $level)
                             <div class="oc-level">{{ __('ui.org_approver_level', ['level' => $level]) }}</div>
                             @forelse ($this->person['chain'][$level] ?? [] as $manager)
-                                <div class="oc-row"><a href="{{ $manager['url'] }}" style="color:inherit">{{ $manager['name'] }}</a></div>
+                                <div class="oc-row">@if ($manager['url'])<a href="{{ $manager['url'] }}" style="color:inherit">{{ $manager['name'] }}</a>@else{{ $manager['name'] }}@endif</div>
                             @empty
                                 <div class="oc-row" style="opacity:.6">{{ __('ui.org_no_manager') }}</div>
                             @endforelse

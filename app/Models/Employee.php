@@ -81,6 +81,20 @@ class Employee extends Model
     }
 
     /**
+     * Every record of the people behind these records.
+     *
+     * @param  array<int, int>  $ids
+     * @return array<int, int>
+     */
+    public static function personIdsOf(array $ids): array
+    {
+        return static::query()
+            ->whereKey($ids)
+            ->orWhereIn('tc_no', static::query()->whereKey($ids)->whereNotNull('tc_no')->where('tc_no', '!=', '')->select('tc_no'))
+            ->pluck('id')->map(fn ($id): int => (int) $id)->all();
+    }
+
+    /**
      * The same for every HR record of one person.
      */
     public function personKey(): string

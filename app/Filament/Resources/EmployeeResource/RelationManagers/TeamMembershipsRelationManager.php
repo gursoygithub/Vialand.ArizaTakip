@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\EmployeeResource\RelationManagers;
 
 use App\Filament\Resources\TeamResource;
+use App\Filament\Resources\TeamTicketResource;
 use App\Models\Team;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables;
@@ -86,9 +87,15 @@ class TeamMembershipsRelationManager extends RelationManager
                     ->badge()
                     ->color('gray'),
 
-                Tables\Columns\TextColumn::make('workCalendar.name')
+                // What the team's time really runs on: its people's HR shifts,
+                // the calendar, or around the clock.
+                Tables\Columns\TextColumn::make('clock')
                     ->label(__('ui.work_calendar'))
-                    ->placeholder(__('ui.employee_team_around_the_clock')),
+                    ->state(fn (Team $record): string => TeamTicketResource::clockLabel($record->clock())),
+
+                Tables\Columns\IconColumn::make('is_active')
+                    ->label(__('ui.active'))
+                    ->boolean(),
             ])
             ->recordUrl(fn (Team $record): ?string => TeamResource::canView($record)
                 ? TeamResource::getUrl('view', ['record' => $record])

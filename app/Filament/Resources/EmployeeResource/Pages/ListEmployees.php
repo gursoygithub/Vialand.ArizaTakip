@@ -25,6 +25,8 @@ class ListEmployees extends ListRecords
                 ->icon('heroicon-o-arrow-down-tray')
                 ->color('gray')
                 ->tooltip(__('ui.email_issues_export_help'))
+                // The file lists everybody.
+                ->visible(fn (): bool => EmployeeResource::seesEverybody())
                 ->action(fn (): BinaryFileResponse => Excel::download(
                     new EmployeeEmailIssuesExport,
                     'personel-eposta-sorunlari-'.now()->format('Y-m-d').'.xlsx',

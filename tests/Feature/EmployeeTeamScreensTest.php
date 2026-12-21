@@ -184,10 +184,9 @@ class EmployeeTeamScreensTest extends TestCase
             ->assertTableColumnFormattedStateSet('team_count', '1 ekip · 1 amir', $this->supervisor->employee)
             ->assertTableColumnDoesNotExist('performance_score');
 
-        $rows = $list->instance()->getTableRecords()->keyBy('id');
-        $this->assertSame(1, (int) $rows[$this->tech1->employee->id]->held_requests_count);
-        $this->assertSame(0, (int) $rows[$this->tech1->employee->id]->overdue_requests_count);
-        $this->assertSame(0, (int) $rows[$this->tech2->employee->id]->held_requests_count);
+        $list->assertTableColumnStateSet('held_requests_count', 1, $this->tech1->employee)
+            ->assertTableColumnStateSet('overdue_requests_count', 0, $this->tech1->employee)
+            ->assertTableColumnStateSet('held_requests_count', 0, $this->tech2->employee);
 
         $list
             ->filterTable('team', [$this->team->id])

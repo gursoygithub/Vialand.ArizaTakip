@@ -113,7 +113,7 @@ class OrganizationChart extends Page
     }
 
     /**
-     * @return array{name: string, people: array<int, array{id: int, name: string, manager: bool, url: string}>}|null
+     * @return array{name: string, people: array<int, array{id: int, name: string, manager: bool}>}|null
      */
     #[Computed]
     public function unit(): ?array
@@ -127,9 +127,7 @@ class OrganizationChart extends Page
 
         return $unit === null ? null : [
             'name' => $unit->path($service->units()),
-            'people' => $service->unitPeople($this->selectedNode)
-                ->map(fn (array $person): array => $person + ['url' => EmployeeResource::getUrl('view', ['record' => $person['id']])])
-                ->all(),
+            'people' => $service->unitPeople($this->selectedNode)->all(),
         ];
     }
 
@@ -158,7 +156,7 @@ class OrganizationChart extends Page
     }
 
     /**
-     * @return array{name: string, url: string, units: array<int, string>, chain: array<int, array<int, array{name: string, url: string}>>}|null
+     * @return array{name: string, url: ?string, units: array<int, string>, chain: array<int, array<int, array{name: string, url: ?string}>>}|null
      */
     #[Computed]
     public function person(): ?array
@@ -173,12 +171,12 @@ class OrganizationChart extends Page
 
         return [
             'name' => $employee->name,
-            'url' => EmployeeResource::getUrl('view', ['record' => $employee]),
+            'url' => EmployeeResource::personUrl($employee),
             'units' => $service->unitsOf($employee),
             'chain' => collect($service->managerChain($employee))
                 ->map(fn ($managers): array => $managers->map(fn (Employee $manager): array => [
                     'name' => $manager->name,
-                    'url' => EmployeeResource::getUrl('view', ['record' => $manager]),
+                    'url' => EmployeeResource::personUrl($manager),
                 ])->all())
                 ->all(),
         ];

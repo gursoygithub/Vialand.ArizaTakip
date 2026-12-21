@@ -186,7 +186,7 @@ class TeamPerformanceReport extends Page implements HasForms
             'periodNames' => array_keys($this->periods()),
             'minutes' => fn (?int $minutes): string => $minutes === null ? '—' : TeamTicketResource::workingDuration($minutes),
             // The person's own page, for whoever may open every person's.
-            'personUrl' => fn (int $id): ?string => $user->hasRole('super_admin') || ($user->can('view_employee') && $user->can('view_all_employees'))
+            'personUrl' => fn (int $id): ?string => EmployeeResource::seesEverybody() && $user->can('view_employee')
                 ? EmployeeResource::getUrl('view', ['record' => $id]) : null,
         ];
     }

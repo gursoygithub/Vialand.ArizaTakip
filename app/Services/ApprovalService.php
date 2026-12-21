@@ -395,10 +395,21 @@ class ApprovalService
             ...$this->delegations->approvalDelegationsFor($user)->flatMap(fn (Delegation $delegation): array => $delegation->grantor->personIds())->all(),
         ];
 
+        return $this->ticketIdsAsked($employeeIds, [$user->id]);
+    }
+
+    /**
+     * Requests these records or accounts are or were asked to approve.
+     *
+     * @param  array<int, int>  $employeeIds
+     * @param  array<int, int>  $userIds
+     */
+    public function ticketIdsAsked(array $employeeIds, array $userIds): \Illuminate\Database\Query\Builder
+    {
         return DB::table('ticket_approvals')
             ->join('ticket_approval_candidates', 'ticket_approval_candidates.ticket_approval_id', '=', 'ticket_approvals.id')
-            ->where(fn ($q) => $q->whereIn('ticket_approval_candidates.employee_id', $employeeIds === [] ? [0] : $employeeIds)
-                ->orWhere('ticket_approval_candidates.user_id', $user->id))
+            ->where(fn ($q) => $q->whereIn('ticket_approval_candidates.employee_id', $employeeIds)
+                ->orWhereIn('ticket_approval_candidates.user_id', $userIds))
             ->select('ticket_approvals.ticket_id');
     }
 

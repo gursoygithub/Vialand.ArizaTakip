@@ -46,7 +46,8 @@ class EmployeeResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        return (string) static::getEloquentQuery()->count();
+        // As many as the list opens with.
+        return (string) static::getEloquentQuery()->where('status', ActiveStatusEnum::ACTIVE)->count();
     }
 
     public static function form(Form $form): Form
@@ -68,10 +69,26 @@ class EmployeeResource extends Resource
      */
     public static function teamTable(Table $table): Table
     {
-        $active = fn (Builder $q) => $q->whereNotNull('team_id')->whereIn('status', TeamPerformanceService::ACTIVE_STATUSES);
+        // Read once per request, and only when a column or filter asks.
+        $memo = [];
+        $teams = function () use (&$memo): array {
+            return $memo['teams'] ??= static::teamsByPerson();
+        };
+        $loads = function () use (&$memo): array {
+            return $memo['loads'] ??= app(TeamPerformanceService::class)->workloads();
+        };
+        $load = fn (string $figure) => fn (Employee $record): int => $loads()[$record->id][$figure] ?? 0;
+        $having = fn (string $figure): array => array_keys(array_filter($loads(), fn (array $row): bool => $row[$figure] > 0));
+        $byLoad = fn (string $figure) => function (Builder $query, string $direction) use ($loads, $figure): Builder {
+            $cases = collect($loads())->groupBy($figure, true)->filter(fn ($rows, $count): bool => $count > 0)
+                ->map(fn ($rows, $count): string => 'when employees.id in ('.$rows->keys()->map(fn ($id): int => (int) $id)->implode(',').') then '.(int) $count);
+
+            return ($cases->isEmpty() ? $query : $query->orderByRaw('case '.$cases->implode(' ').' else 0 end '.($direction === 'desc' ? 'desc' : 'asc')))
+                ->orderBy('employees.name');
+        };
 
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['company', 'teams', 'supervisedTeams']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with('company'))
             ->defaultSort('name')
             ->paginated([10, 25, 50])
             ->columns([
@@ -101,29 +118,30 @@ class EmployeeResource extends Resource
                 Tables\Columns\TextColumn::make('company.name')
                     ->label(__('ui.company'))
                     ->icon('heroicon-o-building-office-2')
-                    ->placeholder('—')
+                    ->placeholder(fn (Employee $record): string => $record->company_name ?: '—')
                     ->searchable()
                     ->sortable()
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('team_count')
                     ->label(__('ui.teams'))
-                    ->state(fn (Employee $record): int => count(static::teamLabels($record)))
-                    ->formatStateUsing(fn (int $state, Employee $record): string => static::teamCountLabel($state, $record))
-                    ->tooltip(fn (Employee $record): ?string => implode("\n", static::teamLabels($record)) ?: null)
+                    ->state(fn (Employee $record): int => count(static::teamLabels($record, $teams())))
+                    ->formatStateUsing(fn (int $state, Employee $record): string => static::teamCountLabel($state, $record, $teams()))
+                    ->tooltip(fn (Employee $record): ?string => implode("\n", static::teamLabels($record, $teams())) ?: null)
                     ->badge()
                     ->color(fn (int $state): string => $state > 0 ? 'info' : 'gray'),
                 Tables\Columns\TextColumn::make('held_requests_count')
                     ->label(__('ui.employee_requests_on_them'))
-                    ->counts(['tickets as held_requests_count' => $active])
+                    ->state($load('active'))
                     ->badge()
                     ->color(fn ($state) => $state > 0 ? 'warning' : 'gray')
-                    ->sortable(),
+                    ->sortable(query: $byLoad('active')),
                 Tables\Columns\TextColumn::make('overdue_requests_count')
                     ->label(__('ui.employee_requests_overdue'))
-                    ->counts(['tickets as overdue_requests_count' => fn (Builder $q) => $active($q)->where('sla_breached', true)])
+                    ->tooltip(__('ui.employee_requests_overdue_hint'))
+                    ->state($load('breached'))
                     ->badge()
                     ->color(fn ($state) => $state > 0 ? 'danger' : 'gray')
-                    ->sortable(),
+                    ->sortable(query: $byLoad('breached')),
             ])
             ->filters([
                 // Old HR records of people who moved company are kept as
@@ -149,17 +167,24 @@ class EmployeeResource extends Resource
                     ->options(fn (): array => Team::query()->orderBy('name')->pluck('name', 'id')->all())
                     ->multiple()
                     ->query(fn (Builder $query, array $data) => $query->when($data['values'] ?? [], fn (Builder $q, array $teamIds) => $q
-                        ->where(fn (Builder $w) => $w->whereHas('teams', fn (Builder $t) => $t->whereIn('teams.id', $teamIds))
-                            ->orWhereHas('supervisedTeams', fn (Builder $t) => $t->whereIn('id', $teamIds))))),
+                        ->whereKey(Employee::personIdsOf(Employee::query()
+                            ->whereHas('teams', fn (Builder $t) => $t->whereIn('teams.id', $teamIds))
+                            ->orWhereHas('supervisedTeams', fn (Builder $t) => $t->whereIn('id', $teamIds))
+                            ->pluck('id')->all())))),
+                Tables\Filters\Filter::make('busy')
+                    ->label(__('ui.employee_filter_busy'))
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => $query->whereKey($having('active'))),
+                Tables\Filters\Filter::make('overdue')
+                    ->label(__('ui.employee_filter_overdue'))
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => $query->whereKey($having('breached'))),
             ])
             ->actions([
                 Tables\Actions\ViewAction::make(),
             ]);
     }
 
-    /**
-     * "4 ekip · 2 amir" — names are in the tooltip and on the detail page.
-     */
     /**
      * @return array<string, string>
      */
@@ -174,9 +199,40 @@ class EmployeeResource extends Resource
         ];
     }
 
-    public static function teamCountLabel(int $count, Employee $employee): string
+    /**
+     * Teams of every person who has one, over all their HR records.
+     *
+     * @return array<string, array<int, array{name: string, supervises: bool, active: bool}>> by person key and team id
+     */
+    private static function teamsByPerson(): array
     {
-        $supervised = $employee->supervisedTeams->count();
+        $people = [];
+
+        Team::query()
+            ->with(['members' => fn ($query) => $query->select('employees.id', 'employees.tc_no'), 'supervisor:id,tc_no'])
+            ->orderBy('name')
+            ->get()
+            ->each(function (Team $team) use (&$people): void {
+                foreach ($team->members as $member) {
+                    $people[$member->personKey()][$team->id] = ['name' => $team->name, 'supervises' => false, 'active' => $team->is_active];
+                }
+
+                if ($team->supervisor !== null) {
+                    $people[$team->supervisor->personKey()][$team->id] = ['name' => $team->name, 'supervises' => true, 'active' => $team->is_active];
+                }
+            });
+
+        return $people;
+    }
+
+    /**
+     * "4 ekip · 2 amir" — names are in the tooltip and on the detail page.
+     *
+     * @param  array<string, array<int, array{name: string, supervises: bool, active: bool}>>|null  $teams
+     */
+    public static function teamCountLabel(int $count, Employee $employee, ?array $teams = null): string
+    {
+        $supervised = count(array_filter(($teams ?? static::teamsByPerson())[$employee->personKey()] ?? [], fn (array $team): bool => $team['supervises']));
 
         return $supervised > 0
             ? __('ui.employee_team_count_supervised', ['count' => $count, 'supervised' => $supervised])
@@ -184,20 +240,50 @@ class EmployeeResource extends Resource
     }
 
     /**
-     * Team names for the list, supervised ones marked.
+     * Team names, supervised and switched-off ones marked.
      *
+     * @param  array<string, array<int, array{name: string, supervises: bool, active: bool}>>|null  $teams
      * @return array<int, string>
      */
-    public static function teamLabels(Employee $employee): array
+    public static function teamLabels(Employee $employee, ?array $teams = null): array
     {
-        $supervisedIds = $employee->supervisedTeams->modelKeys();
+        return collect(($teams ?? static::teamsByPerson())[$employee->personKey()] ?? [])
+            ->map(function (array $team): string {
+                $marks = array_filter([$team['supervises'] ? __('ui.supervisor') : null, $team['active'] ? null : __('ui.employee_team_inactive')]);
 
-        return $employee->supervisedTeams->toBase()
-            ->map(fn (Team $team): string => $team->name.' ('.__('ui.supervisor').')')
-            ->merge($employee->teams->toBase()->reject(fn (Team $team): bool => in_array($team->id, $supervisedIds, true))->pluck('name'))
-            ->sort()
+                return $team['name'].($marks === [] ? '' : ' ('.implode(', ', $marks).')');
+            })
             ->values()
             ->all();
+    }
+
+    /**
+     * May see everybody on the personnel screens (not only the records
+     * they entered themselves).
+     */
+    public static function seesEverybody(): bool
+    {
+        $user = auth()->user();
+
+        return (bool) ($user?->hasRole('super_admin') || $user?->can(static::$viewAllPermission));
+    }
+
+    /**
+     * The page opens only for records of the list, so a link is offered
+     * only for those.
+     */
+    public static function canView(Model $record): bool
+    {
+        return parent::canView($record)
+            && (static::seesEverybody() || (int) $record->created_by === (int) auth()->id());
+    }
+
+    /**
+     * A person's page, or null when this user may not open it.
+     */
+    public static function personUrl(?Employee $employee): ?string
+    {
+        return $employee !== null && static::canView($employee) ? static::getUrl('view', ['record' => $employee]) : null;
     }
 
     public static function getRelations(): array

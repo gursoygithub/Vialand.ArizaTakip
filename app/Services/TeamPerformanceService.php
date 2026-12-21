@@ -272,14 +272,7 @@ class TeamPerformanceService
      */
     public function personReport(Employee $employee): array
     {
-        // Every HR record of the person counts (see Employee::personIds()).
-        $ids = $employee->personIds();
-
-        $rows = $this->rows(TicketSlaCycle::query()
-            ->whereHas('assignments', fn (Builder $a) => $a->whereIn('employee_id', $ids)))
-            ->filter(fn (array $row): bool => $row['counts']
-                && ($row['resolver']?->personKey() === $employee->personKey() || $this->isLate($row, $employee)))
-            ->values();
+        $rows = $this->personRows($employee)->filter(fn (array $row): bool => $this->isTheirs($row, $employee))->values();
 
         $since = now()->subDays(30);
 
@@ -304,6 +297,45 @@ class TeamPerformanceService
     }
 
     /**
+     * What each request did to the person's score: the requests behind
+     * personReport(). Exempted ones are named, everything else is absent.
+     *
+     * @return array<int, 'late'|'on_time'|'exempted'> by ticket id
+     */
+    public function personOutcomes(Employee $employee): array
+    {
+        $rows = $this->personRows($employee);
+        $theirs = $rows->filter(fn (array $row): bool => $this->isTheirs($row, $employee));
+        $late = $theirs->filter(fn (array $row): bool => $this->isLate($row, $employee));
+
+        return $late->pluck('ticket_id')->mapWithKeys(fn (int $id): array => [$id => 'late'])
+            ->union($theirs->pluck('ticket_id')->mapWithKeys(fn (int $id): array => [$id => 'on_time']))
+            ->union($rows->where('exempted', true)->pluck('ticket_id')->mapWithKeys(fn (int $id): array => [$id => 'exempted']))
+            ->all();
+    }
+
+    /**
+     * Cycles the person held at some time, under any of their HR records.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function personRows(Employee $employee): Collection
+    {
+        return $this->rows(TicketSlaCycle::query()
+            ->whereHas('assignments', fn (Builder $a) => $a->whereIn('employee_id', $employee->personIds())));
+    }
+
+    /**
+     * Counts for the person: they resolved it or were late on it.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function isTheirs(array $row, Employee $employee): bool
+    {
+        return $row['counts'] && ($row['resolver']?->personKey() === $employee->personKey() || $this->isLate($row, $employee));
+    }
+
+    /**
      * Holds the person started: how often, how long in working minutes (an
      * open hold counts up to now), how many outlasted the team's alert
      * limit, and the split by reason.
@@ -314,8 +346,9 @@ class TeamPerformanceService
     {
         $holds = TicketHold::query()
             ->whereIn('employee_id', $employee->personIds())
+            ->whereHas('ticket')
             ->when($since, fn (Builder $q) => $q->where('started_at', '>=', $since))
-            ->with('team.workCalendar')
+            ->with(['team.workCalendar', 'holdReason'])
             ->get();
 
         return [
@@ -336,23 +369,46 @@ class TeamPerformanceService
      */
     public function currentWorkload(Employee $employee): array
     {
-        $query = Ticket::query()
-            ->whereNotNull('team_id')
-            ->whereIn('employee_id', $employee->personIds())
-            ->whereIn('status', self::ACTIVE_STATUSES);
+        return $this->workloads($employee->personIds())[$employee->id] ?? ['active' => 0, 'breached' => 0];
+    }
 
-        return [
-            'active' => (clone $query)->count(),
-            'breached' => TicketSlaCycle::query()
-                ->running()
-                ->where('exempted', false)
-                ->whereIn('ticket_id', (clone $query)->select('id'))
-                ->with(['workCalendar', 'assignments.employee'])
-                ->get()
-                ->filter(fn (TicketSlaCycle $cycle): bool => $this->workflow->latePeople($cycle)
-                    ->contains(fn (Employee $late): bool => $late->personKey() === $employee->personKey()))
-                ->count(),
-        ];
+    /**
+     * The same for everybody who holds something (or for these records),
+     * under every HR record of the person: list and detail read this.
+     *
+     * @param  array<int, int>|null  $employeeIds
+     * @return array<int, array{active: int, breached: int}> by employee id
+     */
+    public function workloads(?array $employeeIds = null): array
+    {
+        $holders = Ticket::query()
+            ->whereNotNull('team_id')
+            ->whereNotNull('employee_id')
+            ->when($employeeIds !== null, fn (Builder $q) => $q->whereIn('employee_id', $employeeIds))
+            ->whereIn('status', self::ACTIVE_STATUSES)
+            ->pluck('employee_id', 'id');
+
+        $people = Employee::query()
+            ->whereKey(Employee::personIdsOf($holders->unique()->values()->all()))
+            ->get(['id', 'tc_no'])
+            ->keyBy('id');
+        $keyOf = fn (int $ticketId): ?string => $people->get($holders[$ticketId])?->personKey();
+
+        $late = TicketSlaCycle::query()
+            ->running()
+            ->where('exempted', false)
+            ->whereIn('ticket_id', $holders->keys())
+            ->with(['team.workCalendar', 'workCalendar', 'pauses', 'assignments.employee'])
+            ->get()
+            // Nobody worked longer than the time that passed.
+            ->filter(fn (TicketSlaCycle $cycle): bool => $cycle->started_at->diffInMinutes(now()) > $cycle->targetMinutes()
+                && $this->workflow->latePeople($cycle)->contains(fn (Employee $person): bool => $person->personKey() === $keyOf($cycle->ticket_id)))
+            ->countBy(fn (TicketSlaCycle $cycle): string => (string) $keyOf($cycle->ticket_id));
+        $active = $holders->keys()->countBy(fn (int $ticketId): string => (string) $keyOf($ticketId));
+
+        return $people
+            ->map(fn (Employee $person): array => ['active' => $active[$person->personKey()] ?? 0, 'breached' => $late[$person->personKey()] ?? 0])
+            ->all();
     }
 
     /**

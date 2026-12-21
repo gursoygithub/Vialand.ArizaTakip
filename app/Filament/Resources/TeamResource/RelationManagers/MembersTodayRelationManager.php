@@ -34,7 +34,7 @@ class MembersTodayRelationManager extends RelationManager
         return __('ui.team_members_today');
     }
 
-    protected function getTableDescription(): string|Htmlable|null
+    private function description(): string
     {
         return __('ui.team_members_today_hint');
     }
@@ -61,6 +61,7 @@ class MembersTodayRelationManager extends RelationManager
         };
 
         return $table
+            ->description($this->description())
             ->modifyQueryUsing(fn (Builder $query) => $query->where('employees.status', ActiveStatusEnum::ACTIVE)->with('company'))
             ->defaultSort('name')
             ->paginated(false)

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\EmployeeResource\Pages;
 
+use App\Enums\ActiveStatusEnum;
 use App\Filament\Resources\EmployeeResource;
 use App\Filament\Resources\TeamTicketResource;
 use App\Models\Employee;
@@ -17,6 +18,11 @@ use Filament\Resources\Pages\ViewRecord;
 class ViewEmployee extends ViewRecord
 {
     protected static string $resource = EmployeeResource::class;
+
+    public function getTitle(): string
+    {
+        return (string) $this->getRecord()->name;
+    }
 
     public function infolist(Infolist $infolist): Infolist
     {
@@ -97,22 +103,30 @@ class ViewEmployee extends ViewRecord
                     ->schema([
                         TextEntry::make('name')
                             ->label(__('ui.name'))
-                            ->helperText(fn ($record): ?string => $record->title ?? '-')
+                            ->helperText(fn ($record): ?string => $record->title)
                             ->icon('heroicon-o-user')
                             ->weight('bold'),
 
                         TextEntry::make('email')
                             ->label(__('ui.email'))
-                            ->icon('heroicon-o-envelope'),
+                            ->icon('heroicon-o-envelope')
+                            ->placeholder(__('ui.email_status_missing')),
 
                         TextEntry::make('phone')
                             ->label(__('ui.phone'))
-                            ->icon('heroicon-o-phone'),
+                            ->icon('heroicon-o-phone')
+                            ->placeholder('—'),
 
                         TextEntry::make('company.name')
                             ->label(__('ui.company'))
                             ->icon('heroicon-o-building-office-2')
-                            ->placeholder('—'),
+                            ->placeholder($record->company_name ?: '—'),
+
+                        TextEntry::make('status')
+                            ->label(__('ui.employee_show_inactive'))
+                            ->helperText($record->status === ActiveStatusEnum::INACTIVE && $record->exit_date !== null
+                                ? __('ui.employee_left_on', ['date' => $record->exit_date->translatedFormat('d F Y')]) : null)
+                            ->badge(),
 
                         TextEntry::make('team_names')
                             ->label(__('ui.teams'))
@@ -120,16 +134,18 @@ class ViewEmployee extends ViewRecord
                             ->badge()
                             ->color('info')
                             ->placeholder('—')
-                            ->columnSpanFull(),
+                            ->columnSpan(3),
                     ]),
 
                 Section::make(__('ui.work_plan'))
                     ->description($planUpdated !== null
                         ? __('ui.work_plan_hint', ['time' => $planUpdated->setTimezone(config('app.timezone'))->format('d.m.Y H:i')])
-                        : __('ui.work_plan_none'))
+                        : null)
                     ->icon('heroicon-o-calendar-days')
                     ->collapsible()
-                    ->schema($plans === [] ? [] : [
+                    ->schema($plans === [] ? [
+                        TextEntry::make('plan_none')->label('')->state(__('ui.work_plan_none'))->color('gray'),
+                    ] : [
                         TextEntry::make('plan_now')
                             ->label(__('ui.work_plan_now'))
                             ->state(match ($now) {
