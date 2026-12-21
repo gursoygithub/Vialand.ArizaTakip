@@ -30,7 +30,8 @@ return [
         'email' => env('APP_ADMIN_EMAIL', 'sa@app.com'),
     ],
 
-    'logo_url' => env('APP_LOGO_URL', 'https://trs3.cloudspark.com.tr/gg-talep-yonetim/gursoygrup-logo.png'),
+    // Served by the site itself, so it does not depend on the file storage.
+    'logo_url' => env('APP_LOGO_URL') ?: '/img/gursoygrup-logo-wide.png',
 
     /*
     |--------------------------------------------------------------------------

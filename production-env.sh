@@ -59,6 +59,8 @@ drop SESSION_DOMAIN
 put QUEUE_CONNECTION database
 put CACHE_STORE database
 put MAIL_MAILER smtp
+drop MAIL_SUBJECT_MARK
+put MAIL_FROM_NAME '"Talep Yönetim Sistemi"'
 
 put APP_ADMIN_USERNAME sa
 put APP_ADMIN_PASSWORD "$(random 24)Aa1"

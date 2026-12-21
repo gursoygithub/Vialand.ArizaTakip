@@ -71,4 +71,14 @@ class MailRedirectTest extends TestCase
         $this->assertSame(['teknisyen@example.com'], $this->addresses($email->getCc()));
         $this->assertSame('TKT-2026-00001 — Yeni talep', $email->getSubject());
     }
+
+    public function test_a_test_site_is_named_in_the_subject(): void
+    {
+        config(['mail.subject_mark' => '(TEST)']);
+
+        $email = $this->send();
+
+        $this->assertSame('(TEST) TKT-2026-00001 — Yeni talep', $email->getSubject());
+        $this->assertSame(['amir@example.com'], $this->addresses($email->getTo()), 'the mark redirects nothing');
+    }
 }

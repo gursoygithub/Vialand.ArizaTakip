@@ -125,4 +125,8 @@ return [
 
     'always_to' => env('MAIL_ALWAYS_TO'),
 
+    // Put before every subject, e.g. "(TEST)": Exchange shows the account's
+    // own name as the sender, so the sender name cannot tell a test site.
+    'subject_mark' => env('MAIL_SUBJECT_MARK'),
+
 ];
