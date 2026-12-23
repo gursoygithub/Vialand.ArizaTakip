@@ -67,11 +67,13 @@ put DB_HOST "${DB_HOST:-172.23.43.115}"
 put DB_PORT 3306
 put DB_DATABASE gg_ticket_prod
 put DB_USERNAME gg_ticket
-put DB_PASSWORD "$(random 32)"
+# MySQL parola kuralı özel karakter de ister.
+put DB_PASSWORD "$(random 32)-Aa1"
 
 put SESSION_DRIVER database
 put SESSION_SECURE_COOKIE true
 drop SESSION_DOMAIN
+put SESSION_COOKIE talep_session
 put QUEUE_CONNECTION database
 put CACHE_STORE database
 put MAIL_MAILER smtp

@@ -1,6 +1,6 @@
 # Yapılacaklar
 
-Talep Yönetim Sistemi · 18 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026 canlı.
+Talep Yönetim Sistemi · 23 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026 canlı.
 
 ## Bizim yapacaklarımız
 
@@ -13,7 +13,6 @@ Talep Yönetim Sistemi · 18 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 | 7 | **TM-05 formlarını sisteme gir:** ek form alanları, yetkiler, varsa ek lokasyonlar | Ekipler kuruldu, kalan tanımlar formdan gelecek | Formlar 16.12'de, giriş 19.12 |
 | 8 | **Vekalet:** "Vekalet verebilir" yetkisini kimlerin alacağını belirle (Roller ekranı); test sitesinde dene. İleride: amir izindeyken ve vekaleti yokken bildirimleri İK'daki üst yöneticiye çıkarmak (vardiya ile) | Vekalet altyapısı hazır, yetki dağıtılmadı | İş analistine soruldu (17.12) |
 | 9 | **Yetkileri dağıt (Roller › Özel yetkiler):** Yedek onaycı, Yönetici müdahalesi, hangi tip ve seçeneklerin onay isteyeceği, Organizasyon Şeması'nı görecekler, SLA muafiyeti onaylayacaklar, Görüntüleyenleri görecekler (`ticket.viewers.view`; ekip amiri ve vekili kendi ekibinde zaten görür), ihlal üst bildirimi alacaklar, sistem uyarıları alacaklar, panel yöneticileri (tip, ekip, takvim). Ayrıca: sistem yöneticisi (super_admin) bütün yetkilere sahip olduğu için ihlal üst bildirimini ve muafiyet taleplerini de alır; istenmiyorsa yedek onaycıdaki gibi hariç tutulur | Şu an bu yetkiler yalnızca SA'da ve bizde; kimse onaylamazsa muafiyet bekler, ihlal kimseye çıkmaz | İş analistine soruldu (17.12) |
-| 11 | **Yedekten geri yükleme denemesi:** önce test sitesinde, sonra production'da yedeği boş bir veritabanına geri yükleyip açılıyor mu bak | Yedek alınıyor ama geri yüklenebildiği hiç denenmedi | Test sitesinde şimdi yapılabilir |
 | 12 | **Canlıya geçiş günü:** ilk çıkış test kısıtıyla (e-posta ve telefon yalnızca bize); birkaç deneme, deneme taleplerini kapat, kısıtı kaldır (kurulum 8. adım), sonra eski sistemi yeni kayda kapat, `arizatakip` adresini yeni sisteme yönlendir, mobil ekibe production adresini ver, kullanıcılara kısa duyuru ve kılavuz | Kullanıcılar eski yere talep açmaya devam etmesin | Canlıya geçişte |
 | 13 | **Canlıdan sonraki ilk hafta:** e-posta ve telefon bildirimlerinin gerçek kişilere gittiğini, SLA uyarılarının ve İK akışının çalıştığını her gün kontrol et | Testte bildirimler yalnızca bize gidiyordu | Canlıya geçişte |
 
@@ -36,6 +35,7 @@ Talep Yönetim Sistemi · 18 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 
 ## Tamamlananlar (son günler)
 
+- **Production kuruldu (23.12):** talep.gursoygrup.com.tr, yeni sunucuda; kendi Kafka'sı, S3'ü ve e-posta hesabıyla. 1.568 aktif personel, 529 birim, 1.572 çalışma takvimi, 3 talep tipi, 15 ekip, 91 lokasyon. Test kısıtı açık. **Yedekten geri dönüş denendi:** son yedek ayrı bir veritabanına açıldı, 58 tablo canlıyla karşılaştırıldı, yalnızca oturum tablosu farklıydı.
 - **Barzaj düzeltmeleri:** Beklemedeki talep artık başka ekibe aktarılabiliyor (bekleme biter, süresi sayılmaz). Bilgilendirilecek Kişi Ekle/Çıkar: talep sahibi, amir ve sistem yöneticisi herkesi; talebi tutan kişi ekler ve yalnızca kendi eklediklerini çıkarır; hiçbir vekalet açmaz (mobilde `watchers[].can_remove`). Ekibin çözüm konusu artık "Kategori" (talebin "Konu"su ile karışıyordu). Çözüm notu yalnızca Çözüldü/Kapatıldı iken görünüyor; birden fazla çözümde "N kez çözüldü, notlar Hareketler'de" bağlantısı; mobilde `resolution_notes` aynı kural (18.12).
 - **Notlar konuşma oldu:** Yanıtla (cevap notun altında, tek seviye, not sahibine bildirim); kendi notunu 15 dk içinde ve cevap yazılmadıysa Düzenle ("düzenlendi" işareti, eski hali amir ve sistem yöneticisi görür); gerekçeler ve onay notları düzenlenmez, not silinmez. **Bekletmeden çıkış:** talep sahibinden bilgi beklenirken soru özet kartında bantta ve ekranın altında sabit "Cevap Ver" ile durur; yalnızca talep sahibinin Cevap Ver'i talebi devam ettirir, düz not ettirmez; nedeni talebi gören herkes görür. Eski mobil uygulamada talep sahibinin her notu cevap sayılmaya devam eder (18.12).
 - **Hata düzeltmesi:** "Çözüldü Yap" MySQL'de 500 veriyordu (16.12'den beri; `ticket_sla_pauses.kind` 20 karakter, `awaiting_confirmation` 21) → sütun 32. Disk uyarısı görevi her saat log'a "failed" yazıyordu → düzeltildi. Testler artık sabit değerlerin sütunlara sığdığını, zamanlanmış görevlerin başarılı döndüğünü ve her bildirimin e-posta/zil olarak oluştuğunu denetliyor (18.12).
