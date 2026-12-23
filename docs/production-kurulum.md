@@ -27,7 +27,7 @@ scp test.env root@172.23.43.115:/root/
 
 ```bash
 eval "$(ssh-agent -s)" && ssh-add ~/.ssh/id_ed25519_github
-mkdir -p ~/ticket && cd ~/ticket && git clone -b gg-ticket-dev git@github.com:gursoygithub/Vialand.ArizaTakip.git gg-ticket-prod
+mkdir -p ~/ticket && cd ~/ticket && git clone -b gg-ticket-prod git@github.com:gursoygithub/Vialand.ArizaTakip.git gg-ticket-prod
 ss -ltn | grep :5009; docker network ls -q | xargs docker network inspect -f '{{.Name}} {{range .IPAM.Config}}{{.Subnet}}{{end}}'
 ```
 
@@ -146,3 +146,9 @@ docker exec gg-ticket-prod-app-1 sh -c 'tail -5 storage/logs/push-*.log'
 - `system:deploy` ön kontrollerinde **Disk alanı** satırı: %85 uyarı, %95 durdurur.
 - Saatte bir kontrol: %90'ı geçerse "Sistem uyarılarını alma" yetkisi olanlara günde bir bildirim ve e-posta gider.
 - Elle yer açmak: `docker image prune -f && docker builder prune -f` (çalışan ya da duran konteynerlere dokunmaz). MySQL veri klasöründe dosya silinmez.
+
+## Güncelleme: hangi dal?
+
+- `gg-ticket-dev`: geliştirme; test sitesi bundan güncellenir.
+- `gg-ticket-prod`: production yalnızca bundan güncellenir. Test sitesinde denenip onaylanan sürüm buraya alınır, sonra sunucuda `./deploy.sh`.
+- `gg-ticket`: eski sistem, dokunulmaz.

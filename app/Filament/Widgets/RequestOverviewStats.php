@@ -49,7 +49,8 @@ class RequestOverviewStats extends StatsOverviewWidget
     {
         $user = auth()->user();
         $employeeIds = $user?->employeeIds() ?? [];
-        $url = TeamTicketResource::getUrl('index');
+        $stillOpen = ['status' => ['values' => array_map(fn (TaskStatusEnum $status): int => $status->value, self::ACTIVE)]];
+        $list = fn (string $tab, array $filters = []): string => TeamTicketResource::getUrl('index', ['activeTab' => $tab, ...($filters === [] ? [] : ['tableFilters' => $filters])]);
 
         $active = $this->visible()->whereIn('status', self::ACTIVE);
         $activeCount = (clone $active)->count();
@@ -71,13 +72,13 @@ class RequestOverviewStats extends StatsOverviewWidget
                 ->description(__('ui.dashboard_open_desc', ['pool' => $pool]))
                 ->descriptionIcon('heroicon-o-inbox-stack')
                 ->color('primary')
-                ->url($url),
+                ->url($list('all', $stillOpen)),
 
             Stat::make(__('ui.dashboard_mine'), $mine)
                 ->description(__('ui.dashboard_mine_desc', ['count' => $mineInProgress]))
                 ->descriptionIcon('heroicon-o-user')
                 ->color($mine > 0 ? 'warning' : 'gray')
-                ->url($url),
+                ->url($employeeIds !== [] ? $list('assigned', $stillOpen) : null),
 
             Stat::make(__('ui.dashboard_sla'), $breached)
                 ->description(__('ui.dashboard_sla_desc', ['count' => $atRisk, 'percent' => app(GeneralSettings::class)->sla_warning_percent]))
@@ -87,7 +88,8 @@ class RequestOverviewStats extends StatsOverviewWidget
             Stat::make(__('ui.dashboard_awaiting'), $awaiting)
                 ->description(__('ui.dashboard_awaiting_desc'))
                 ->descriptionIcon('heroicon-o-hand-thumb-up')
-                ->color($awaiting > 0 ? 'warning' : 'gray'),
+                ->color($awaiting > 0 ? 'warning' : 'gray')
+                ->url($list('created', ['status' => ['values' => [TaskStatusEnum::RESOLVED->value]]])),
 
             Stat::make(__('ui.dashboard_compliance'), $compliance === null ? '—' : '%'.number_format($compliance, 1, ',', '.'))
                 ->description(__('ui.dashboard_compliance_desc', ['on' => $month['on_time'], 'total' => $month['total']]))

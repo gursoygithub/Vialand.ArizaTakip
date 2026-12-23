@@ -29,12 +29,8 @@ class DashboardPanelProvider extends PanelProvider
             ->id('dashboard')
             ->path('')
             ->brandName(config('app.name'))
-            // Half of the logo is transparent with dark lettering: a white
-            // backing keeps it readable in the dark theme too.
-            ->brandLogo(fn (): \Illuminate\Support\HtmlString => new \Illuminate\Support\HtmlString(
-                '<img src="'.e(config('app.logo_url')).'" alt="'.e(config('app.name')).'" '
-                .'style="height:2.75rem;width:auto;background:#fff;padding:2px 6px;border-radius:6px;">'
-            ))
+            ->brandLogo(fn (): \Illuminate\Contracts\View\View => view('filament.brand.logo'))
+            ->favicon('/img/talep-mark.svg')
             ->colors([
                 'primary' => Color::Blue,
             ])
@@ -44,6 +40,10 @@ class DashboardPanelProvider extends PanelProvider
             // notifications-js partial (see renderHook below) by watching
             // the badge count for increases.
             ->databaseNotificationsPolling('5s')
+            ->renderHook(
+                PanelsRenderHook::HEAD_END,
+                fn (): string => view('filament.theme')->render(),
+            )
             ->renderHook(
                 PanelsRenderHook::BODY_END,
                 fn (): string => view('filament.fcm-init')->render(),
@@ -67,8 +67,10 @@ class DashboardPanelProvider extends PanelProvider
             ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
             ->widgets([
+                \App\Filament\Widgets\DashboardWelcome::class,
                 \App\Filament\Widgets\RequestOverviewStats::class,
                 \App\Filament\Widgets\MyRequestQueue::class,
+                \App\Filament\Widgets\MyOpenRequests::class,
                 \App\Filament\Widgets\RequestsByStatusChart::class,
                 \App\Filament\Widgets\OpenRequestsByTypeChart::class,
             ])

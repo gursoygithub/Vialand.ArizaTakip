@@ -2,25 +2,28 @@
 
 namespace App\Filament\Widgets;
 
-use App\Enums\TaskStatusEnum;
 use App\Filament\Resources\TeamTicketResource;
-use App\Models\Team;
 use App\Models\Ticket;
-use App\Services\DelegationService;
+use App\Support\MyWork;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
+use Livewire\Attributes\On;
 
 /**
- * "What needs me now": requests assigned to me, unassigned requests in the
- * pool of my teams / teams I supervise, and resolutions waiting for my
- * confirmation. Most urgent deadline first.
+ * "What needs me now" (MyWork): approvals, questions to answer, resolutions to
+ * confirm, requests assigned to me and the pool of my teams. Most urgent
+ * deadline first.
  */
 class MyRequestQueue extends TableWidget
 {
     protected static ?int $sort = 2;
+
+    // Listens to the tiles of the welcome card from the start.
+    protected static bool $isLazy = false;
 
     protected int|string|array $columnSpan = 'full';
 
@@ -36,9 +39,11 @@ class MyRequestQueue extends TableWidget
     public function table(Table $table): Table
     {
         return $table
-            ->heading(__('ui.dashboard_queue'))
+            // The tiles of the welcome card scroll to this id.
+            ->heading(new HtmlString('<span id="islerim" style="scroll-margin-top:6rem">'.e(__('ui.dashboard_queue')).'</span>'))
             ->description(__('ui.dashboard_queue_desc'))
-            ->query($this->query())
+            ->query(fn (): Builder => (new MyWork(auth()->user()))->query()
+                ->with(['ticketType', 'team', 'currentCycle.workCalendar', 'holdReason']))
             ->defaultSort('sla_deadline')
             ->paginated([5, 10, 25])
             ->defaultPaginationPageOption(5)
@@ -46,14 +51,16 @@ class MyRequestQueue extends TableWidget
             ->columns([
                 Tables\Columns\TextColumn::make('ticket_no')
                     ->label(__('ui.ticket_no'))
+                    ->description(fn (Ticket $record): ?string => filled($record->title) ? Str::limit($record->title, 50) : null)
                     ->weight('bold'),
                 Tables\Columns\TextColumn::make('reason')
                     ->label(__('ui.dashboard_queue_reason'))
-                    ->state(fn (Ticket $record): string => $this->reason($record))
+                    ->state(fn (Ticket $record): string => self::groupLabel(MyWork::groupOf($record, auth()->user())))
                     ->badge()
-                    ->color(fn (Ticket $record): string => match ($record->status) {
-                        TaskStatusEnum::RESOLVED => 'success',
-                        TaskStatusEnum::OPEN => 'info',
+                    ->color(fn (Ticket $record): string => match (MyWork::groupOf($record, auth()->user())) {
+                        MyWork::CONFIRM => 'success',
+                        MyWork::POOL => 'gray',
+                        MyWork::ASSIGNED => 'info',
                         default => 'warning',
                     }),
                 Tables\Columns\TextColumn::make('ticketType.name')
@@ -74,47 +81,35 @@ class MyRequestQueue extends TableWidget
                     ->color(fn (Ticket $record): string => TeamTicketResource::slaColor($record))
                     ->badge(),
             ])
+            ->filters([
+                Tables\Filters\SelectFilter::make('group')
+                    ->label(__('ui.dashboard_queue_reason'))
+                    ->options(array_combine(MyWork::GROUPS, array_map(self::groupLabel(...), MyWork::GROUPS)))
+                    ->query(fn (Builder $query, array $data): Builder => in_array($data['value'] ?? null, MyWork::GROUPS, true)
+                        ? $query->whereIn('tickets.id', (new MyWork(auth()->user()))->query($data['value'])->select('tickets.id'))
+                        : $query),
+            ])
             ->emptyStateHeading(__('ui.dashboard_queue_empty'))
             ->emptyStateIcon('heroicon-o-check-circle');
     }
 
-    private function query(): Builder
+    /**
+     * A tile of the welcome card: show only that group.
+     */
+    #[On('show-work')]
+    public function showWork(string $group): void
     {
-        $user = auth()->user();
-        $employeeIds = $user?->employeeIds() ?? [];
-        $teamIds = $employeeIds !== []
-            ? DB::table('team_members')->whereIn('employee_id', $employeeIds)->pluck('team_id')
-                ->merge(app(DelegationService::class)->managedTeamIds($user))
-                ->unique()
-            : collect();
-
-        return Ticket::query()
-            ->visibleInTeamWorkflow($user)
-            ->with(['ticketType', 'team', 'currentCycle.workCalendar'])
-            ->where(function (Builder $q) use ($user, $employeeIds, $teamIds): void {
-                $q->where(fn (Builder $mine) => $mine
-                    ->where('status', TaskStatusEnum::RESOLVED)
-                    ->where('created_by', $user?->id));
-
-                if ($employeeIds !== []) {
-                    $q->orWhere(fn (Builder $assigned) => $assigned
-                        ->whereIn('employee_id', $employeeIds)
-                        ->whereIn('status', [TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD]));
-                }
-
-                if ($teamIds->isNotEmpty()) {
-                    $q->orWhere(fn (Builder $pool) => $pool
-                        ->where('status', TaskStatusEnum::OPEN)
-                        ->whereIn('team_id', $teamIds));
-                }
-            });
+        $this->tableFilters['group']['value'] = in_array($group, MyWork::GROUPS, true) ? $group : null;
+        $this->resetPage();
     }
 
-    private function reason(Ticket $ticket): string
+    private static function groupLabel(string $group): string
     {
-        return match ($ticket->status) {
-            TaskStatusEnum::RESOLVED => __('ui.dashboard_reason_confirm'),
-            TaskStatusEnum::OPEN => __('ui.dashboard_reason_pool'),
+        return match ($group) {
+            MyWork::APPROVE => __('ui.dashboard_reason_approve'),
+            MyWork::ANSWER => __('ui.dashboard_reason_answer'),
+            MyWork::CONFIRM => __('ui.dashboard_reason_confirm'),
+            MyWork::POOL => __('ui.dashboard_reason_pool'),
             default => __('ui.dashboard_reason_assigned'),
         };
     }

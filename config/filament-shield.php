@@ -70,7 +70,7 @@ return [
         'widgets' => [
             'AccountWidget', 'FilamentInfoWidget',
             // Open to everybody: it lists only the person's own work.
-            'MyRequestQueue',
+            'MyRequestQueue', 'DashboardWelcome', 'MyOpenRequests',
         ],
 
         // Access comes from DelegationService (delegation.grant), not CRUD boxes.

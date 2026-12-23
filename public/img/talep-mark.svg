@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Talep Yönetim Sistemi">
+  <rect width="64" height="64" rx="10" fill="#5B6770"/>
+  <path fill="#fff" d="M14 18h36a4 4 0 0 1 4 4v5.5a4.5 4.5 0 0 0 0 9V42a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4v-5.5a4.5 4.5 0 0 0 0-9V22a4 4 0 0 1 4-4z"/>
+  <path fill="none" stroke="#2563EB" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M23.5 32.5l6 6L41.5 26"/>
+</svg>

@@ -12,7 +12,7 @@ use Filament\Widgets\ChartWidget;
  */
 class RequestsByStatusChart extends ChartWidget
 {
-    protected static ?int $sort = 3;
+    protected static ?int $sort = 4;
 
     protected static ?string $maxHeight = '260px';
 

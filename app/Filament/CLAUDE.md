@@ -73,4 +73,5 @@ with its own 4-branch logic. See root CLAUDE.md § "Ticket Visibility".
 - Relation managers ignore `getTableDescription()`: use `$table->description()`
 - In a `RepeatableEntry` over arrays, `$record` in child closures is the **page record**, not the row — read the row with `$component->getContainer()->getState()`
 - New resources go into one of the groups listed in `DashboardPanelProvider::navigationGroups()`; keep `$navigationSort` in steps of 10
-- Dashboard: `Widgets/RequestOverviewStats`, `MyRequestQueue`, `RequestsByStatusChart`, `OpenRequestsByTypeChart` — data scoped per viewer, so they are not Shield-gated
+- Dashboard: `DashboardWelcome` (greeting, "Yeni Talep", tiles), `MyRequestQueue`, `MyOpenRequests` are for everybody (own work only, excluded from Shield); `RequestOverviewStats` and the two charts need their widget permission. What waits for a person comes only from `App\Support\MyWork` (groups never overlap), so tiles and list agree; a tile dispatches `show-work` to the queue. Each headline number links to the list with the same filter
+- Look of the panel: `resources/views/filament/theme.blade.php` (plain CSS, HEAD_END hook); brand: `filament/brand/logo.blade.php` + `public/img/talep-mark.svg` (the ticket on Gürsoy Grup's grey square). The login page keeps the company logo

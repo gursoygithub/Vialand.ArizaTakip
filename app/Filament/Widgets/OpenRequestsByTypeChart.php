@@ -11,7 +11,7 @@ use Filament\Widgets\ChartWidget;
  */
 class OpenRequestsByTypeChart extends ChartWidget
 {
-    protected static ?int $sort = 4;
+    protected static ?int $sort = 5;
 
     protected static ?string $maxHeight = '260px';
 
