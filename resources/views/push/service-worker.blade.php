@@ -80,8 +80,8 @@ messaging.onBackgroundMessage(function (payload) {
             }
             self.registration.showNotification(title, {
                 body: body,
-                icon: '/favicon.ico',
-                badge: '/favicon.ico',
+                icon: '/img/talep-mark-192.png',
+                badge: '/img/talep-mark-192.png',
                 data: { url: url },
                 requireInteraction: false,
             });

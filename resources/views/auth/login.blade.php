@@ -13,6 +13,7 @@
 
     <title>{{ __('ui.login') }} · {{ config('app.name') }}</title>
 
+    <link rel="icon" type="image/svg+xml" href="/img/talep-mark.svg">
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700" rel="stylesheet" />
 
@@ -64,9 +65,16 @@
             box-shadow: 0 0 0 80px rgba(255, 255, 255, .03), 0 0 0 160px rgba(255, 255, 255, .02);
         }
         .brand-mark { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 15px; letter-spacing: .01em; }
-        /* Half of the logo is transparent with dark lettering: keep it on white. */
-        .brand-logo { display: block; height: 84px; width: auto; padding: 8px 12px; border-radius: 10px; background: #fff; box-shadow: 0 6px 20px rgba(15, 23, 42, .25); }
-        .mobile-mark .brand-logo { height: 40px; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+        /* The system's mark beside the company's own logo, on white: half of
+           the company logo is transparent with dark lettering. */
+        .lockup { display: inline-flex; align-items: center; gap: 18px; padding: 14px 20px 14px 14px; border-radius: 16px; background: #fff; box-shadow: 0 10px 30px rgba(15, 23, 42, .28); }
+        .lockup img { display: block; width: auto; }
+        .lockup .own { height: 68px; }
+        .lockup .company { height: 60px; }
+        .lockup i { align-self: stretch; width: 1px; background: #dbe2ea; }
+        .mobile-mark .lockup { gap: 12px; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+        .mobile-mark .lockup .own { height: 44px; }
+        .mobile-mark .lockup .company { height: 38px; }
         .brand-mark .logo {
             display: grid; place-items: center;
             width: 40px; height: 40px; border-radius: 10px;
@@ -84,7 +92,7 @@
             padding: 32px 16px;
         }
         .form-box { width: 100%; max-width: 400px; }
-        .mobile-mark { display: flex; align-items: center; gap: 10px; margin-bottom: 32px; font-weight: 600; color: var(--brand); }
+        .mobile-mark { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-bottom: 32px; font-weight: 600; color: var(--brand); }
 
         h1 { margin: 0 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -.01em; }
         .lead { margin: 0 0 28px; color: var(--muted); font-size: 15px; }
@@ -152,7 +160,10 @@
     <div class="layout">
         <aside class="brand-panel">
             <div class="brand-mark">
-                <img src="{{ config('app.logo_url') }}" alt="{{ __('ui.gursoy_group') }}" class="brand-logo">
+                <span class="lockup">
+                    <img src="/img/talep-mark.svg" alt="" class="own"><i></i>
+                    <img src="{{ config('app.logo_url') }}" alt="{{ __('ui.gursoy_group') }}" class="company">
+                </span>
             </div>
 
             <div class="brand-copy">
@@ -166,7 +177,10 @@
         <main class="form-panel">
             <div class="form-box">
                 <div class="mobile-mark">
-                    <img src="{{ config('app.logo_url') }}" alt="{{ __('ui.gursoy_group') }}" class="brand-logo">
+                    <span class="lockup">
+                        <img src="/img/talep-mark.svg" alt="" class="own"><i></i>
+                        <img src="{{ config('app.logo_url') }}" alt="{{ __('ui.gursoy_group') }}" class="company">
+                    </span>
                     <span>{{ config('app.name') }}</span>
                 </div>
 
