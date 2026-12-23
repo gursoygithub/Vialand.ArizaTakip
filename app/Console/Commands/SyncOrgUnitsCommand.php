@@ -65,7 +65,7 @@ class SyncOrgUnitsCommand extends Command
         $topic = $consumer->newTopic($name);
         $partitions = [];
 
-        foreach ($consumer->getMetadata(false, $topic, 10000)->getTopics() as $meta) {
+        foreach (HrKafka::metadata($consumer, $topic)->getTopics() as $meta) {
             if ($meta->getErr() !== RD_KAFKA_RESP_ERR_NO_ERROR) {
                 throw new RuntimeException('Topic okunamıyor: '.rd_kafka_err2str($meta->getErr()));
             }

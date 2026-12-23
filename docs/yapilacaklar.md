@@ -26,7 +26,7 @@ Talep Yönetim Sistemi · 18 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 | Vardiya belgesindeki 5 sorunun cevabı | GYS | `docs/vardiya-entegrasyonu.md` |
 | `talep.gursoygrup.com.tr` DNS kaydı | IT | Production için |
 | Keycloak'a production dönüş adresi (`https://talep.gursoygrup.com.tr/auth/callback`) | GYS | Production için |
-| Yeni sunucudan Kafka'ya (10.50.24.20:9094) erişim | IT | Taşıma için |
+| Yeni sunucudan test Kafka'sına (10.50.24.20:9094) erişim | IT | Yalnızca test sitesinin taşınması için; PROD Kafka ve S3 açık |
 | TM-05 tanım formları | Birim yöneticileri | Son gün 16.12 |
 
 ## Senin yapacakların

@@ -5,7 +5,9 @@
 #   ./production-env.sh <test .env yolu> <alan adı>
 #   ./production-env.sh /root/test.env talep.gursoygrup.com.tr
 #
-# Keycloak, Kafka, mobil, S3 ve e-posta ayarları test sitesinden aynen alınır.
+# Keycloak, mobil ve bildirim ayarları test sitesinden alınır. Kafka, S3 ve
+# e-posta production'ın kendisidir: adresleri burada yazılı, parolaları
+# sorulur (yazarken görünmez).
 # Test kısıtları (MAIL_ALWAYS_TO, PUSH_ONLY_TO) da korunur: ilk denemelerde
 # e-posta ve telefon bildirimi yine yalnızca o kişilere gider. Kullanıcılar
 # davet edilmeden önce kaldırılır (docs/production-kurulum.md, 8. adım).
@@ -32,6 +34,20 @@ value()  { grep -E "^$1=" "$NEW" | tail -n 1 | cut -d= -f2- | sed -E 's/^"(.*)"$
 put()    { sed -i -E "/^$1=/d" "$NEW"; [[ -z "$(tail -c1 "$NEW")" ]] || echo >> "$NEW"; printf '%s=%s\n' "$1" "$2" >> "$NEW"; }
 drop()   { sed -i -E "/^$1=/d" "$NEW"; }
 random() { local text; text="$(openssl rand -base64 96 | tr -dc 'A-Za-z0-9')"; printf '%s' "${text:0:$1}"; }
+
+# Tek tırnak içinde yazılır: $ # boşluk gibi karakterler bozulmaz.
+secret() { # secret ANAHTAR "açıklama" (ortamda PROD_ANAHTAR varsa sormaz)
+    local from="PROD_$1" text
+    text="${!from:-}"
+    if [[ -z "$text" ]]; then
+        read -r -s -p "  $2 (yazarken görünmez): " text || true
+        echo
+    fi
+    text="${text#"${text%%[![:space:]]*}"}"; text="${text%"${text##*[![:space:]]}"}"
+    [[ -n "$text" ]] || die "$2 boş bırakıldı; .env yazılmadı."
+    [[ "$text" != *"'"* ]] || die "$2 içinde tek tırnak var; .env'e elle yazılmalı."
+    put "$1" "'$text'"
+}
 
 [[ "$(value HR_SOURCE)" == kafka ]] || die "Verilen dosyada HR_SOURCE=kafka değil; bu test sitesinin .env'i mi?"
 
@@ -72,11 +88,40 @@ put LDAP_LOGIN_ENABLED false
 put LEGACY_TICKETS_ENABLED false
 put MOBILE_API_ENABLED true
 
-[[ -z "${HR_KAFKA_GROUP_ID:-}" ]] || put HR_KAFKA_GROUP_ID "$HR_KAFKA_GROUP_ID"
-[[ -z "${HR_KAFKA_WORK_CALENDAR_GROUP_ID:-}" ]] || put HR_KAFKA_WORK_CALENDAR_GROUP_ID "$HR_KAFKA_WORK_CALENDAR_GROUP_ID"
+# GYS'nin production Kafka'sı. Organizasyon birimleri burada organization.v1'de
+# (test'te events.v1). Test sitesi de bu Kafka'yı okursa grupları farklı olmalı.
+put HR_KAFKA_BROKERS 10.20.47.4:9094
+put HR_KAFKA_SECURITY_PROTOCOL SASL_SSL
+put HR_KAFKA_SASL_MECHANISM PLAIN
+put HR_KAFKA_USERNAME gys_ticket_hr
+secret HR_KAFKA_PASSWORD "PROD Kafka parolası (gys_ticket_hr)"
+put HR_KAFKA_CA_LOCATION /var/www/.docker/gys-prod-kafka-ca.pem
+put HR_KAFKA_VERIFY_HOSTNAME true
+put HR_KAFKA_TOPIC gys.hr.dev.personnel.v1
+put HR_KAFKA_EVENTS_TOPIC gys.hr.dev.organization.v1
+put HR_KAFKA_WORK_CALENDAR_TOPIC gys.hr.dev.work-calendar.v1
+put HR_KAFKA_GROUP_ID gys.ticket.personnel
+put HR_KAFKA_WORK_CALENDAR_GROUP_ID gys-ticket-dev.prod-work-calendar
 put HR_KAFKA_PAUSED false
 
-# Aynı S3 deposunu test sitesi de kullanıyor: dosyalar birbirine karışmasın.
+put AWS_ENDPOINT https://s3.gursoygrup.com.tr
+put AWS_URL https://s3.gursoygrup.com.tr/gg-talep-prod
+put AWS_DEFAULT_REGION us-east-1
+put AWS_BUCKET gg-talep-prod
+put AWS_USE_PATH_STYLE_ENDPOINT true
+put AWS_ACCESS_KEY_ID gursoy-web
+secret AWS_SECRET_ACCESS_KEY "S3 Secret Access Key (gursoy-web)"
+
+put MAIL_HOST smtp.office365.com
+put MAIL_PORT 587
+drop MAIL_URL
+drop MAIL_SCHEME
+put MAIL_USERNAME talep@gursoygrup.com.tr
+secret MAIL_PASSWORD "E-posta parolası (talep@gursoygrup.com.tr)"
+put MAIL_FROM_ADDRESS talep@gursoygrup.com.tr
+drop APP_LOGO_URL
+
+# Bucket yalnızca production'ın; ayrı klasör yedeklerle eklerin karışmasını önler.
 put MEDIA_PREFIX production
 put BACKUP_ENABLED true
 put BACKUP_PATH backups/production
@@ -105,10 +150,7 @@ if [[ ${#MISSING[@]} -gt 0 ]]; then
     printf '\e[33m! Test dosyasında boş olan, elle doldurulacak ayarlar: %s\e[0m\n' "${MISSING[*]}"
 fi
 
-CA="$(value HR_KAFKA_CA_LOCATION)"
-if [[ -n "$CA" && ! -f "${CA/#\/var\/www\//}" ]]; then
-    printf '\e[33m! Kafka sertifikası bu klasörde yok, test sunucusundan kopyalanacak: %s\e[0m\n' "${CA/#\/var\/www\//}"
-fi
+[[ -f .docker/gys-prod-kafka-ca.pem ]] || printf '\e[33m! Kafka sertifikası yok: .docker/gys-prod-kafka-ca.pem (git pull yapın)\e[0m\n'
 
 FCM="$(value FIREBASE_MOBILE_CREDENTIALS)"
 if [[ "$(value PUSH_VIA_GYS)" != true && -n "$FCM" && ! -f "$FCM" ]]; then

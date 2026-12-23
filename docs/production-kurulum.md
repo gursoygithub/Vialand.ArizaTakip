@@ -1,6 +1,6 @@
 # Production kurulumu (TM-01)
 
-Yeni sunucuda (172.23.43.115), boş veritabanıyla. Keycloak, Kafka ve mobil bilgileri test sitesiyle aynıdır. Adres: `talep.gursoygrup.com.tr`.
+Yeni sunucuda (172.23.43.115), boş veritabanıyla. Keycloak ve mobil bilgileri test sitesiyle aynıdır; **Kafka, S3 ve e-posta production'a özeldir** (23.12.2026). Adres: `talep.gursoygrup.com.tr`.
 
 ## 0. Başlamadan hazır olması gerekenler
 
@@ -8,8 +8,11 @@ Yeni sunucuda (172.23.43.115), boş veritabanıyla. Keycloak, Kafka ve mobil bil
 |---|---|---|
 | talep.gursoygrup.com.tr'nin DNS kaydı yeni sunucuya (85.111.31.55) | IT | `getent hosts talep.gursoygrup.com.tr` |
 | SSL sertifikası | IT | `*.gursoygrup.com.tr` sertifikası yeni sunucuda var |
-| Yeni sunucudan Kafka'ya erişim (10.50.24.20:9094) | IT | `timeout 5 bash -c '</dev/tcp/10.50.24.20/9094' && echo VAR \|\| echo YOK` |
-| Keycloak `ticket-web` client'ına `https://talep.gursoygrup.com.tr/auth/callback` | GYS | Giriş denemesi |
+| Yeni sunucudan PROD Kafka'ya erişim (10.20.47.4:9094) | IT | ✔ 21.12'de açıldı |
+| Yeni sunucudan S3'e erişim (s3.gursoygrup.com.tr) | IT | ✔ 21.12'de açıldı; bucket `gg-talep-prod` hazır |
+| Üç parola: PROD Kafka, S3, `talep@gursoygrup.com.tr` | Siz | 2. adımda sorulur |
+| `talep@` hesabında SMTP AUTH'un aralık sonundan sonra da açık kalması | IT | Microsoft varsayılan olarak kapatıyor |
+| Keycloak `ticket-web` client'ına `https://talep.gursoygrup.com.tr/auth/callback` | GYS | 23.12'de henüz yoktu ("Geçersiz parametre: redirect_uri"). Yokken yalnızca SA girebilir. |
 
 ## 1. Test sitesinin ayarlarını yeni sunucuya taşı
 
@@ -17,8 +20,7 @@ Bilgisayarınızda (cmd):
 
 ```bash
 scp root@10.50.22.115:/root/ticket/gg-ticket-dev/.env test.env
-scp root@10.50.22.115:/root/ticket/gg-ticket-dev/storage/app/kafka/gys-dev-ca.pem .
-scp test.env gys-dev-ca.pem root@172.23.43.115:/root/
+scp test.env root@172.23.43.115:/root/
 ```
 
 ## 2. Kodu indir ve .env'i üret (yeni sunucu)
@@ -26,7 +28,6 @@ scp test.env gys-dev-ca.pem root@172.23.43.115:/root/
 ```bash
 eval "$(ssh-agent -s)" && ssh-add ~/.ssh/id_ed25519_github
 mkdir -p ~/ticket && cd ~/ticket && git clone -b gg-ticket-dev git@github.com:gursoygithub/Vialand.ArizaTakip.git gg-ticket-prod
-cd ~/ticket/gg-ticket-prod && install -D -m 644 /root/gys-dev-ca.pem storage/app/kafka/gys-dev-ca.pem
 ss -ltn | grep :5009; docker network ls -q | xargs docker network inspect -f '{{.Name}} {{range .IPAM.Config}}{{.Subnet}}{{end}}'
 ```
 
@@ -36,12 +37,14 @@ Son komutta 5009 portu boş olmalı, 172.43 ile başlayan ağ olmamalı. Doluysa
 cd ~/ticket/gg-ticket-prod && ./production-env.sh /root/test.env talep.gursoygrup.com.tr
 ```
 
+Üç parola sorar (PROD Kafka, S3, e-posta); yazarken görünmez. Biri boş bırakılırsa `.env` yazılmaz.
+
 ### 2b. Üretilen ayarları kontrol et
 
 Gizli değer yazdırmaz; yalnızca davranışı belirleyen satırları gösterir.
 
 ```bash
-cd ~/ticket/gg-ticket-prod && grep -E '^(APP_ENV|APP_DEBUG|APP_URL|LOG_LEVEL|MAIL_MAILER|MAIL_ALWAYS_TO|PUSH_ONLY_TO|PUSH_VIA_GYS|FIREBASE_PROJECT_ID|KEYCLOAK_REDIRECT_URI|LEGACY_TICKETS_ENABLED|LDAP_LOGIN_ENABLED|HR_KAFKA_TOPIC|HR_KAFKA_EVENTS_TOPIC|HR_KAFKA_WORK_CALENDAR_TOPIC|HR_KAFKA_GROUP_ID|HR_KAFKA_WORK_CALENDAR_GROUP_ID|HR_KAFKA_PAUSED|MEDIA_PREFIX|BACKUP_ENABLED|BACKUP_PATH)=' .env
+cd ~/ticket/gg-ticket-prod && grep -E '^(APP_ENV|APP_DEBUG|APP_URL|LOG_LEVEL|MAIL_MAILER|MAIL_ALWAYS_TO|PUSH_ONLY_TO|PUSH_VIA_GYS|FIREBASE_PROJECT_ID|KEYCLOAK_REDIRECT_URI|LEGACY_TICKETS_ENABLED|LDAP_LOGIN_ENABLED|MAIL_FROM_NAME|AWS_ENDPOINT|AWS_BUCKET|HR_KAFKA_BROKERS|HR_KAFKA_TOPIC|HR_KAFKA_EVENTS_TOPIC|HR_KAFKA_WORK_CALENDAR_TOPIC|HR_KAFKA_GROUP_ID|HR_KAFKA_WORK_CALENDAR_GROUP_ID|HR_KAFKA_PAUSED|MEDIA_PREFIX|BACKUP_ENABLED|BACKUP_PATH)=' .env
 ```
 
 | Satır | Olması gereken |
@@ -52,7 +55,11 @@ cd ~/ticket/gg-ticket-prod && grep -E '^(APP_ENV|APP_DEBUG|APP_URL|LOG_LEVEL|MAI
 | `PUSH_VIA_GYS` | `true` |
 | `FIREBASE_PROJECT_ID` | `gys-notification-e1e3a` |
 | `LEGACY_TICKETS_ENABLED`, `LDAP_LOGIN_ENABLED` | `false` |
-| `HR_KAFKA_*_TOPIC` | GYS'nin production için verdiği topic'ler (aşağıdaki nota bakın) |
+| `HR_KAFKA_BROKERS` | `10.20.47.4:9094` |
+| `HR_KAFKA_EVENTS_TOPIC` | `gys.hr.dev.organization.v1` (test'te `events.v1`) |
+| `HR_KAFKA_GROUP_ID`, `…WORK_CALENDAR_GROUP_ID` | `gys.ticket.personnel`, `gys-ticket-dev.prod-work-calendar` |
+| `AWS_ENDPOINT`, `AWS_BUCKET` | `https://s3.gursoygrup.com.tr`, `gg-talep-prod` |
+| `MAIL_FROM_NAME` | `"Talep Yönetim Sistemi"` (TEST yazmaz) |
 | `HR_KAFKA_PAUSED` | `false` |
 | `MEDIA_PREFIX`, `BACKUP_PATH` | `production`, `backups/production` |
 
@@ -70,15 +77,9 @@ GRANT ALL PRIVILEGES ON gg_ticket_prod.* TO 'gg_ticket'@'172.43.%';
 SQL
 ```
 
-## 4. Test sitesinin Kafka okumasını durdur (10.50.22.115)
+## 4. Test sitesi
 
-İki site aynı gruplarda olduğu için Kafka her mesajı yalnızca birine verir. **Atlanırsa production personel ve çalışma takvimi güncellemelerini kaçırır.** `HR_KAFKA_PAUSED` ikisini birden durdurur. Test sitesinde kod güncel olmalı (`HR_KAFKA_PAUSED` desteği).
-
-```bash
-cd ~/ticket/gg-ticket-dev && echo 'HR_KAFKA_PAUSED=true' >> .env && docker exec gg-ticket-dev-app-1 php artisan config:cache && docker exec gg-ticket-dev-app-1 supervisorctl -c /etc/supervisor/supervisord.conf stop hr-consumer
-```
-
-Geri almak için satırı silip `config:cache` ve `start hr-consumer`.
+Durdurmaya gerek yok: test sitesi ayrı bir Kafka'yı (10.50.24.20) okur. Test sitesi de production Kafka'sına bağlanırsa grupları production'ınkinden farklı olmalıdır (`gys-ticket-dev.personnel`, `gys-ticket-dev.work-calendar`); aynı grupta Kafka her mesajı yalnızca birine verir.
 
 ## 5. Kur (yeni sunucu)
 
@@ -123,9 +124,11 @@ Deploy ekranında "Ortam ayarları" satırında artık **TEST KISITI** yazmamal�
 
 Kısıt açıkken açılan deneme talepleri kaldırmadan önce kapatılmalı ya da iptal edilmeli; yoksa kaldırdıktan sonra SLA uyarıları gerçek kişilere gitmeye başlar.
 
-## Not: topic adları
+## Not: PROD Kafka
 
-Test sitesi `gys.hr.dev.*` topic'lerini okuyor. Production'ın aynı topic'leri mi, yoksa GYS'nin vereceği production topic'lerini mi okuyacağı GYS'ye sorulmalı. Ayrı topic verilirse 2. adımdan sonra `.env`'de `HR_KAFKA_TOPIC`, `HR_KAFKA_EVENTS_TOPIC` ve `HR_KAFKA_WORK_CALENDAR_TOPIC` değiştirilir.
+- Topic adlarında `dev` geçer; GYS'nin bilinçli seçimi.
+- 23.12.2026'da test Kafka'sıyla karşılaştırıldı: tenant aynı, 1.572 kişi aynı personel numarasıyla var, 529 organizasyon biriminin hepsi aynı.
+- Doğrulamak için (hiçbir şeyi değiştirmez): `docker exec gg-ticket-prod-app-1 php artisan hr:kafka-check`
 
 ## Not: bildirim kaydı
 
@@ -134,16 +137,6 @@ GYS'ye bırakılan her bildirim `storage/logs/push-*.log` dosyasına `message_id
 ```bash
 docker exec gg-ticket-prod-app-1 sh -c 'tail -5 storage/logs/push-*.log'
 ```
-
-## Not: ayrı Kafka grubu
-
-11.12.2026'da denendi: hesabın `gys.ticket.personnel.prod` grubuna izni yok, bu yüzden 4. adım gerekli. GYS izin verirse test sunucusunda şununla doğrulanır (hiçbir şeyi değiştirmez):
-
-```bash
-docker exec gg-ticket-dev-app-1 php artisan hr:kafka-check --group=gys.ticket.personnel.prod
-```
-
-"izin var" çıkarsa 2. adımda `HR_KAFKA_GROUP_ID=gys.ticket.personnel.prod ./production-env.sh …` kullanın. Çalışma takvimi için de ayrı grup izni alınırsa `HR_KAFKA_WORK_CALENDAR_GROUP_ID=…` eklenir; ikisi de ayrıysa 4. adım atlanır.
 
 ## Disk alanı
 

@@ -6,8 +6,11 @@ use Junges\Kafka\Contracts\ConsumerBuilder;
 use Junges\Kafka\Facades\Kafka;
 use RdKafka\Conf;
 use RdKafka\Consumer;
+use RdKafka\ConsumerTopic;
+use RdKafka\Metadata;
 use RdKafka\TopicPartition;
 use RuntimeException;
+use Throwable;
 
 /**
  * librdkafka settings for GYS.HR's broker, from config('hr.kafka'). Used by
@@ -46,6 +49,24 @@ class HrKafka
     public static function recordError(string $message): void
     {
         self::$errors[] = trim(preg_replace('/^.*?: (?=[A-Z])/', '', $message) ?? $message);
+    }
+
+    /**
+     * What the broker knows about a topic. When it fails, the real cause (a
+     * wrong password, say) waits in the client's queue until it is polled;
+     * unpolled, everything looks like a closed firewall.
+     */
+    public static function metadata(Consumer $client, ConsumerTopic $topic): Metadata
+    {
+        try {
+            return $client->getMetadata(false, $topic, 10000);
+        } catch (Throwable $exception) {
+            for ($i = 0; $i < 10; $i++) {
+                $client->poll(50);
+            }
+
+            throw $exception;
+        }
     }
 
     /**
@@ -129,7 +150,7 @@ class HrKafka
         $client = new Consumer(self::conf());
         $partitions = [];
 
-        foreach ($client->getMetadata(false, $client->newTopic($topic), 10000)->getTopics() as $meta) {
+        foreach (self::metadata($client, $client->newTopic($topic))->getTopics() as $meta) {
             if ($meta->getErr() !== RD_KAFKA_RESP_ERR_NO_ERROR) {
                 throw new RuntimeException(rd_kafka_err2str($meta->getErr()));
             }
