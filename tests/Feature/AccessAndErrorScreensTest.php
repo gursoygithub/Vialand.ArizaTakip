@@ -261,4 +261,29 @@ class AccessAndErrorScreensTest extends TestCase
             ->callMountedAction()
             ->assertHasNoActionErrors();
     }
+
+    public function test_the_maintenance_page_waits_and_opens_by_itself(): void
+    {
+        $this->artisan('down');
+
+        try {
+            $this->get('/auth')->assertStatus(503)
+                ->assertSee(__('ui.error_503_title'))
+                ->assertSee('/img/talep-mark.svg')
+                ->assertSee('answer.status !== 503', false)
+                ->assertDontSee(__('ui.error_go_home'))
+                ->assertDontSee('Hata 503');
+        } finally {
+            $this->artisan('up');
+        }
+    }
+
+    public function test_every_error_page_renders_without_the_panel(): void
+    {
+        foreach ([401, 403, 404, 419, 429, 500, 503] as $code) {
+            $html = view("errors.{$code}")->render();
+            $this->assertStringContainsString(e(__("ui.error_{$code}_title")), $html);
+            $this->assertStringContainsString('talep-mark.svg', $html);
+        }
+    }
 }
