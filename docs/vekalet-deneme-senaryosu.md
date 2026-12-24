@@ -4,7 +4,7 @@ Kişiler: **SA** (sistem yöneticisi), **Brahim** (amir rolünde), **Murat** (ve
 
 ## 0. Hazırlık (SA)
 1. Kurulumu çalıştırın (son sürüm).
-2. **Roller › Ekip Amiri** › Özel İzinler › **Delegation.grant** işaretli olsun › Kaydet.
+2. **Roller › Ekip Amiri** › Özel yetkiler › **Vekalet verebilme** işaretli olsun › Kaydet.
 3. **Talep Ayarları › Ekipler › Yeni**:
    - Ad: **Deneme Ekibi**, Talep tipi: **BT Destek**, Amir: **Brahim**, Ekip üyeleri: **Murat**.
    - İK birimi seçmeyin, takvim boş (7/24), Kaydet.

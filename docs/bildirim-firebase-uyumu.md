@@ -2,7 +2,11 @@
 
 GYS Notification, Firebase ve mobil uygulama sorumluları için.
 
-## Güncel durum (16.12.2026): çözüldü
+## Canlı (24.12.2026): henüz kapalı
+
+Test ortamında çalışıyor. Canlıda GYS'nin üç işi bekleniyor: `ticket.push` şablonunun yüklenmesi, Firebase gönderiminin açılması, telefonların PROD'a kaydı. O zamana kadar `PUSH_VIA_GYS=false`.
+
+## Test ortamı (16.12.2026): çözüldü
 
 - Tek Firebase projesi kullanılıyor: `gys-notification-e1e3a` (Sender ID `382598387388`). `notification-f1ad2` ve `gys-notification-c34e3` artık kullanılmıyor.
 - Web bildirimi tarayıcıya, telefon bildirimi GYS uygulamasına (alıcı `UserId` = Keycloak kimliği) düşüyor.

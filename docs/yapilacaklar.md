@@ -1,6 +1,6 @@
 # Yapılacaklar
 
-Talep Yönetim Sistemi · 23 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026 canlı.
+Talep Yönetim Sistemi · 24 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026 canlı.
 
 ## Bizim yapacaklarımız
 
@@ -9,7 +9,6 @@ Talep Yönetim Sistemi · 23 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 | 2 | **Test sitesini temizle:** pasif demo ekiplerdeki 9 bitmemiş test talebini iptal et (TKT-2026-00001, 02, 03, 07, 12, 14, 15, 16, 18) | Raporlar ve bildirimler karışmasın | Bekliyor |
 | 4 | **Yayındaki eski sayfalar:** claude.ai'deki Mutabakat (17.11) ve Yönetici Özeti (17.11) eski kuralları anlatıyor → paylaşımı kapat. Kılavuz ve Performans sayfası repodaki güncel hâlle yeniden yayınlanacak | Yanlış bilgi yayılmasın | Paylaşımı kapatmak sende; yeniden yayın onayını bekliyor |
 | 5 | **Test sitesini yeni sunucuya taşı** (172.23.43.115); prova kopyası hazır, temiz veriyle yeniden doldurulacak | Eski sunucu kapanacak | Yeni sunucunun Kafka erişimi bekleniyor |
-| 6 | **Vardiya (canlı):** canlıda takvim topic'i ve izni | Test sitesinde 1.564 kişinin planı geliyor; ekip süresi artık vardiyalara göre | Canlı izni bekleniyor |
 | 7 | **TM-05 formlarını sisteme gir:** ek form alanları, yetkiler, varsa ek lokasyonlar | Ekipler kuruldu, kalan tanımlar formdan gelecek | Formlar 16.12'de, giriş 19.12 |
 | 8 | **Vekalet:** "Vekalet verebilir" yetkisini kimlerin alacağını belirle (Roller ekranı); test sitesinde dene. İleride: amir izindeyken ve vekaleti yokken bildirimleri İK'daki üst yöneticiye çıkarmak (vardiya ile) | Vekalet altyapısı hazır, yetki dağıtılmadı | İş analistine soruldu (17.12) |
 | 9 | **Yetkileri dağıt (Roller › Özel yetkiler):** Yedek onaycı, Yönetici müdahalesi, hangi tip ve seçeneklerin onay isteyeceği, Organizasyon Şeması'nı görecekler, SLA muafiyeti onaylayacaklar, Görüntüleyenleri görecekler (`ticket.viewers.view`; ekip amiri ve vekili kendi ekibinde zaten görür), ihlal üst bildirimi alacaklar, sistem uyarıları alacaklar, panel yöneticileri (tip, ekip, takvim). Ayrıca: sistem yöneticisi (super_admin) bütün yetkilere sahip olduğu için ihlal üst bildirimini ve muafiyet taleplerini de alır; istenmiyorsa yedek onaycıdaki gibi hariç tutulur | Şu an bu yetkiler yalnızca SA'da ve bizde; kimse onaylamazsa muafiyet bekler, ihlal kimseye çıkmaz | İş analistine soruldu (17.12) |
@@ -22,9 +21,8 @@ Talep Yönetim Sistemi · 23 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 |---|---|---|
 | Uygulama her açılışta ve token yenilendiğinde cihazı GYS'ye yeniden kaydetsin, çıkışta silsin | GYS mobil ekibi | Hesap değiştirince bildirim eski hesaba gidiyordu; çıkış-giriş ile düzeldi |
 | Mobil uygulamanın 17–18.12 güncellemesi: Konu (`title`), yönetici onayı, Yöneticimi bilgilendir, Havuza Bırak, Bilgilendirilecek Kişi Ekle/Çıkar (`can_remove`), Beklet nedenleri, Cevap Ver, Yanıtla / Düzenle, geçmiş satır türleri, "Ekip gördü", çözüm notu ve Kategori; bitince `X-Client-Features: steps-v2` başlığı | GYS mobil ekibi (Murat) | `docs/mobile-api.md` bölüm 0.6 (tek dosya); eski uygulama başlıksız bozulmadan çalışıyor |
-| Vardiya belgesindeki 5 sorunun cevabı | GYS | `docs/vardiya-entegrasyonu.md` |
-| `talep.gursoygrup.com.tr` DNS kaydı | IT | Production için |
-| Keycloak'a production dönüş adresi (`https://talep.gursoygrup.com.tr/auth/callback`) | GYS | Production için |
+| `talep@` hesabında SMTP AUTH'un açık kalması, otomatik imzanın kapatılması | IT | Microsoft aralık sonunda varsayılan olarak kapatıyor |
+| PROD'da `ticket.push` şablonu, Firebase gönderimi ve telefon kayıtları | GYS | Açılınca prod `.env`'de `PUSH_VIA_GYS=true` |
 | Yeni sunucudan test Kafka'sına (10.50.24.20:9094) erişim | IT | Yalnızca test sitesinin taşınması için; PROD Kafka ve S3 açık |
 | TM-05 tanım formları | Birim yöneticileri | Son gün 16.12 |
 
@@ -35,6 +33,7 @@ Talep Yönetim Sistemi · 23 Aralık 2026 itibarıyla. Hedef: en geç 25.12.2026
 
 ## Tamamlananlar (son günler)
 
+- **PROD Keycloak bağlandı (24.12):** `auth.gursoygrup.com.tr`, kendi client secret'ı ve mobil anahtarıyla; kurumsal giriş bilerek yalnızca şirket ağından. Genel Bakış, logo, giriş, bakım ve hata sayfaları yenilendi; kılavuz ekran görüntüleriyle 1.0 oldu.
 - **Production kuruldu (23.12):** talep.gursoygrup.com.tr, yeni sunucuda; kendi Kafka'sı, S3'ü ve e-posta hesabıyla. 1.568 aktif personel, 529 birim, 1.572 çalışma takvimi, 3 talep tipi, 15 ekip, 91 lokasyon. Test kısıtı açık. **Yedekten geri dönüş denendi:** son yedek ayrı bir veritabanına açıldı, 58 tablo canlıyla karşılaştırıldı, yalnızca oturum tablosu farklıydı.
 - **Barzaj düzeltmeleri:** Beklemedeki talep artık başka ekibe aktarılabiliyor (bekleme biter, süresi sayılmaz). Bilgilendirilecek Kişi Ekle/Çıkar: talep sahibi, amir ve sistem yöneticisi herkesi; talebi tutan kişi ekler ve yalnızca kendi eklediklerini çıkarır; hiçbir vekalet açmaz (mobilde `watchers[].can_remove`). Ekibin çözüm konusu artık "Kategori" (talebin "Konu"su ile karışıyordu). Çözüm notu yalnızca Çözüldü/Kapatıldı iken görünüyor; birden fazla çözümde "N kez çözüldü, notlar Hareketler'de" bağlantısı; mobilde `resolution_notes` aynı kural (18.12).
 - **Notlar konuşma oldu:** Yanıtla (cevap notun altında, tek seviye, not sahibine bildirim); kendi notunu 15 dk içinde ve cevap yazılmadıysa Düzenle ("düzenlendi" işareti, eski hali amir ve sistem yöneticisi görür); gerekçeler ve onay notları düzenlenmez, not silinmez. **Bekletmeden çıkış:** talep sahibinden bilgi beklenirken soru özet kartında bantta ve ekranın altında sabit "Cevap Ver" ile durur; yalnızca talep sahibinin Cevap Ver'i talebi devam ettirir, düz not ettirmez; nedeni talebi gören herkes görür. Eski mobil uygulamada talep sahibinin her notu cevap sayılmaya devam eder (18.12).

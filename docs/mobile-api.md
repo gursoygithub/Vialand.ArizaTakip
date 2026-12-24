@@ -2,13 +2,32 @@
 
 Paneldeki talep işlemlerinin tamamı bu API ile mobilde yapılabilir. Yetkiler panelle aynıdır: kullanıcı panelde neyi yapabiliyorsa mobilde de yalnızca onu yapar. Hangi butonun gösterileceğine API karar verir (bkz. `actions`).
 
-- **Test adresi:** `https://dev-ticket.gursoygrup.com.tr/api/v1`
 - **Biçim:** JSON (UTF-8). Dosya yüklemede `multipart/form-data`.
 - **Dil:** Tüm mesajlar Türkçedir ve doğrudan kullanıcıya gösterilebilir.
+- **Güncelleme:** 24.12.2026
+
+## Ortamlar (24.12.2026)
+
+| | Test | Canlı |
+|---|---|---|
+| Adres | `https://dev-ticket.gursoygrup.com.tr/api/v1` | `https://talep.gursoygrup.com.tr/api/v1` |
+| Kullanıcı girişi | GYS **DEV** | GYS **PROD** |
+| Token anahtarı (payload secret) | DEV | PROD'a özel, DEV'den **farklı** |
+| Token `iss` / `aud` | `gys-mobile-auth` / `gys-hr-api` | aynı |
+| Telefon bildirimi | Çalışır (yalnızca izinli test kişilerine) | **Henüz kapalı**; GYS açınca uygulamada değişiklik gerekmez |
+
+- **API sözleşmesi iki ortamda aynıdır.** Yalnızca adres ve girişi yapan GYS ortamı değişir. Adresi derleme ayarından okuyun, koda sabit yazmayın.
+- **Ortamlar karıştırılamaz:** DEV girişinden alınan token canlıda `401` (`token_signature`) alır, tersi de öyle. Test derlemesi yalnızca test adresini, canlı derlemesi yalnızca canlı adresi kullanmalı.
+- **Kimlik numaraları farklıdır:** `ticket_types`, `teams`, `areas` gibi `id` değerleri iki ortamda aynı değil. Hiçbirini sabit yazmayın, her zaman `GET /lookups`'tan alın.
+- **Önbellek:** ortam ya da kullanıcı değişince `/me` ve `/lookups` önbelleğini silin.
+- **Bildirim kapalıyken** canlıda kişi yenilikleri uygulamayı açınca görür; bu yüzden listeyi açılışta ve ön plana dönünce yenilemek (0.3 madde 4) önemlidir.
+- Token anahtarı uygulamada **bulunmaz**; token'ı GYS üretir, biz doğrularız.
+
+**Canlıya hazır sayılması için:** canlı derlemesi canlı adrese gidiyor; GYS PROD ile giren kullanıcı `GET /me`'den `200` alıyor; talep açma, not yazma ve bir adım (ör. Üzerime Al) canlıda denendi; test derlemesi hâlâ test adresinde.
 
 ## 0. Yapay zekâ ajanı için uygulama talimatı (11.12.2026)
 
-> Bu bölüm, dosyayı okuyan kodlama ajanının işi **ek soru sormadan** tamamlaması için yazıldı. Önce bu bölümü uygula, ayrıntı için 1–5. bölümlere bak. API tarafı hazır ve test sitesinde yayında; **yalnızca mobil uygulama kodu değişecek.**
+> Bu bölüm, dosyayı okuyan kodlama ajanının işi **ek soru sormadan** tamamlaması için yazıldı. Önce bu bölümü uygula, ayrıntı için 1–5. bölümlere bak. API tarafı hazır, test sitesinde ve canlıda yayında; **yalnızca mobil uygulama kodu değişecek.**
 
 ### 0.1 Sorun
 
@@ -220,7 +239,7 @@ Ayrı bir giriş ya da kayıt yoktur. Kişi token'daki TC ile bulunur. `401` gel
 `approvers`: talebi onaya giderse kimin onaylayacağı, kademe kademe: `[{ level: 1, source: "hr", names: ["AYŞE ŞEF"] }, { level: 2, ... }]`. `source` = `hr` (İK'daki yönetici), `fallback` (yönetici bulunamadı, yedek onaycı), `admin` (sistem yöneticisi). Hangi kademenin gerektiği tipin `approval_levels` değeri ve ek alanda seçilen seçeneğin `form_fields[].approval_options_0/1/2` listelerinden çıkar: seçenek bir listede varsa o kademe, yoksa tipin değeri. Formda bunu gösterin: "Bu talep ekibe gitmeden önce onaya gider: AYŞE ŞEF → MEHMET DİREKTÖR".
 
 - `create_requests` false ise "Talep Aç" butonunu gizleyin.
-- `tabs` kişiye göre değişir: olası anahtarlar `assigned`, `team`, `supervised`, `created`, `watching`, `all`. Listede ne geldiyse onu gösterin.
+- `tabs` kişiye göre değişir: olası anahtarlar `assigned`, `team`, `supervised`, `approvals` (onayımı bekleyenler), `pending_approvals` (yöneticiler için bütün onay bekleyenler), `created`, `watching`, `all`. Sabit yazmayın, listede ne geldiyse etiketi ve sayısıyla onu gösterin.
 
 ### `GET /lookups`
 
@@ -255,6 +274,7 @@ Talep açma formu ve adım formları için seçenekler:
 
 - Tüm seçimli alanlar `{ value, label }` biçimindedir: `label` gösterilir, `value` geri gönderilir.
 - `form_fields[].type`: `text`, `textarea`, `number`, `select`, `date` (YYYY-MM-DD), `checkbox`.
+- `resolve_location_requirement`: aynı kural, Çözüldü formu için.
 - `location_requirement`: `hidden` ise bölge/lokasyon sorulmaz, `optional` ise sorulur, `required` ise zorunludur.
 - Her şirketin bölgeleri ayrıdır ve isimler tekrarlayabilir ("Depo", "Ofis"). Bölge seçimini `company` başlıkları altında gruplayarak gösterin. Liste, kişinin kendi şirketi (`own_company_id`) önde gelecek şekilde sıralı gelir. Çözümde ise `/options` içindeki `resolve.requester_company_id` şirketini öne alın.
 
@@ -265,6 +285,8 @@ Talep açma formu ve adım formları için seçenekler:
 | `tab` | `/me` içindeki sekme anahtarı (boşsa `default_tab`) |
 | `status[]` | Durum değerleri (birden fazla olabilir) |
 | `priority`, `ticket_type_id`, `team_id` | Filtreler |
+| `sla_breached` | `1`: yalnızca süresi geçenler, `0`: geçmeyenler |
+| `created_from`, `created_to` | Açılış tarihi aralığı (YYYY-MM-DD) |
 | `search` | Talep no, konu ya da açıklamada arama |
 | `page`, `per_page` | Sayfalama (`per_page` en fazla 50, varsayılan 20) |
 
@@ -328,6 +350,8 @@ Liste alanlarına ek olarak:
 | `sla_cycle` | Süre işlerken tarihler: `response_due_at`, `resolution_due_at`, `paused`, ihlal bilgileri. İşlemiyorsa null |
 | `assignee_sla` | Sorumlunun **kendi** kalan süresi: `{ label, tone, remaining_minutes, late }` ya da null (yalnızca sorumluya ve amire gelir). Performansa yalnızca bu yazılır |
 | `satisfaction_score` | Memnuniyet puanı (1–5) ya da null |
+| `closed_at`, `reopen_until` | Kapanış anı ve "Yeniden Aç"ın son günü ya da null (düğmeyi yine `actions` belirler) |
+| `assignments` | Talebi kimin ne zaman tuttuğu: `[{ employee, self_assigned, started_at, ended_at, end_reason }]`. Gösterilmesi isteğe bağlı |
 | `watchers` | Bilgi verilen kişiler (CC): `{ id, name, can_remove }`. "Bilgilendirilecek Kişiyi Çıkar"da yalnızca `can_remove` true olanları sunun |
 | `history` | Durum geçmişi ve yorumlar: `{ id, parent_id, edited_at, can_reply, can_edit, from_status, to_status, by, note, is_comment, at }` (eskiden yeniye). `parent_id` dolu olanlar o notun altına cevaptır (tek seviye); `edited_at` doluysa notun yanında "düzenlendi" gösterin. Vekil yaptıysa `by` "Ad Soyad (Amir Adı adına)" biçimindedir. `is_comment` true ise yorum balonu; değilse durum değişikliğidir ve `note` o adımın gerekçesidir (ör. iptal nedeni) |
 | `attachments` | `{ id, name, mime_type, size, url }`. `url` 15 dakika geçerlidir, ekran açılınca yeniden alın |

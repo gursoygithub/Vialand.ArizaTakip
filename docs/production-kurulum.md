@@ -1,6 +1,6 @@
 # Production kurulumu (TM-01)
 
-Yeni sunucuda (172.23.43.115), boş veritabanıyla. Keycloak ve mobil bilgileri test sitesiyle aynıdır; **Kafka, S3 ve e-posta production'a özeldir** (23.12.2026). Adres: `talep.gursoygrup.com.tr`.
+Yeni sunucuda (172.23.43.115), boş veritabanıyla. **Keycloak (`auth.gursoygrup.com.tr`), mobil anahtar, Kafka, S3 ve e-posta production'a özeldir** (24.12.2026). Adres: `talep.gursoygrup.com.tr`.
 
 ## 0. Başlamadan hazır olması gerekenler
 
@@ -10,9 +10,9 @@ Yeni sunucuda (172.23.43.115), boş veritabanıyla. Keycloak ve mobil bilgileri 
 | SSL sertifikası | IT | `*.gursoygrup.com.tr` sertifikası yeni sunucuda var |
 | Yeni sunucudan PROD Kafka'ya erişim (10.20.47.4:9094) | IT | ✔ 21.12'de açıldı |
 | Yeni sunucudan S3'e erişim (s3.gursoygrup.com.tr) | IT | ✔ 21.12'de açıldı; bucket `gg-talep-prod` hazır |
-| Üç parola: PROD Kafka, S3, `talep@gursoygrup.com.tr` | Siz | 2. adımda sorulur |
+| Beş parola: PROD Keycloak client secret, mobil payload secret, PROD Kafka, S3, `talep@gursoygrup.com.tr` | Siz | 2. adımda sorulur |
 | `talep@` hesabında SMTP AUTH'un aralık sonundan sonra da açık kalması | IT | Microsoft varsayılan olarak kapatıyor |
-| Keycloak `ticket-web` client'ına `https://talep.gursoygrup.com.tr/auth/callback` | GYS | 23.12'de henüz yoktu ("Geçersiz parametre: redirect_uri"). Yokken yalnızca SA girebilir. |
+| Keycloak `ticket-web` client'ına `https://talep.gursoygrup.com.tr/auth/callback` | GYS | ✔ PROD Keycloak'ta tanımlı (24.12) |
 
 ## 1. Test sitesinin ayarlarını yeni sunucuya taşı
 
@@ -37,7 +37,7 @@ Son komutta 5009 portu boş olmalı, 172.43 ile başlayan ağ olmamalı. Doluysa
 cd ~/ticket/gg-ticket-prod && ./production-env.sh /root/test.env talep.gursoygrup.com.tr
 ```
 
-Üç parola sorar (PROD Kafka, S3, e-posta); yazarken görünmez. Biri boş bırakılırsa `.env` yazılmaz.
+Beş parola sorar (Keycloak, mobil, PROD Kafka, S3, e-posta); yazarken görünmez. Biri boş bırakılırsa `.env` yazılmaz.
 
 ### 2b. Üretilen ayarları kontrol et
 
@@ -52,7 +52,7 @@ cd ~/ticket/gg-ticket-prod && grep -E '^(APP_ENV|APP_DEBUG|APP_URL|LOG_LEVEL|MAI
 | `APP_ENV` / `APP_DEBUG` | `production` / `false` |
 | `APP_URL`, `KEYCLOAK_REDIRECT_URI` | `https://talep.gursoygrup.com.tr`, `…/auth/callback` |
 | `MAIL_ALWAYS_TO`, `PUSH_ONLY_TO` | **İlk çıkışta test sitesindeki gibi dolu.** Denemeler bitince 8. adımda kaldırılır. |
-| `PUSH_VIA_GYS` | `true` |
+| `PUSH_VIA_GYS` | `false`; GYS PROD'da push gönderimini açıp `ticket.push` şablonunu yükleyince `true` |
 | `FIREBASE_PROJECT_ID` | `gys-notification-e1e3a` |
 | `LEGACY_TICKETS_ENABLED`, `LDAP_LOGIN_ENABLED` | `false` |
 | `HR_KAFKA_BROKERS` | `10.20.47.4:9094` |
@@ -123,6 +123,10 @@ cd ~/ticket/gg-ticket-prod && sed -i -E '/^(MAIL_ALWAYS_TO|PUSH_ONLY_TO)=/d' .en
 Deploy ekranında "Ortam ayarları" satırında artık **TEST KISITI** yazmamalı. Bu andan itibaren e-posta ve telefon bildirimleri gerçek kişilere gider.
 
 Kısıt açıkken açılan deneme talepleri kaldırmadan önce kapatılmalı ya da iptal edilmeli; yoksa kaldırdıktan sonra SLA uyarıları gerçek kişilere gitmeye başlar.
+
+## Not: dışarıdan erişim
+
+`auth.gursoygrup.com.tr` bilerek iç IP'ye (10.20.47.4) çözülür: kurumsal giriş yalnızca şirket ağından ya da VPN ile yapılır (24.12.2026 kararı).
 
 ## Not: PROD Kafka
 

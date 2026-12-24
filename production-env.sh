@@ -5,9 +5,9 @@
 #   ./production-env.sh <test .env yolu> <alan adı>
 #   ./production-env.sh /root/test.env talep.gursoygrup.com.tr
 #
-# Keycloak, mobil ve bildirim ayarları test sitesinden alınır. Kafka, S3 ve
-# e-posta production'ın kendisidir: adresleri burada yazılı, parolaları
-# sorulur (yazarken görünmez).
+# Yalnızca Firebase web ve genel ayarlar test sitesinden alınır. Keycloak,
+# mobil anahtar, Kafka, S3 ve e-posta production'ın kendisidir: adresleri
+# burada yazılı, parolaları sorulur (yazarken görünmez).
 # Test kısıtları (MAIL_ALWAYS_TO, PUSH_ONLY_TO) da korunur: ilk denemelerde
 # e-posta ve telefon bildirimi yine yalnızca o kişilere gider. Kullanıcılar
 # davet edilmeden önce kaldırılır (docs/production-kurulum.md, 8. adım).
@@ -83,12 +83,21 @@ put MAIL_FROM_NAME '"Talep Yönetim Sistemi"'
 put APP_ADMIN_USERNAME sa
 put APP_ADMIN_PASSWORD "$(random 24)Aa1"
 
+# PROD Keycloak: İK'nın userId değerleri buraya ait, dev-auth ile eşleşmez.
 put KEYCLOAK_ENABLED true
+put KEYCLOAK_BASE_URL https://auth.gursoygrup.com.tr
+put KEYCLOAK_REALM GYS
+put KEYCLOAK_CLIENT_ID ticket-web
+secret KEYCLOAK_CLIENT_SECRET "PROD Keycloak client secret (ticket-web)"
 put KEYCLOAK_REDIRECT_URI "https://$DOMAIN/auth/callback"
 drop KEYCLOAK_SHOW_CLAIMS
 put LDAP_LOGIN_ENABLED false
 put LEGACY_TICKETS_ENABLED false
 put MOBILE_API_ENABLED true
+secret MOBILE_PAYLOAD_SECRET "PROD mobil payload secret"
+drop MOBILE_JWT_SECRET
+# GYS PROD'da push gönderimini açınca true yapılır (24.12.2026: kapalı).
+put PUSH_VIA_GYS false
 
 # GYS'nin production Kafka'sı. Organizasyon birimleri burada organization.v1'de
 # (test'te events.v1). Test sitesi de bu Kafka'yı okursa grupları farklı olmalı.

@@ -1,6 +1,6 @@
 # Talep Yönetim Sistemi: SLA hesabı ve vardiya verisi
 
-> **Güncel durum (16.12.2026):** GYS.HR çalışma takvimi yayını (`gys.hr.{env}.work-calendar.v1`, `hr.work-calendar.changed.v1`) ile 1. aşama uygulandı: kişinin süresi yalnızca kendi `WORK` aralıklarında işler; atama listesi ve havuz bildirimleri kimin çalıştığını bilir; tam gün izinde elinde iş olan için amire hatırlatma gider. **Ekibin süresi şimdilik ekip takvimiyle işlemeye devam eder** (aşağıdaki "ekipten en az bir kişi vardiyadayken" kuralı 2. aşamaya bırakıldı). Plan gelmeyen kişi ve günlerde ekip takvimi kullanılır.
+> **Güncel durum (24.12.2026): tamamlandı, test ve canlı sistemde çalışıyor.** GYS.HR çalışma takvimi (`hr.work-calendar.changed.v1`, `gys.hr.dev.work-calendar.v1`) 5 dakikada bir okunur; canlıda 1.572 kişinin planı var. **Kişinin süresi** yalnızca kendi çalışma saatlerinde, **ekibin süresi** ekipten en az bir kişi çalışırken işler. Atama listesi ve havuz bildirimleri kimin çalıştığını bilir; tam gün izinde elinde iş olan için amire hatırlatma gider. Bitmiş işler geriye dönük yeniden hesaplanmaz, gerekirse muafiyet kullanılır. 7. bölümdeki soruların cevapları bu yayınla verildi. Aşağısı ilk tasarımdır, tarihçe olarak durur.
 
 GYS ekibi için. Talep sisteminin süreyi nasıl saydığını, vardiyanın bu hesaba nereden gireceğini ve sizden hangi veriyi beklediğimizi anlatır.
 
