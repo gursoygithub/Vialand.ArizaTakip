@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Team;
+use App\Models\WorkCalendar;
 use App\Console\Commands\SystemDeployCommand;
 use App\Models\Employee;
 use App\Models\Holiday;
@@ -223,6 +225,19 @@ class SystemDeployCommandTest extends TestCase
         $this->artisan('system:deploy')
             ->expectsOutputToContain('2027 resmi takviminden 1 gün eksik')
             ->assertExitCode(0);
+    }
+
+    public function test_a_team_without_a_calendar_is_reported(): void
+    {
+        $check = function (): array|string {
+            return (new \ReflectionMethod(SystemDeployCommand::class, 'checkFallbackCalendars'))->invoke(app(SystemDeployCommand::class));
+        };
+
+        $team = Team::factory()->create(['name' => 'Peyzaj', 'work_calendar_id' => WorkCalendar::standard()->id]);
+        $this->assertSame('1 ekibin takvimi var', $check());
+
+        $team->update(['work_calendar_id' => null]);
+        $this->assertStringContainsString('1 ekibin takvimi yok (Peyzaj)', $check()[1]);
     }
 
     public function test_weak_administrator_password_stops_before_anything_is_touched(): void

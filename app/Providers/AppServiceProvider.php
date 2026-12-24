@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Models\User;
+use App\Services\UserPresence;
 use App\Http\Controllers\KeycloakController;
 use App\Http\Responses\LogoutResponse;
 use App\Ldap\AttributeHandler;
@@ -13,6 +15,7 @@ use App\Support\KeycloakProvider;
 use Carbon\Carbon;
 use Filament\Infolists\Infolist;
 use Filament\Tables\Table;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -88,6 +91,18 @@ class AppServiceProvider extends ServiceProvider
                 LogoutResponse::ID_TOKEN_ATTRIBUTE,
                 session()->pull(KeycloakController::ID_TOKEN_SESSION_KEY),
             );
+        });
+
+        // Kullanıcılar screen: last sign-in, and offline right after a sign-out.
+        Event::listen(function (Login $event): void {
+            if ($event->user instanceof User) {
+                app(UserPresence::class)->signedIn($event->user);
+            }
+        });
+        Event::listen(function (Logout $event): void {
+            if ($event->user instanceof User) {
+                app(UserPresence::class)->signedOut($event->user);
+            }
         });
 
         // Mobile API: per person (or address before sign-in), per minute.

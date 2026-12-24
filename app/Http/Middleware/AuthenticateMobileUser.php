@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Exceptions\MobileAuthException;
 use App\Services\MobileAccountService;
 use App\Services\MobileTokenService;
+use App\Services\UserPresence;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,6 +24,7 @@ class AuthenticateMobileUser
     public function __construct(
         private MobileTokenService $tokens,
         private MobileAccountService $accounts,
+        private UserPresence $presence,
     ) {}
 
     public function handle(Request $request, Closure $next): Response
@@ -43,6 +45,8 @@ class AuthenticateMobileUser
         Auth::shouldUse('web');
         Auth::guard('web')->setUser($user);
         $request->setUserResolver(fn () => $user);
+
+        $this->presence->seen($user, UserPresence::MOBILE);
 
         return $next($request);
     }

@@ -2,6 +2,7 @@
 
 use App\Exceptions\TicketWorkflowException;
 use App\Http\Middleware\AuthenticateMobileUser;
+use App\Http\Middleware\RecordPresence;
 use App\Jobs\ProcessTeamTicketSla;
 use App\Models\FcmToken;
 use App\Services\ApprovalService;
@@ -123,6 +124,8 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
+        // Livewire's own requests (an open page) come through the web group.
+        $middleware->appendToGroup('web', RecordPresence::class);
         $middleware->alias(['mobile.auth' => AuthenticateMobileUser::class]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

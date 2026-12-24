@@ -14,6 +14,7 @@ use App\Models\Team;
 use App\Models\Ticket;
 use App\Models\TicketType;
 use App\Models\User;
+use App\Models\WorkCalendar;
 use App\Services\OrgUnitService;
 use App\Services\SupervisorRoleService;
 use Illuminate\Console\Command;
@@ -219,7 +220,7 @@ class InstallDefinitionsCommand extends Command
                 'ticket_type_id' => $types[$definition['type']]->id,
                 'name' => $name,
                 'supervisor_employee_id' => $supervisor->id,
-                'work_calendar_id' => null,
+                'work_calendar_id' => WorkCalendar::standard()->id,
                 'allow_self_assign' => true,
                 'hold_alert_minutes' => 8 * 60,
                 'include_sub_units' => true,

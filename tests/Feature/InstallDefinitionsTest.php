@@ -14,6 +14,7 @@ use App\Models\Team;
 use App\Models\Ticket;
 use App\Models\TicketType;
 use App\Models\User;
+use App\Models\WorkCalendar;
 use App\Support\CompanyEmail;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -72,7 +73,7 @@ class InstallDefinitionsTest extends TestCase
         $electric = Team::firstWhere('name', 'Tema Park Elektrik');
         $this->assertSame('MESUT GÜNDOĞAN', $electric->supervisor->name);
         $this->assertTrue($electric->ticketType->is($park));
-        $this->assertNull($electric->work_calendar_id);
+        $this->assertSame(WorkCalendar::STANDARD, $electric->workCalendar->name);
         $this->assertTrue($electric->include_sub_units);
         $this->assertCount(4, $electric->slaPolicies);
 
@@ -82,6 +83,28 @@ class InstallDefinitionsTest extends TestCase
         $this->assertSame(11, Area::where('company_id', $vialand->id)->count());
         $this->assertTrue(SubArea::where('name', 'Çılgın Nehir')->exists());
         $this->assertSame(2, Area::where('company_id', Company::firstWhere('name', 'MEGA AVM')->id)->count());
+    }
+
+    public function test_teams_without_a_calendar_get_the_fallback_and_others_keep_theirs(): void
+    {
+        $own = WorkCalendar::factory()->create(['name' => 'Park mesaisi']);
+        $kept = Team::factory()->create(['work_calendar_id' => $own->id]);
+        $bare = Team::factory()->create();
+        $bare->update(['work_calendar_id' => null]);
+        $closed = Team::factory()->create(['is_active' => false]);
+        $closed->update(['work_calendar_id' => null]);
+
+        $this->artisan('teams:fallback-calendar')->assertSuccessful();
+        $this->artisan('teams:fallback-calendar')->expectsOutputToContain('değişiklik yapılmadı')->assertSuccessful();
+
+        $calendar = $bare->fresh()->workCalendar;
+        $this->assertSame(WorkCalendar::STANDARD, $calendar->name);
+        $this->assertSame(['start' => '08:30', 'end' => '18:00'], $calendar->hoursFor(5));
+        $this->assertNull($calendar->hoursFor(6));
+        $this->assertTrue($calendar->observes_holidays);
+        $this->assertSame($own->id, $kept->fresh()->work_calendar_id);
+        $this->assertNull($closed->fresh()->work_calendar_id);
+        $this->assertSame(1, WorkCalendar::where('name', WorkCalendar::STANDARD)->count());
     }
 
     public function test_hr_unit_people_join_the_team(): void

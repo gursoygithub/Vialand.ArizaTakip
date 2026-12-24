@@ -19,6 +19,8 @@ class WorkCalendar extends Model
 {
     use HasFactory, LogsActivity, RecordsAuthors, SoftDeletes;
 
+    public const STANDARD = 'Hafta içi 08:30-18:00';
+
     protected $fillable = [
         'name',
         'is_24_7',
@@ -35,6 +37,20 @@ class WorkCalendar extends Model
             'observes_holidays' => 'boolean',
             'is_active' => 'boolean',
         ];
+    }
+
+    /**
+     * The calendar teams start with: weekdays, closed on holidays. An edited
+     * one keeps its hours.
+     */
+    public static function standard(): self
+    {
+        return self::query()->firstOrCreate(['name' => self::STANDARD], [
+            'is_24_7' => false,
+            'working_hours' => array_fill_keys(range(1, 5), ['start' => '08:30', 'end' => '18:00']),
+            'observes_holidays' => true,
+            'is_active' => true,
+        ]);
     }
 
     public function teams(): HasMany

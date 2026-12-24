@@ -2,17 +2,12 @@
 
 namespace App\Filament\Resources;
 
-use App\Enums\ActiveStatusEnum;
-use App\Enums\ManagerStatusEnum;
 use App\Enums\UserStatusEnum;
 use App\Filament\Concerns\ScopedByVisibility;
 use App\Filament\Resources\UserResource\Pages;
 use App\Filament\Resources\UserResource\RelationManagers;
-use App\Models\Employee;
-use App\Models\Report;
 use App\Models\User;
-use Filament\Forms;
-use Filament\Forms\Components\Fieldset;
+use App\Support\CompanyEmail;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -22,7 +17,6 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 
 class UserResource extends Resource
 {
@@ -131,30 +125,58 @@ class UserResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->defaultSort('updated_at', 'desc')
-            ->paginated([5, 10, 25, 50])
+            // The latest visitors first; those never seen come last.
+            ->defaultSort('last_seen_at', 'desc')
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('roles'))
+            ->poll('30s')
+            ->paginated([10, 25, 50])
             ->columns([
-                Tables\Columns\TextColumn::make('name')
-                    ->label(__('ui.name'))
-                    ->searchable(),
-                Tables\Columns\TextColumn::make('phone')
-                    ->label(__('ui.phone'))
-                    ->searchable(),
-                Tables\Columns\TextColumn::make('email')
-                    ->label(__('ui.email'))
-                    ->placeholder(__('ui.email_status_missing'))
-                    ->icon(fn (User $record): ?string => \App\Support\CompanyEmail::isCorporate($record->email) ? null : 'heroicon-m-exclamation-triangle')
-                    ->color(fn (User $record): ?string => \App\Support\CompanyEmail::isCorporate($record->email) ? null : 'danger')
-                    ->tooltip(fn (User $record): ?string => \App\Support\CompanyEmail::isCorporate($record->email) ? null : __('ui.user_email_not_company_hint'))
-                    ->searchable(),
+                Tables\Columns\ViewColumn::make('name')
+                    ->label(__('ui.user'))
+                    ->view('filament.resources.users.person-column')
+                    ->searchable(['name', 'title'])
+                    ->sortable(),
+                Tables\Columns\TextColumn::make('last_seen_at')
+                    ->label(__('ui.user_last_seen'))
+                    ->state(fn (User $record): string => match (true) {
+                        $record->isOnline() => __('ui.user_online'),
+                        $record->last_seen_at !== null => $record->last_seen_at->diffForHumans(),
+                        default => __('ui.user_never_seen'),
+                    })
+                    ->description(fn (User $record): ?string => $record->last_seen_at !== null ? $record->lastSeenViaLabel() : null)
+                    ->tooltip(fn (User $record): ?string => $record->last_seen_at?->translatedFormat('j F Y, H:i'))
+                    ->badge(fn (User $record): bool => $record->isOnline())
+                    ->color(fn (User $record): string => $record->isOnline() ? 'success' : 'gray')
+                    ->sortable(),
+                Tables\Columns\TextColumn::make('last_login_at')
+                    ->label(__('ui.user_last_login'))
+                    ->placeholder(__('ui.user_never_seen'))
+                    ->dateTime('d.m.Y H:i')
+                    ->sortable()
+                    ->toggleable(),
                 Tables\Columns\TextColumn::make('roles.name')
                     ->label(__('ui.roles'))
-                    ->badge()
-                    ->sortable(),
+                    ->placeholder(__('ui.no_roles_assigned'))
+                    ->badge(),
+                Tables\Columns\TextColumn::make('email')
+                    ->label(__('ui.email'))
+                    ->state(fn (User $record): ?string => $record->realEmail())
+                    ->placeholder(__('ui.email_status_missing'))
+                    ->icon(fn (User $record): ?string => CompanyEmail::isCorporate($record->realEmail()) ? null : 'heroicon-m-exclamation-triangle')
+                    ->color(fn (User $record): ?string => CompanyEmail::isCorporate($record->realEmail()) ? null : 'danger')
+                    ->tooltip(fn (User $record): ?string => CompanyEmail::isCorporate($record->realEmail()) ? null : __('ui.user_email_not_company_hint'))
+                    ->searchable()
+                    ->toggleable(),
+                Tables\Columns\TextColumn::make('phone')
+                    ->label(__('ui.phone'))
+                    ->placeholder('—')
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('status')
                     ->label(__('ui.status'))
                     ->badge()
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(),
                 Tables\Columns\TextColumn::make('createdBy.name')
                     ->visible(fn () => auth()->user()->hasRole('super_admin') || auth()->user()->can('view_all_users'))
                     ->label(__('ui.created_by'))
@@ -188,21 +210,10 @@ class UserResource extends Resource
                         : $query),
                 Tables\Filters\SelectFilter::make('status')
                     ->label(__('ui.status'))
-                    ->options(ManagerStatusEnum::class),
-                Tables\Filters\SelectFilter::make('roles.name')
+                    ->options(UserStatusEnum::class),
+                Tables\Filters\SelectFilter::make('roles')
                     ->label(__('ui.roles'))
                     ->relationship('roles', 'name'),
-                    Tables\Filters\SelectFilter::make('employee_id')
-                        ->hidden()
-                        ->label(__('ui.employee'))
-                        ->options(function () {
-                            return DB::connection('sqlsrv')
-                                ->table('dbo.personnel_employee')
-                                //->select('id', DB::raw("first_name + ' ' + last_name as full_name"))
-                                ->pluck('first_name', 'id')
-                                ->toArray();
-                        })
-                        ->searchable(),
             ])
             ->actions([
                 Tables\Actions\ActionGroup::make([
@@ -228,7 +239,6 @@ class UserResource extends Resource
     {
         return [
             'index' => Pages\ListUsers::route('/'),
-            'create' => Pages\CreateUser::route('/create'),
             'view' => Pages\ViewUser::route('/{record}'),
             'edit' => Pages\EditUser::route('/{record}/edit'),
         ];

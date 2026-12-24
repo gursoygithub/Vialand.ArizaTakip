@@ -37,8 +37,8 @@ enum UserStatusEnum : int implements HasLabel, HasColor, HasIcon
     {
         return match ($this) {
             self::ACTIVE            => 'heroicon-o-check-circle',
-            self::INACTIVE          => 'heroicon-o-ban',
-            self::SUSPENDED         => 'heroicon-o-exclamation',
+            self::INACTIVE          => 'heroicon-o-no-symbol',
+            self::SUSPENDED         => 'heroicon-o-exclamation-circle',
             self::LICENSED          => 'heroicon-o-identification',
         };
     }

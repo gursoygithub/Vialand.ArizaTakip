@@ -25,7 +25,7 @@ class ActivityLogPrivacy
      */
     public const NOISE = [
         Employee::class => ['created_at', 'updated_at', 'updated_by', 'hr_event_at', 'employments', 'organization_assignments'],
-        User::class => ['created_at', 'updated_at', 'updated_by', 'last_ldap_sync'],
+        User::class => ['created_at', 'updated_at', 'updated_by', 'last_ldap_sync', 'last_login_at', 'last_seen_at', 'last_seen_via', 'online_until'],
     ];
 
     /**

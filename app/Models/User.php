@@ -5,10 +5,13 @@ namespace App\Models;
 use App\Enums\BooleanStatusEnum;
 use App\Enums\UserStatusEnum;
 use App\Models\Concerns\HasEmailStatus;
+use App\Services\MobileAccountService;
+use App\Services\UserPresence;
 use App\Support\ActivityLogPrivacy;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -92,12 +95,52 @@ class User extends Authenticatable implements FilamentUser
             'is_manager' => BooleanStatusEnum::class,
             'ldap_groups' => 'array',
             'last_ldap_sync' => 'datetime',
+            'last_login_at' => 'datetime',
+            'last_seen_at' => 'datetime',
+            'online_until' => 'datetime',
         ];
     }
 
     public function canAccessPanel(Panel $panel): bool
     {
         return $this->status->is(UserStatusEnum::ACTIVE);
+    }
+
+    /**
+     * Here now (see App\Services\UserPresence).
+     */
+    public function isOnline(): bool
+    {
+        return $this->online_until?->isFuture() ?? false;
+    }
+
+    public function scopeOnline(Builder $query): Builder
+    {
+        return $query->where('online_until', '>', now());
+    }
+
+    public function lastSeenViaLabel(): string
+    {
+        return $this->last_seen_via === UserPresence::MOBILE ? __('ui.user_via_mobile') : __('ui.user_via_panel');
+    }
+
+    /**
+     * "Elif Naz Şahin" → "EŞ".
+     */
+    public function initials(): string
+    {
+        $words = preg_split('/\s+/u', trim((string) $this->name), -1, PREG_SPLIT_NO_EMPTY) ?: ['?'];
+        $letters = mb_substr($words[0], 0, 1).(count($words) > 1 ? mb_substr(end($words), 0, 1) : '');
+
+        return mb_strtoupper(strtr($letters, ['i' => 'İ', 'ı' => 'I']));
+    }
+
+    /**
+     * The address, or null for the stand-in of somebody without one.
+     */
+    public function realEmail(): ?string
+    {
+        return blank($this->email) || str_ends_with($this->email, MobileAccountService::PLACEHOLDER_DOMAIN) ? null : $this->email;
     }
 
     // created_by relation

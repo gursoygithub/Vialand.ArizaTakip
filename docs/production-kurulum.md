@@ -93,6 +93,7 @@ Ardından talep tiplerini, ekipleri (amirleri ve İK birimleriyle) ve Tema Park 
 
 ```bash
 docker exec gg-ticket-prod-app-1 php artisan definitions:install
+# Takvimi olmayan ekip kalırsa (deploy uyarır): php artisan teams:fallback-calendar
 ```
 
 ## 6. Alan adını bağla (yeni sunucu)
@@ -126,7 +127,7 @@ Kısıt açıkken açılan deneme talepleri kaldırmadan önce kapatılmalı ya 
 
 ## Not: dışarıdan erişim
 
-`auth.gursoygrup.com.tr` bilerek iç IP'ye (10.20.47.4) çözülür: kurumsal giriş yalnızca şirket ağından ya da VPN ile yapılır (24.12.2026 kararı).
+`auth.gursoygrup.com.tr` şu an iç IP'ye (10.20.47.4) çözülüyor. Dışarıdan girişin açık olup olmayacağı netleşmedi (24.12.2026).
 
 ## Not: PROD Kafka
 

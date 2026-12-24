@@ -8,6 +8,7 @@ use App\Filament\Resources\RoleResource;
 use App\Models\Employee;
 use App\Models\FcmToken;
 use App\Models\Holiday;
+use App\Models\Team;
 use App\Models\TicketType;
 use App\Models\User;
 use App\Services\ApprovalService;
@@ -145,6 +146,7 @@ class SystemDeployCommand extends Command
             'Personel verisi (İK)' => fn () => $this->syncPersonnel(),
             'Organizasyon (İK)' => fn () => $this->syncOrgUnits(),
             'Çalışma takvimi (İK)' => fn () => $this->readWorkCalendar(),
+            'Yedek takvimler' => fn () => $this->checkFallbackCalendars(),
             'Sistem ayarları' => fn () => $this->checkSettings(),
             'Mobil bildirim (push)' => fn () => $this->checkMobilePush(),
             'Kuyruk' => fn () => $this->checkQueue(),
@@ -904,6 +906,24 @@ class SystemDeployCommand extends Command
         return $result->successful()
             ? Str::limit(trim(Str::after($text, 'Çalışma takvimi okundu ·')), 120).' · '.number_format($people, 0, ',', '.').' kişinin planı var'
             : [self::WARN, Str::limit($text ?: 'Çalışma takvimi okunamadı', 200)];
+    }
+
+    /**
+     * A team without a calendar counts around the clock on every day HR sent
+     * no plan for one of its people.
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkFallbackCalendars(): array|string
+    {
+        $teams = Team::query()->where('is_active', true);
+        $without = (clone $teams)->whereNull('work_calendar_id')->orderBy('name')->pluck('name');
+
+        return match (true) {
+            ! (clone $teams)->exists() => [self::SKIP, 'Henüz ekip yok'],
+            $without->isNotEmpty() => [self::WARN, "{$without->count()} ekibin takvimi yok ({$without->take(3)->implode(', ')}".($without->count() > 3 ? '…' : '').'); İK planı olmayan kişi ve günlerde 7/24 sayılır (php artisan teams:fallback-calendar)'],
+            default => $teams->count().' ekibin takvimi var',
+        };
     }
 
     /**

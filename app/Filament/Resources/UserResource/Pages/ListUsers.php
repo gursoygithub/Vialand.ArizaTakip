@@ -2,92 +2,50 @@
 
 namespace App\Filament\Resources\UserResource\Pages;
 
-use App\Enums\ManagerStatusEnum;
+use App\Enums\UserStatusEnum;
 use App\Filament\Resources\UserResource;
-use App\Models\User;
-use Filament\Actions;
+use App\Filament\Resources\UserResource\Widgets\WhoIsHere;
 use Filament\Resources\Components\Tab;
 use Filament\Resources\Pages\ListRecords;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 
+/**
+ * Accounts open by themselves at the first sign-in, so there is no create.
+ */
 class ListUsers extends ListRecords
 {
     protected static string $resource = UserResource::class;
 
-    protected function getHeaderActions(): array
+    protected function getHeaderWidgets(): array
     {
-        return [
-            Actions\CreateAction::make(),
-        ];
+        return [WhoIsHere::class];
     }
 
+    public function getHeaderWidgetsColumns(): int|string|array
+    {
+        return 1;
+    }
+
+    /**
+     * Every tab narrows the list itself, so no tab shows more than "Tümü".
+     */
     public function getTabs(): array
     {
-        $tabs = [];
-        $canViewAllUsers = auth()->user()->hasRole('super_admin') || auth()->user()->can('view_all_users');
+        $tab = fn (string $label, string $icon, \Closure $narrow): Tab => Tab::make($label)
+            ->icon($icon)
+            ->badge(fn (): int => $narrow(UserResource::getEloquentQuery())->count())
+            ->modifyQueryUsing($narrow);
 
-        // "All" tab
-        $allQuery = User::query()
-            ->where('id', '>', 1)
-            ->where('id', '!=', auth()->id());
-        if (!$canViewAllUsers) {
-            $allQuery->where('created_by', auth()->id());
-        }
-
-        $tabs['all'] = Tab::make(__('ui.all'))
-            ->badge($allQuery->count())
-            ->modifyQueryUsing(function ($query) use ($canViewAllUsers) {
-                $query->where('id', '>', 1)
-                    ->where('id', '!=', auth()->id());
-                if (!$canViewAllUsers) {
-                    $query->where('created_by', auth()->id());
-                }
-                return $query;
-            });
-
-        // "Active" tab
-        $activeQuery = User::query()->where('status', ManagerStatusEnum::ACTIVE)
-            ->where('id', '>', 1)
-            ->where('id', '!=', auth()->id());
-        if (!$canViewAllUsers) {
-            $activeQuery->where('created_by', auth()->id());
-        }
-
-        $tabs['active'] = Tab::make(__('ui.active'))
-            ->badge($activeQuery->count())
-            ->badgeIcon('heroicon-o-check-circle')
-            ->badgeColor('success')
-            ->modifyQueryUsing(function ($query) use ($canViewAllUsers) {
-                $query->where('status', ManagerStatusEnum::ACTIVE)
-                    ->where('id', '>', 1)
-                    ->where('id', '!=', auth()->id());
-                if (!$canViewAllUsers) {
-                    $query->where('created_by', auth()->id());
-                }
-                return $query;
-            });
-
-        // "Inactive" tab
-        $inactiveQuery = User::query()->where('status', ManagerStatusEnum::INACTIVE)
-            ->where('id', '>', 1)
-            ->where('id', '!=', auth()->id());
-        if (!$canViewAllUsers) {
-            $inactiveQuery->where('created_by', auth()->id());
-        }
-
-        $tabs['inactive'] = Tab::make(__('ui.inactive'))
-            ->badge($inactiveQuery->count())
-            ->badgeIcon('heroicon-o-x-circle')
-            ->badgeColor('danger')
-            ->modifyQueryUsing(function ($query) use ($canViewAllUsers) {
-                $query->where('status', ManagerStatusEnum::INACTIVE)
-                    ->where('id', '>', 1)
-                    ->where('id', '!=', auth()->id());
-                if (!$canViewAllUsers) {
-                    $query->where('created_by', auth()->id());
-                }
-                return $query;
-            });
-
-        return $tabs;
+        return [
+            'all' => $tab(__('ui.all'), 'heroicon-o-users', fn (Builder $query): Builder => $query),
+            'online' => $tab(__('ui.users_tab_online'), 'heroicon-o-signal', fn (Builder $query): Builder => $query->online())
+                ->badgeColor('success'),
+            'today' => $tab(__('ui.users_seen_today'), 'heroicon-o-sun', fn (Builder $query): Builder => $query->where('last_seen_at', '>=', Carbon::today())),
+            'never' => $tab(__('ui.users_tab_never'), 'heroicon-o-moon', fn (Builder $query): Builder => $query->whereNull('last_seen_at'))
+                ->badgeColor('gray'),
+            'inactive' => $tab(__('ui.inactive'), 'heroicon-o-no-symbol', fn (Builder $query): Builder => $query->where('status', '!=', UserStatusEnum::ACTIVE))
+                ->badgeColor('danger'),
+        ];
     }
 }
