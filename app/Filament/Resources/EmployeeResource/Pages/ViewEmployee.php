@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\EmployeeResource\Pages;
 
 use App\Enums\ActiveStatusEnum;
+use App\Filament\Concerns\RevealsPhone;
 use App\Filament\Resources\EmployeeResource;
 use App\Filament\Resources\TeamTicketResource;
 use App\Models\Employee;
@@ -14,9 +15,12 @@ use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Infolist;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Support\Enums\IconPosition;
 
 class ViewEmployee extends ViewRecord
 {
+    use RevealsPhone;
+
     protected static string $resource = EmployeeResource::class;
 
     public function getTitle(): string
@@ -118,8 +122,21 @@ class ViewEmployee extends ViewRecord
 
                         TextEntry::make('phone')
                             ->label(__('ui.phone'))
-                            ->icon('heroicon-o-phone')
-                            ->placeholder('—'),
+                            ->visible(self::maySeePhones())
+                            ->state(fn (): ?string => $this->phoneText($record))
+                            ->placeholder('—')
+                            ->icon(fn (): string => $this->isPhoneRevealed($record) ? 'heroicon-m-eye-slash' : 'heroicon-m-eye')
+                            ->iconPosition(IconPosition::After)
+                            ->tooltip(fn (): ?string => match (true) {
+                                blank($record->phone) => null,
+                                $this->isPhoneRevealed($record) => __('ui.phone_hide'),
+                                default => __('ui.phone_show'),
+                            })
+                            ->action(
+                                Infolists\Components\Actions\Action::make('toggle_phone')
+                                    ->visible(filled($record->phone))
+                                    ->action(fn () => $this->togglePhone($record->id)),
+                            ),
 
                         TextEntry::make('company.name')
                             ->label(__('ui.company'))

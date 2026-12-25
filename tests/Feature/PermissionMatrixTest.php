@@ -8,6 +8,7 @@ use App\Enums\LocationRequirementEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Filament\Pages\TeamPerformanceReport;
 use App\Filament\Resources\EmployeeResource;
+use App\Filament\Resources\EmployeeResource\Pages\ViewEmployee;
 use App\Jobs\ProcessTeamTicketSla;
 use App\Models\Employee;
 use App\Models\OrgUnit;
@@ -111,6 +112,7 @@ class PermissionMatrixTest extends TestCase
         ['Ekip Performans Raporu', 'work', 'report'],
         ['Personel sayfasını açma (talebi tutanın)', 'work', 'person'],
         ['Kişinin performansını görme (talebi tutanın)', 'work', 'performance'],
+        ['Telefon numarasını görme (talebi tutanın)', 'work', 'phone'],
     ];
 
     /**
@@ -153,6 +155,7 @@ class PermissionMatrixTest extends TestCase
         'Ekip Performans Raporu' => ['supervisor', 'd_report', 'admin'],
         'Personel sayfasını açma (talebi tutanın)' => ['supervisor', 'staff', 'admin'],
         'Kişinin performansını görme (talebi tutanın)' => ['supervisor', 'admin'],
+        'Telefon numarasını görme (talebi tutanın)' => ['admin'],
     ];
 
     /** @var array<string, User> */
@@ -292,6 +295,7 @@ class PermissionMatrixTest extends TestCase
             'internals' => app(TicketWorkflowService::class)->seesTeamInternals($ticket, $user),
             'report' => TeamPerformanceReport::canAccess(),
             'person' => EmployeeResource::canView($this->people['assignee']->employee),
+            'phone' => EmployeeResource::canView($this->people['assignee']->employee) && ViewEmployee::maySeePhones(),
             'performance' => EmployeeResource::canView($this->people['assignee']->employee)
                 && in_array($this->team->id, app(TeamPerformanceService::class)->reportTeamIds($user), true),
             default => app(TicketActionRules::class)->allows($check, $ticket, $user),

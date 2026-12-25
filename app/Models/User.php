@@ -79,6 +79,7 @@ class User extends Authenticatable implements FilamentUser
         'password',
         'remember_token',
         'tc_no',
+        'phone',
     ];
 
     /**

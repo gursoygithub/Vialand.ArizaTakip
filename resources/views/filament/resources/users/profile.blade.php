@@ -4,6 +4,8 @@
 
     /** @var \App\Models\User $user */
     $user = $getRecord();
+    /** @var \App\Filament\Resources\UserResource\Pages\ViewUser $page */
+    $page = $getLivewire();
     $viewer = auth()->user();
     $employee = $user->employee;
     $personUrl = EmployeeResource::personUrl($employee);
@@ -48,6 +50,7 @@
     .up-line dt{flex:none;width:92px;color:rgb(var(--gray-500))}.dark .up-line dt{color:rgb(var(--gray-400))}
     .up-line dd{min-width:0;overflow-wrap:anywhere;font-weight:550}
     .up-warn{font-size:.8rem;font-weight:500;color:#b45309;margin-top:3px}.dark .up-warn{color:#fbbf24}
+    .up-eye{display:inline-flex;align-items:center;gap:4px;margin-left:8px;font-size:.8rem;font-weight:650;vertical-align:middle;color:rgb(var(--primary-600))}.dark .up-eye{color:rgb(var(--primary-400))}
     .up-link{display:inline-block;margin-top:12px;font-size:.86rem;font-weight:650;color:rgb(var(--primary-600))}.dark .up-link{color:rgb(var(--primary-400))}
     @media(max-width:640px){.up-hero{padding:20px 18px;gap:14px}}
 </style>
@@ -87,7 +90,17 @@
                 {{ $user->realEmail() ?? __('ui.email_status_missing') }}
                 @unless ($corporate)<div class="up-warn">{{ __('ui.user_email_not_company_hint') }}</div>@endunless
             </dd></div>
-            <div class="up-line"><dt>{{ __('ui.phone') }}</dt><dd>{{ $user->phone ?: '—' }}</dd></div>
+            @if ($page::maySeePhones())
+                <div class="up-line"><dt>{{ __('ui.phone') }}</dt><dd>
+                    {{ $page->phoneText($user) ?? '—' }}
+                    @if (filled($user->phone))
+                        <button type="button" class="up-eye" wire:click="togglePhone({{ $user->id }})">
+                            {{ svg($page->isPhoneRevealed($user) ? 'heroicon-m-eye-slash' : 'heroicon-m-eye', '', ['style' => 'width:16px;height:16px']) }}
+                            {{ $page->isPhoneRevealed($user) ? __('ui.phone_hide') : __('ui.phone_show') }}
+                        </button>
+                    @endif
+                </dd></div>
+            @endif
         </dl>
     </div>
 

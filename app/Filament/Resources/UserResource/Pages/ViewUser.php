@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\UserResource\Pages;
 
+use App\Filament\Concerns\RevealsPhone;
 use App\Filament\Resources\UserResource;
 use Filament\Actions;
 use Filament\Infolists\Components\ViewEntry;
@@ -10,6 +11,8 @@ use Filament\Resources\Pages\ViewRecord;
 
 class ViewUser extends ViewRecord
 {
+    use RevealsPhone;
+
     protected static string $resource = UserResource::class;
 
     public function getTitle(): string

@@ -11,6 +11,7 @@
 ## EmployeeResource
 - List: name, email, **company** (`company.name` — searchable, sortable, toggleable, `—` when empty), active / breached ticket counts, SLA score + threshold. Filter: **company** (multi-select via `Employee::company()`)
 - View page identity section (4 columns): name, email, phone, **company**
+- Phone numbers (here and on UserResource) go through `Concerns/RevealsPhone`: permission `view_phone`, masked until "Göster"; never print `$record->phone` directly
 
 ## Single Responsibility
 - One Resource per model; one Widget per chart/metric

@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\UserResource\Pages;
 
 use App\Enums\UserStatusEnum;
+use App\Filament\Concerns\RevealsPhone;
 use App\Filament\Resources\UserResource;
 use App\Filament\Resources\UserResource\Widgets\WhoIsHere;
 use Filament\Resources\Components\Tab;
@@ -15,6 +16,8 @@ use Illuminate\Support\Carbon;
  */
 class ListUsers extends ListRecords
 {
+    use RevealsPhone;
+
     protected static string $resource = UserResource::class;
 
     protected function getHeaderWidgets(): array

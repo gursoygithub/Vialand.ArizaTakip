@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Enums\UserStatusEnum;
 use App\Filament\Concerns\ScopedByVisibility;
 use App\Filament\Resources\UserResource\Pages;
+use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Filament\Resources\UserResource\RelationManagers;
 use App\Models\User;
 use App\Support\CompanyEmail;
@@ -87,14 +88,6 @@ class UserResource extends Resource
                             ->autocomplete('email')
                             ->prefixIcon('heroicon-o-envelope')
                             ->disabledOn('edit'),
-
-                        TextInput::make('phone')
-                            ->label(__('ui.phone'))
-                            ->tel()
-                            ->maxLength(20)
-                            ->autocomplete('tel')
-                            ->prefixIcon('heroicon-o-phone')
-                            ->disabledOn('edit'),
                     ]),
 
                 Section::make(__('ui.account_settings'))
@@ -169,7 +162,22 @@ class UserResource extends Resource
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('phone')
                     ->label(__('ui.phone'))
+                    ->visible(fn (): bool => ListUsers::maySeePhones())
+                    ->state(fn (User $record, ListUsers $livewire): ?string => $livewire->phoneText($record))
                     ->placeholder('—')
+                    ->icon(fn (User $record, ListUsers $livewire): ?string => match (true) {
+                        blank($record->phone) => null,
+                        $livewire->isPhoneRevealed($record) => 'heroicon-m-eye-slash',
+                        default => 'heroicon-m-eye',
+                    })
+                    ->iconPosition('after')
+                    ->tooltip(fn (User $record, ListUsers $livewire): ?string => match (true) {
+                        blank($record->phone) => null,
+                        $livewire->isPhoneRevealed($record) => __('ui.phone_hide'),
+                        default => __('ui.phone_show'),
+                    })
+                    ->disabledClick(fn (User $record): bool => blank($record->phone))
+                    ->action(fn (User $record, ListUsers $livewire) => $livewire->togglePhone($record->id))
                     ->searchable()
                     ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('status')

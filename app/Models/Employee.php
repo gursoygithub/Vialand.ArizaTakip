@@ -30,6 +30,9 @@ class Employee extends Model
         'created_by', 'updated_by', 'deleted_by',
     ];
 
+    /** Never in an array or JSON of the record by accident. */
+    protected $hidden = ['tc_no', 'phone'];
+
     protected $casts = [
         'status' => ActiveStatusEnum::class,
         'exit_date' => 'date',
