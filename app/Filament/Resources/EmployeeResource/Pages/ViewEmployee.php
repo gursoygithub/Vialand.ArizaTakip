@@ -16,6 +16,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Infolist;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Enums\IconPosition;
+use Illuminate\Support\HtmlString;
 
 class ViewEmployee extends ViewRecord
 {
@@ -113,11 +114,15 @@ class ViewEmployee extends ViewRecord
                             ->label(__('ui.name'))
                             ->helperText(fn ($record): ?string => $record->title)
                             ->icon('heroicon-o-user')
+                            ->extraAttributes(['style' => 'overflow-wrap:anywhere'])
                             ->weight('bold'),
 
                         TextEntry::make('email')
                             ->label(__('ui.email'))
                             ->icon('heroicon-o-envelope')
+                            // A long address breaks before the @, not inside a word.
+                            ->formatStateUsing(fn (string $state): HtmlString => new HtmlString(str_replace('@', '<wbr>@', e($state))))
+                            ->extraAttributes(['style' => 'overflow-wrap:anywhere'])
                             ->placeholder(__('ui.email_status_missing')),
 
                         TextEntry::make('phone')
@@ -141,6 +146,7 @@ class ViewEmployee extends ViewRecord
                         TextEntry::make('company.name')
                             ->label(__('ui.company'))
                             ->icon('heroicon-o-building-office-2')
+                            ->extraAttributes(['style' => 'overflow-wrap:anywhere'])
                             ->placeholder($record->company_name ?: '—'),
 
                         TextEntry::make('status')
