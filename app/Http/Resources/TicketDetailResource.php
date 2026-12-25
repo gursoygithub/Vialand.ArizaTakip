@@ -36,7 +36,6 @@ class TicketDetailResource extends TicketListResource
     {
         $sla = SlaSummary::for($this->resource);
         $cycle = $this->currentCycle;
-        $fields = collect($this->ticketType?->form_fields ?? [])->keyBy('key');
 
         $removable = $request->user() !== null
             ? app(TicketWorkflowService::class)->removableWatchers($this->resource, $request->user())->pluck('id')->all()
@@ -47,9 +46,7 @@ class TicketDetailResource extends TicketListResource
             // When somebody of the team first opened it; null while nobody has (or it waits for approval).
             'seen_by_team_at' => $this->status === TaskStatusEnum::PENDING_APPROVAL ? null : app(TicketViews::class)->firstSeenByTeam($this->resource)?->toIso8601String(),
             'description_text' => RichText::plain($this->description),
-            'custom_fields' => collect($this->custom_fields ?? [])
-                ->map(fn (mixed $value, string $key): array => ['key' => $key, 'label' => $fields[$key]['label'] ?? $key, 'value' => $value])
-                ->values(),
+            'custom_fields' => $this->resource->customFieldRows(),
             'area' => $this->area ? ['id' => $this->area->id, 'name' => $this->area->name] : null,
             'sub_area' => $this->subArea ? ['id' => $this->subArea->id, 'name' => $this->subArea->name] : null,
             'topic' => $this->topic ? ['id' => $this->topic->id, 'name' => $this->topic->name] : null,

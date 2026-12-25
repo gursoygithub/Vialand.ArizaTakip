@@ -765,5 +765,34 @@ class TeamTicketScreensTest extends TestCase
             ->assertSee(__('ui.sla_cycle_no', ['no' => 3, 'why' => __('ui.sla_cycle_transfers', ['count' => 2])]))
             ->assertSee(__('ui.history_transfer'));
     }
-}
 
+    public function test_a_field_keeps_its_name_after_it_leaves_the_type(): void
+    {
+        $ticket = $this->openTicket();
+        $this->assertSame(['asset_no' => 'Demirbaş No'], $ticket->fresh()->custom_field_labels);
+
+        // Renamed: the new name shows.
+        $this->type->update(['form_fields' => [['key' => 'asset_no', 'label' => 'Demirbaş Numarası', 'type' => 'text']]]);
+        $this->assertSame('Demirbaş Numarası', $ticket->fresh()->customFieldRows()[0]['label']);
+
+        // Removed: the name it was opened with, never the key.
+        $this->type->update(['form_fields' => []]);
+        $this->assertSame([['key' => 'asset_no', 'label' => 'Demirbaş No', 'value' => 'DMR-1001']], $ticket->fresh()->customFieldRows());
+        $this->get(TeamTicketResource::getUrl('view', ['record' => $ticket]))->assertOk()->assertSee('Demirbaş No')->assertDontSee('asset_no');
+
+        // Opened before names were kept.
+        $ticket->fresh()->forceFill(['custom_field_labels' => null])->save();
+        $this->assertSame('Ek bilgi', $ticket->fresh()->customFieldRows()[0]['label']);
+    }
+
+    public function test_existing_requests_take_the_names_their_type_knows(): void
+    {
+        $ticket = $this->openTicket();
+        $migration = require database_path('migrations/2026_12_25_090000_add_custom_field_labels_to_tickets_table.php');
+
+        $migration->down();
+        $migration->up();
+
+        $this->assertSame(['asset_no' => 'Demirbaş No'], $ticket->fresh()->custom_field_labels);
+    }
+}

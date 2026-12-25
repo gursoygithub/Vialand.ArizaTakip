@@ -35,6 +35,7 @@ class Ticket extends Model implements HasMedia
         'ticket_type_id',
         'team_id',
         'custom_fields',
+        'custom_field_labels',
         'approval_levels',
         'user_id',
         'area_id',
@@ -77,6 +78,7 @@ class Ticket extends Model implements HasMedia
         'reopened_at' => 'datetime',
         'sla_breached' => 'boolean',
         'custom_fields' => 'array',
+        'custom_field_labels' => 'array',
         'approval_levels' => 'integer',
         'auto_close_at' => 'datetime',
         'reopen_until' => 'datetime',
@@ -439,5 +441,28 @@ class Ticket extends Model implements HasMedia
             ->logAll()
             ->logOnlyDirty()
             ->useLogName(static::$logName);
+    }
+
+    /**
+     * The type's own fields as filled in. A field's name is the type's
+     * current one, else the one the request was opened with; its technical
+     * key is never shown to anybody.
+     *
+     * @return array<int, array{key: string, label: string, value: mixed}>
+     */
+    public function customFieldRows(): array
+    {
+        $current = collect($this->ticketType?->form_fields ?? [])->pluck('label', 'key');
+        $rows = [];
+
+        foreach ($this->custom_fields ?? [] as $key => $value) {
+            $rows[] = [
+                'key' => (string) $key,
+                'label' => ($current[$key] ?? null) ?: (($this->custom_field_labels[$key] ?? null) ?: __('ui.custom_field_unnamed')),
+                'value' => $value,
+            ];
+        }
+
+        return $rows;
     }
 }

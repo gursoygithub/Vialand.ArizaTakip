@@ -107,6 +107,7 @@ class TicketWorkflowService
                 'status' => $status,
                 'description' => $description,
                 'custom_fields' => $customFields ?: null,
+                'custom_field_labels' => array_intersect_key(collect($team->ticketType->form_fields ?? [])->pluck('label', 'key')->all(), $customFields) ?: null,
                 'approval_levels' => $levels,
                 'created_by' => $requester->id,
                 'user_id' => $requester->id,

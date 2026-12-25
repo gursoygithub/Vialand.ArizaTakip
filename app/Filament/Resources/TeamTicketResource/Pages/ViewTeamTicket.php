@@ -1307,15 +1307,14 @@ class ViewTeamTicket extends ViewRecord
      */
     private function customFieldsHtml(Ticket $ticket): HtmlString
     {
-        $labels = collect($ticket->ticketType?->form_fields ?? [])->pluck('label', 'key');
-
-        $tiles = collect($ticket->custom_fields ?? [])
-            ->reject(fn ($value): bool => $value === null || $value === '')
-            ->map(function ($value, string $key) use ($labels): string {
+        $tiles = collect($ticket->customFieldRows())
+            ->reject(fn (array $row): bool => $row['value'] === null || $row['value'] === '')
+            ->map(function (array $row): string {
+                $value = $row['value'];
                 $display = is_bool($value) ? ($value ? __('ui.yes') : __('ui.no')) : (string) $value;
 
                 return '<div style="padding:10px 12px;border-radius:10px;background:rgba(148,163,184,.08);min-width:0;">'
-                    .'<div style="font-size:.72rem;opacity:.6;margin-bottom:2px;">'.e($labels[$key] ?? $key).'</div>'
+                    .'<div style="font-size:.72rem;opacity:.6;margin-bottom:2px;">'.e($row['label']).'</div>'
                     .'<div style="font-weight:600;overflow-wrap:anywhere;white-space:pre-line;">'.e($display).'</div></div>';
             });
 

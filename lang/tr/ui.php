@@ -1109,4 +1109,5 @@ return [
     'users_total' => 'Toplam hesap',
     'users_tab_online' => 'Çevrimiçi',
     'users_tab_never' => 'Hiç görülmeyen',
+    'custom_field_unnamed' => 'Ek bilgi',
 ];
