@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\UserResource\RelationManagers;
 
 use App\Models\Company;
+use App\Models\User;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -10,6 +11,7 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 /**
  * Manages user_company_access pivot rows for a single User record.
@@ -64,10 +66,11 @@ class CompanyAccessRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('pivot.granted_by')
                     ->label('Veren')
                     ->formatStateUsing(function ($state) {
-                        if (!$state) {
+                        if (! $state) {
                             return '—';
                         }
-                        return \App\Models\User::find($state)?->name ?? "#{$state}";
+
+                        return User::find($state)?->name ?? "#{$state}";
                     }),
 
                 Tables\Columns\TextColumn::make('pivot.created_at')
@@ -80,6 +83,14 @@ class CompanyAccessRelationManager extends RelationManager
                     ->label('Şirket Erişimi Ekle')
                     ->icon('heroicon-o-plus')
                     ->preloadRecordSelect()
+                    // Nobody opens a company to others that they do not see themselves.
+                    ->recordSelectOptionsQuery(function (Builder $query): Builder {
+                        $giver = auth()->user();
+
+                        return $giver->hasRole('super_admin') || $giver->can('ticket.view.all')
+                            ? $query
+                            : $query->whereIn('companies.id', $giver->scopedCompanyIds());
+                    })
                     ->recordSelect(fn (Forms\Components\Select $select) => $select
                         ->placeholder('Şirket seçiniz')
                         ->searchable())
@@ -90,6 +101,7 @@ class CompanyAccessRelationManager extends RelationManager
                         // The pivot-form's `data` carries `recordId`; we only
                         // need to inject granted_by into the pivot insert.
                         $data['granted_by'] = auth()->id();
+
                         return $data;
                     })
                     ->after(function (Model $record, $livewire) {
@@ -124,7 +136,7 @@ class CompanyAccessRelationManager extends RelationManager
      * granting "their own" company explicitly would be a no-op row that
      * confuses scopedCompanyIds() output.
      */
-    public function getRelationship(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    public function getRelationship(): BelongsToMany
     {
         return $this->getOwnerRecord()->extraCompanies();
     }

@@ -9,9 +9,7 @@ use LdapRecord\Models\ActiveDirectory\User as LdapUser;
 
 class AuthService
 {
-    public function __construct(protected UserService $userService)
-    {
-    }
+    public function __construct(protected UserService $userService) {}
 
     /**
      * Authenticate user via LDAP and sync to local database.
@@ -31,7 +29,7 @@ class AuthService
 
             $user = User::withoutGlobalScopes()->where('username', $username)->first();
 
-            if (!$user) {
+            if (! $user) {
                 // create admin user if not exists
                 $user = User::create([
                     'username' => $username,
@@ -44,6 +42,7 @@ class AuthService
             }
 
             Auth::login($user);
+
             return [
                 'success' => true,
                 'message' => __('ui.login_success'),
@@ -58,16 +57,23 @@ class AuthService
             ];
         }
 
+        if (AccountAccess::isBreakGlassName($username)) {
+            return [
+                'success' => false,
+                'message' => __('ui.invalid_credentials'),
+            ];
+        }
+
         $ldapUser = $this->findLdapUser($username);
 
-        if (!$ldapUser) {
+        if (! $ldapUser) {
             return [
                 'success' => false,
                 'message' => __('ui.user_not_found'),
             ];
         }
 
-        if (!$this->validateLdapCredentials($ldapUser, $password)) {
+        if (! $this->validateLdapCredentials($ldapUser, $password)) {
             return [
                 'success' => false,
                 'message' => __('ui.invalid_credentials'),
@@ -78,9 +84,11 @@ class AuthService
 
         $user = $this->userService->syncFromLdap($ldapUser, $password);
 
+        app(LeaverService::class)->refreshAccount($user);
+
         // A deactivated account (e.g. somebody who left) stays out even while
         // AD still lets the password through.
-        if (! $user->status?->is(\App\Enums\UserStatusEnum::ACTIVE)) {
+        if (! app(AccountAccess::class)->mayEnter($user)) {
             return [
                 'success' => false,
                 'message' => __('ui.access_denied'),
@@ -122,12 +130,12 @@ class AuthService
         // Kullanıcının memberOf attribute'unu al
         $memberOf = $ldapUser->getAttribute('memberof');
 
-        if (!$memberOf) {
+        if (! $memberOf) {
             return false;
         }
 
         // memberOf array veya string olabilir
-        if (!is_array($memberOf)) {
+        if (! is_array($memberOf)) {
             $memberOf = [$memberOf];
         }
 

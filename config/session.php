@@ -34,6 +34,12 @@ return [
 
     'lifetime' => (int) env('SESSION_LIFETIME', 120),
 
+    /*
+     * Longest a sign-in lasts, in hours, even with the page left open (an
+     * open page asks for news every few seconds and would never expire).
+     */
+    'max_hours' => (int) env('SESSION_MAX_HOURS', 12),
+
     'expire_on_close' => env('SESSION_EXPIRE_ON_CLOSE', false),
 
     /*
@@ -169,7 +175,7 @@ return [
     |
     */
 
-    'secure' => env('SESSION_SECURE_COOKIE'),
+    'secure' => env('SESSION_SECURE_COOKIE', env('APP_ENV') === 'production'),
 
     /*
     |--------------------------------------------------------------------------

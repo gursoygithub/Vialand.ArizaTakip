@@ -11,10 +11,12 @@ use App\Models\Holiday;
 use App\Models\Team;
 use App\Models\TicketType;
 use App\Models\User;
+use App\Services\AccountAccess;
 use App\Services\ApprovalService;
 use App\Services\EmployeeService;
 use App\Services\FcmService;
 use App\Services\GysPushPublisher;
+use App\Services\LeaverService;
 use App\Settings\GeneralSettings;
 use App\Support\CompanyEmail;
 use App\Support\DiskSpace;
@@ -144,6 +146,7 @@ class SystemDeployCommand extends Command
             'Sistem uyarı alıcıları' => fn () => $this->checkAlertRecipients(),
             'Onay yetkilileri' => fn () => $this->checkApprovers(),
             'Personel verisi (İK)' => fn () => $this->syncPersonnel(),
+            'Ayrılan personelin erişimi' => fn () => $this->checkLeaverAccess(),
             'Organizasyon (İK)' => fn () => $this->syncOrgUnits(),
             'Çalışma takvimi (İK)' => fn () => $this->readWorkCalendar(),
             'Yedek takvimler' => fn () => $this->checkFallbackCalendars(),
@@ -372,7 +375,10 @@ class SystemDeployCommand extends Command
         return 'Kullanıcı adı: '.$username;
     }
 
-    private function checkFileStorage(): string
+    /**
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkFileStorage(): array|string
     {
         $disk = Storage::disk('s3');
         $path = 'health-checks/deploy-'.Str::uuid().'.txt';
@@ -384,11 +390,20 @@ class SystemDeployCommand extends Command
             if ($disk->get($path) !== $content) {
                 throw new RuntimeException('Yazılan dosya geri okunamadı.');
             }
+
+            // The same file without signing in: nobody may get it.
+            $public = rescue(fn (): bool => Http::timeout(10)->get($disk->url($path))->body() === $content, false, false);
         } finally {
             rescue(fn () => $disk->delete($path), report: false);
         }
 
-        return 'Yazma, okuma ve silme çalışıyor · '.(config('filesystems.disks.s3.bucket') ?: 's3');
+        $bucket = config('filesystems.disks.s3.bucket') ?: 's3';
+
+        if ($public) {
+            return [self::WARN, $bucket.' · DOSYALAR HERKESE AÇIK: adresi bilen giriş yapmadan açar. IT bucket\'ın anonim okuma iznini kaldırmalı'];
+        }
+
+        return 'Yazma, okuma ve silme çalışıyor, dışarıya kapalı · '.$bucket;
     }
 
     /**
@@ -712,6 +727,30 @@ class SystemDeployCommand extends Command
         }
 
         return $summary;
+    }
+
+    /**
+     * No open account may belong to somebody who left; accounts HR does not
+     * know at all are for an administrator to look at.
+     *
+     * @return array{0: string, 1: string}|string
+     */
+    private function checkLeaverAccess(): array|string
+    {
+        $closed = app(LeaverService::class)->handle()['accounts'];
+        $access = app(AccountAccess::class);
+        $open = User::query()->where('status', UserStatusEnum::ACTIVE)->get();
+
+        if ($open->contains(fn (User $user): bool => $access->hasLeft($user))) {
+            throw new RuntimeException('Ayrılmış personelin hesabı açık kaldı.');
+        }
+
+        $unknown = User::query()->where('status', UserStatusEnum::ACTIVE)->unknownToHr()->count();
+        $summary = $open->count().' açık hesap · ayrılan yok'.($closed > 0 ? ' · şimdi kapatılan: '.$closed : '');
+
+        return $unknown > 0
+            ? [self::WARN, $summary.' · İK\'da kaydı bulunmayan '.$unknown.' hesap (Kullanıcılar › filtre: "'.__('ui.users_unknown_to_hr').'")']
+            : $summary;
     }
 
     /**

@@ -23,8 +23,8 @@ use App\Services\ApprovalService;
 use App\Services\DelegationService;
 use App\Services\SlaExemptionService;
 use App\Services\TicketActionRules;
-use App\Services\TicketViews;
 use App\Services\TicketCommentService;
+use App\Services\TicketViews;
 use App\Services\TicketWorkflowService;
 use App\Services\WorkCalendarService;
 use App\Services\WorkingTimeCalculator;
@@ -42,7 +42,6 @@ use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
-use Illuminate\Support\Str;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 /**
@@ -823,9 +822,7 @@ class ViewTeamTicket extends ViewRecord
                                 ->hiddenLabel()
                                 ->view('filament.partials.team-ticket-attachments', [
                                     'media' => $media,
-                                    'urlFor' => fn (Media $media): string => config('filesystems.disks.'.$media->disk.'.visibility') === 'private'
-                                        ? $media->getTemporaryUrl(now()->addMinutes(30))
-                                        : $media->getUrl(),
+                                    'urlFor' => fn (Media $media): string => route('attachments.show', ['media' => $media->id]),
                                 ]),
                         ]),
 

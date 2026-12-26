@@ -45,7 +45,7 @@ class TeamTicketNotifier
 
     public const PREFERENCE_TEAM_HOLD_OVERDUE = 'team_hold_overdue';
 
-    public function __construct(private FcmService $fcm, private DelegationService $delegations) {}
+    public function __construct(private FcmService $fcm, private DelegationService $delegations, private AccountAccess $access) {}
 
     /**
      * @param  array<string, mixed>  $context  hold_reason, previous_team_id, note
@@ -224,7 +224,7 @@ class TeamTicketNotifier
         $actorName = $actor?->employee?->name ?? $actor?->name;
 
         $watchers
-            ->filter(fn (Employee $watcher): bool => $watcher->panelUser() === null && filled($watcher->email))
+            ->filter(fn (Employee $watcher): bool => $watcher->panelUser() === null && filled($watcher->email) && ! LeaverService::hasLeft($watcher))
             ->each(fn (Employee $watcher) => Notification::route('mail', $watcher->email)
                 ->notify(new TeamTicketNotification($ticket, $event, ['mail'], $actorName, $note, TeamTicketEventEnum::AUDIENCE_WATCHER)));
     }
@@ -290,7 +290,8 @@ class TeamTicketNotifier
 
         /** @var Collection<int, array{user: User, level: string, push: bool}> $recipients */
         $recipients = collect($plan)
-            ->filter(fn (array $row): bool => $row[0] instanceof User)
+            // Nothing goes to an account that is closed (e.g. a requester who left).
+            ->filter(fn (array $row): bool => $row[0] instanceof User && $this->access->mayEnter($row[0]))
             ->reject(fn (array $row): bool => $excludeActor && $actor !== null && (int) $row[0]->id === (int) $actor->id)
             ->map(fn (array $row): array => ['user' => $row[0], 'level' => $row[1], 'push' => $row[2], 'preference' => $row[3] ?? null, 'audience' => $row[4] ?? null])
             ->sortByDesc(fn (array $row): int => $rank[$row['level']])

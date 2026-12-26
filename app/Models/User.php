@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\BooleanStatusEnum;
 use App\Enums\UserStatusEnum;
 use App\Models\Concerns\HasEmailStatus;
+use App\Services\AccountAccess;
 use App\Services\MobileAccountService;
 use App\Services\UserPresence;
 use App\Support\ActivityLogPrivacy;
@@ -31,6 +32,7 @@ class User extends Authenticatable implements FilamentUser
 
     /** @use HasFactory<UserFactory> */
     use HasEmailStatus, HasFactory, Notifiable;
+
     use HasRoles;
     use LogsActivity;
     use SoftDeletes;
@@ -99,12 +101,45 @@ class User extends Authenticatable implements FilamentUser
             'last_login_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'online_until' => 'datetime',
+            'left_at' => 'datetime',
         ];
     }
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->status->is(UserStatusEnum::ACTIVE);
+        return app(AccountAccess::class)->mayEnter($this);
+    }
+
+    /**
+     * A closed or deleted account loses its open sessions and devices at
+     * once, whoever or whatever closed it.
+     */
+    protected static function booted(): void
+    {
+        static::updated(function (User $user): void {
+            if ($user->wasChanged('status') && $user->status !== UserStatusEnum::ACTIVE) {
+                app(AccountAccess::class)->shutOut($user);
+            }
+        });
+
+        static::deleted(fn (User $user) => app(AccountAccess::class)->shutOut($user));
+    }
+
+    /**
+     * Accounts HR has no record for: whether these people still work here
+     * cannot be told from HR (see AccountAccess::isKnownToHr()).
+     */
+    public function scopeUnknownToHr(Builder $query): Builder
+    {
+        $table = $this->getTable();
+
+        foreach (['keycloak_sub', 'tc_no', 'employee_id', 'email'] as $column) {
+            $query->whereNotExists(fn ($employees) => $employees->from('employees')
+                ->whereColumn("employees.{$column}", "{$table}.{$column}")
+                ->where("employees.{$column}", '!=', ''));
+        }
+
+        return $query;
     }
 
     /**

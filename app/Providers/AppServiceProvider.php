@@ -2,15 +2,15 @@
 
 namespace App\Providers;
 
-use App\Models\User;
-use App\Services\UserPresence;
 use App\Http\Controllers\KeycloakController;
 use App\Http\Responses\LogoutResponse;
 use App\Ldap\AttributeHandler;
 use App\Listeners\UserAuthenticated;
+use App\Models\User;
 use App\Services\DelegationService;
 use App\Services\OrgUnitService;
 use App\Services\TeamClocks;
+use App\Services\UserPresence;
 use App\Support\KeycloakProvider;
 use Carbon\Carbon;
 use Filament\Infolists\Infolist;
@@ -71,6 +71,8 @@ class AppServiceProvider extends ServiceProvider
 
         if (app()->isProduction()) {
             URL::forceScheme('https');
+            // Links always lead to our own address, whatever the request claims.
+            URL::forceRootUrl((string) config('app.url'));
         }
 
         // LDAP sync → save custom attributes

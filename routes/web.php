@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AttachmentController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\KeycloakController;
 use App\Models\FcmToken;
@@ -21,6 +22,14 @@ Route::prefix('auth')
         Route::get('/keycloak', 'redirect')->name('login.keycloak');
         Route::get('/callback', 'callback')->name('login.keycloak.callback');
     });
+
+/**
+ * An attachment of a request, for whoever may see the request.
+ */
+Route::get('/ek/{media}', AttachmentController::class)
+    ->whereNumber('media')
+    ->middleware('auth')
+    ->name('attachments.show');
 
 /**
  * The browser's push service worker, with this site's Firebase web settings.

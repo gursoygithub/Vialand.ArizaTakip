@@ -10,6 +10,7 @@ Yeni sunucuda (172.23.43.115), boş veritabanıyla. **Keycloak (`auth.gursoygrup
 | SSL sertifikası | IT | `*.gursoygrup.com.tr` sertifikası yeni sunucuda var |
 | Yeni sunucudan PROD Kafka'ya erişim (10.20.47.4:9094) | IT | ✔ 21.12'de açıldı |
 | Yeni sunucudan S3'e erişim (s3.gursoygrup.com.tr) | IT | ✔ 21.12'de açıldı; bucket `gg-talep-prod` hazır |
+| Bucket'ın anonim (girişsiz) okumaya kapatılması | IT | Her deploy denetler: "Dosya deposu (S3)" satırı "dışarıya kapalı" demeli |
 | Beş parola: PROD Keycloak client secret, mobil payload secret, PROD Kafka, S3, `talep@gursoygrup.com.tr` | Siz | 2. adımda sorulur |
 | `talep@` hesabında SMTP AUTH'un aralık sonundan sonra da açık kalması | IT | Microsoft varsayılan olarak kapatıyor |
 | Keycloak `ticket-web` client'ına `https://talep.gursoygrup.com.tr/auth/callback` | GYS | ✔ PROD Keycloak'ta tanımlı (24.12) |

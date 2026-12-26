@@ -47,6 +47,10 @@ class FcmService
 
     public function sendToUser(User $user, string $title, string $body, string $url = '/', ?MobilePush $mobile = null): void
     {
+        if (! app(AccountAccess::class)->mayEnter($user)) {
+            return;
+        }
+
         $this->queue(FcmToken::WEB, [$user->id], [
             'title' => $title,
             'body' => $body,
@@ -132,6 +136,13 @@ class FcmService
     public function deliver(FcmToken $token, array $payload, string $messageId = ''): void
     {
         $mobile = $token->channel === FcmToken::MOBILE;
+
+        // Closed since it was queued, or somebody who left.
+        if ($token->user === null || ! app(AccountAccess::class)->mayEnter($token->user)) {
+            $token->update(['is_active' => false]);
+
+            return;
+        }
 
         // Last gate: whatever was queued, a restricted site never reaches
         // anybody else's phone.

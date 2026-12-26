@@ -2,9 +2,16 @@
 
 namespace App\Providers\Filament;
 
-use Filament\Http\Middleware\Authenticate;
+use App\Filament\Widgets\DashboardWelcome;
+use App\Filament\Widgets\MyOpenRequests;
+use App\Filament\Widgets\MyRequestQueue;
+use App\Filament\Widgets\OpenRequestsByTypeChart;
+use App\Filament\Widgets\RequestOverviewStats;
+use App\Filament\Widgets\RequestsByStatusChart;
+use App\Http\Middleware\EnsureAccountOpen;
 use App\Http\Middleware\RecordPresence;
 use BezhanSalleh\FilamentShield\FilamentShieldPlugin;
+use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -13,7 +20,7 @@ use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
 use Filament\View\PanelsRenderHook;
-use Filament\Widgets;
+use Illuminate\Contracts\View\View;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
@@ -30,7 +37,7 @@ class DashboardPanelProvider extends PanelProvider
             ->id('dashboard')
             ->path('')
             ->brandName(config('app.name'))
-            ->brandLogo(fn (): \Illuminate\Contracts\View\View => view('filament.brand.logo'))
+            ->brandLogo(fn (): View => view('filament.brand.logo'))
             ->favicon('/img/talep-mark.svg')
             ->colors([
                 'primary' => Color::Blue,
@@ -68,12 +75,12 @@ class DashboardPanelProvider extends PanelProvider
             ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
             ->widgets([
-                \App\Filament\Widgets\DashboardWelcome::class,
-                \App\Filament\Widgets\RequestOverviewStats::class,
-                \App\Filament\Widgets\MyRequestQueue::class,
-                \App\Filament\Widgets\MyOpenRequests::class,
-                \App\Filament\Widgets\RequestsByStatusChart::class,
-                \App\Filament\Widgets\OpenRequestsByTypeChart::class,
+                DashboardWelcome::class,
+                RequestOverviewStats::class,
+                MyRequestQueue::class,
+                MyOpenRequests::class,
+                RequestsByStatusChart::class,
+                OpenRequestsByTypeChart::class,
             ])
             ->middleware([
                 EncryptCookies::class,
@@ -85,6 +92,7 @@ class DashboardPanelProvider extends PanelProvider
                 SubstituteBindings::class,
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
+                EnsureAccountOpen::class,
                 RecordPresence::class,
             ])
             ->plugins([

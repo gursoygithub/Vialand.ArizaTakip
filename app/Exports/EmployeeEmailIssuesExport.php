@@ -2,22 +2,27 @@
 
 namespace App\Exports;
 
+use App\Exports\Concerns\BindsTextAsText;
 use App\Models\Employee;
 use App\Support\CompanyEmail;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
+use PhpOffice\PhpSpreadsheet\Cell\DefaultValueBinder;
 
 /**
  * Active personnel whose HR e-mail needs fixing: missing, personal,
  * mistyped, or shared with another record. Handed to HR; once they fix the
  * HR system the employee sync picks it up.
  */
-class EmployeeEmailIssuesExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMapping
+class EmployeeEmailIssuesExport extends DefaultValueBinder implements FromQuery, ShouldAutoSize, WithCustomValueBinder, WithHeadings, WithMapping
 {
+    use BindsTextAsText;
+
     /**
      * @var array<string, int>
      */

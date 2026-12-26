@@ -25,7 +25,8 @@ use Throwable;
  * Somebody who left the company: no HR record of the person (same TC) is
  * active any more. Runs after every HR sync and is safe to repeat.
  *
- *  - the panel account is switched off and its sessions end at once,
+ *  - the panel account is switched off and its sessions end at once (also
+ *    right when HR's message arrives, see personChanged()),
  *  - open tickets assigned to them go back to the team pool,
  *  - they leave the teams they were a member of,
  *  - a team they supervised is reported to the team managers (a person
@@ -39,10 +40,13 @@ class LeaverService
 
     private const OPEN_STATUSES = [TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD];
 
-    public function __construct(private TicketWorkflowService $workflow) {}
+    /** Away longer than this, a returning person starts with the default role. */
+    private const KEEPS_ROLES_DAYS = 3;
+
+    public function __construct(private TicketWorkflowService $workflow, private AccountAccess $access) {}
 
     /**
-     * @return array{accounts: int, tickets: int, memberships: int, supervised_teams: int}
+     * @return array{accounts: int, reopened: int, tickets: int, memberships: int, supervised_teams: int}
      */
     public function handle(): array
     {
@@ -50,6 +54,7 @@ class LeaverService
 
         $result = [
             'accounts' => $this->deactivateAccounts(),
+            'reopened' => $this->reopenAccounts(),
             'tickets' => $this->returnTickets($leavers),
             'memberships' => DB::table('team_members')->whereIn('employee_id', $leavers->keys())->delete(),
             'supervised_teams' => $this->reportSupervisors($leavers),
@@ -69,8 +74,8 @@ class LeaverService
     {
         return Employee::query()
             ->whereKey($employee->personIds())
-            ->where('status', ActiveStatusEnum::ACTIVE)
-            ->doesntExist();
+            ->get()
+            ->doesntContain(fn (Employee $record): bool => $record->isWorking());
     }
 
     /**
@@ -95,46 +100,84 @@ class LeaverService
     }
 
     /**
-     * Active accounts whose person is known to HR but has no active record.
-     * The SQL narrows to accounts without an active record of the same TC or
-     * e-mail; the person check then also follows a TC behind the e-mail.
+     * HR said something new about a person: their accounts follow at once.
      */
-    private function deactivateAccounts(): int
+    public function personChanged(Employee $employee): void
     {
-        $count = 0;
+        $records = $employee->personRecords();
 
         User::query()
-            ->where('status', UserStatusEnum::ACTIVE)
             ->where(fn (Builder $q) => $q
-                ->where(fn (Builder $tc) => $tc->whereNotNull('tc_no')->where('tc_no', '!=', '')
-                    ->whereExists(fn ($e) => $e->from('employees')->whereColumn('employees.tc_no', 'users.tc_no'))
-                    ->whereNotExists(fn ($e) => $e->from('employees')->whereColumn('employees.tc_no', 'users.tc_no')->where('employees.status', ActiveStatusEnum::ACTIVE->value)))
-                ->orWhere(fn (Builder $mail) => $mail->whereNotNull('email')->where('email', '!=', '')
-                    ->whereExists(fn ($e) => $e->from('employees')->whereColumn('employees.email', 'users.email'))
-                    ->whereNotExists(fn ($e) => $e->from('employees')->whereColumn('employees.email', 'users.email')->where('employees.status', ActiveStatusEnum::ACTIVE->value))))
+                ->whereKey($employee->personUserIds())
+                ->orWhereIn('keycloak_sub', $records->pluck('keycloak_sub')->filter())
+                ->orWhereIn('employee_id', $records->pluck('employee_id')->filter()))
             ->get()
-            ->each(function (User $user) use (&$count): void {
-                $employee = $user->employee;
-
-                if (! $employee || ! self::hasLeft($employee)) {
-                    return;
-                }
-
-                $user->forceFill(['status' => UserStatusEnum::INACTIVE])->save();
-                $this->endSessions($user);
-                $count++;
-
-                Log::info('Ayrılan personelin panel hesabı kapatıldı.', ['user_id' => $user->id, 'username' => $user->username]);
-            });
-
-        return $count;
+            ->each(fn (User $user) => $this->refreshAccount($user));
     }
 
-    private function endSessions(User $user): void
+    /**
+     * Closes the account of somebody who left, opens it again for somebody
+     * who came back. Accounts an administrator closed stay closed.
+     */
+    public function refreshAccount(User $user): void
     {
-        if (config('session.driver') === 'database') {
-            DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
+        if ($user->status === UserStatusEnum::ACTIVE) {
+            if ($this->access->hasLeft($user) || $this->access->namesakesLeft($user)) {
+                $this->closeAccount($user);
+            }
+        } elseif ($user->status === UserStatusEnum::INACTIVE && $user->left_at !== null
+            && $this->access->isKnownToHr($user) && ! $this->access->hasLeft($user)) {
+            $this->reopenAccount($user);
         }
+    }
+
+    private function deactivateAccounts(): int
+    {
+        $before = User::query()->where('status', UserStatusEnum::ACTIVE)->count();
+
+        User::query()->where('status', UserStatusEnum::ACTIVE)
+            ->chunkById(200, fn (Collection $users) => $users->each(fn (User $user) => $this->refreshAccount($user)));
+
+        return $before - User::query()->where('status', UserStatusEnum::ACTIVE)->count();
+    }
+
+    private function reopenAccounts(): int
+    {
+        return User::query()->where('status', UserStatusEnum::INACTIVE)->whereNotNull('left_at')->get()
+            ->each(fn (User $user) => $this->refreshAccount($user))
+            ->where('status', UserStatusEnum::ACTIVE)
+            ->count();
+    }
+
+    /**
+     * Saving the status also ends the sessions and devices (User::booted()).
+     */
+    private function closeAccount(User $user): void
+    {
+        $user->forceFill(['status' => UserStatusEnum::INACTIVE, 'left_at' => now()])->save();
+
+        Log::info('Ayrılan personelin panel hesabı kapatıldı.', ['user_id' => $user->id, 'username' => $user->username]);
+    }
+
+    /**
+     * HR correcting itself within days changes nothing; somebody hired again
+     * later does not get their old rights back by themselves.
+     */
+    private function reopenAccount(User $user): void
+    {
+        $keepsRoles = $user->left_at->greaterThan(now()->subDays(self::KEEPS_ROLES_DAYS));
+
+        $user->forceFill(['status' => UserStatusEnum::ACTIVE, 'left_at' => null])->save();
+
+        if (! $keepsRoles) {
+            $user->syncPermissions([]);
+            $user->syncRoles([Role::findOrCreate('default', 'web')]);
+            $user->extraCompanies()->detach();
+        }
+
+        app(SupervisorRoleService::class)->syncUser($user);
+
+        Log::info('İşe dönen personelin panel hesabı açıldı.', ['user_id' => $user->id, 'username' => $user->username, 'roles_kept' => $keepsRoles]);
     }
 
     /**

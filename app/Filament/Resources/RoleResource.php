@@ -2,11 +2,13 @@
 
 namespace App\Filament\Resources;
 
+use App\Services\RoleGrants;
 use BezhanSalleh\FilamentShield\Facades\FilamentShield;
 use BezhanSalleh\FilamentShield\Resources\RoleResource as ShieldRoleResource;
 use BezhanSalleh\FilamentShield\Support\Utils;
 use Filament\Forms;
 use Filament\Forms\Components\Component;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Kullanıcı Yönetimi › Roller: Shield's screen, with the special rights in
@@ -54,6 +56,15 @@ class RoleResource extends ShieldRoleResource
         $key = 'ui.permission_'.str_replace(['.', '::'], '_', $permission).'_help';
 
         return __($key) !== $key ? __($key).' ('.$permission.')' : $permission;
+    }
+
+    /**
+     * The super_admin role is only there for its holders.
+     */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()
+            ->when(! auth()->user()?->hasRole(RoleGrants::superAdminRole()), fn (Builder $query) => $query->where('name', '!=', RoleGrants::superAdminRole()));
     }
 
     public static function getPages(): array

@@ -66,6 +66,17 @@ class Employee extends Model
     }
 
     /**
+     * This record says the person works here: active, not removed, and the
+     * exit date (the last working day) has not passed.
+     */
+    public function isWorking(): bool
+    {
+        return $this->status === ActiveStatusEnum::ACTIVE
+            && ! $this->trashed()
+            && ($this->exit_date === null || $this->exit_date->greaterThanOrEqualTo(today()));
+    }
+
+    /**
      * HR opens a new record each time someone moves to another company or
      * project, so one person can have several records (old ones inactive,
      * sometimes two active at once). The TC kimlik no stays the same, so it

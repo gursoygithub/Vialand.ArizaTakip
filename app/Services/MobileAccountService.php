@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Enums\ActiveStatusEnum;
 use App\Enums\UserStatusEnum;
 use App\Exceptions\MobileAuthException;
 use App\Models\Employee;
@@ -26,6 +25,8 @@ class MobileAccountService
     public function __construct(
         private SupervisorRoleService $supervisorRoles,
         private PersonEmailService $emails,
+        private AccountAccess $access,
+        private LeaverService $leavers,
     ) {}
 
     /**
@@ -33,17 +34,19 @@ class MobileAccountService
      */
     public function userFor(string $tc, ?string $email = null): User
     {
-        $employee = Employee::query()
+        $records = Employee::query()
             ->where('tc_no', $tc)
             ->orderByDesc('status')
             ->orderByDesc('id')
-            ->first();
+            ->get();
 
-        if ($employee === null) {
+        if ($records->isEmpty()) {
             throw new MobileAuthException('person_not_found', 403);
         }
 
-        if ($employee->status !== ActiveStatusEnum::ACTIVE) {
+        $employee = $records->first(fn (Employee $record): bool => $record->isWorking());
+
+        if ($employee === null) {
             throw new MobileAuthException('person_inactive', 403);
         }
 
@@ -51,7 +54,11 @@ class MobileAccountService
 
         $user = $this->existingAccount($employee, $tc);
 
-        if ($user !== null && ! $user->status?->is(UserStatusEnum::ACTIVE)) {
+        if ($user !== null) {
+            $this->leavers->refreshAccount($user);
+        }
+
+        if ($user !== null && ! $this->access->mayEnter($user)) {
             throw new MobileAuthException('account_inactive', 403);
         }
 

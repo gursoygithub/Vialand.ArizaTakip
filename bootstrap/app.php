@@ -2,13 +2,16 @@
 
 use App\Exceptions\TicketWorkflowException;
 use App\Http\Middleware\AuthenticateMobileUser;
+use App\Http\Middleware\EnsureAccountOpen;
 use App\Http\Middleware\RecordPresence;
+use App\Http\Middleware\SecurityHeaders;
 use App\Jobs\ProcessTeamTicketSla;
 use App\Models\FcmToken;
 use App\Services\ApprovalService;
 use App\Support\DiskSpace;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -23,7 +26,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
-        $middleware->redirectGuestsTo('/auth/login');
+        $middleware->redirectGuestsTo(fn (): string => route('login'));
     })
     ->withSchedule(callback: function (Schedule $schedule): void {
         // Personnel: the old MSSQL view (HR_SOURCE=mssql) or GYS.HR's Kafka
@@ -123,9 +126,14 @@ return Application::configure(basePath: dirname(__DIR__))
         })->dailyAt('23:55');
     })
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->trustProxies(at: '*');
+        // The proxy tells us who asks and over what; never which site we are
+        // (X-Forwarded-Host/-Prefix), or links could be made to point elsewhere.
+        $middleware->trustProxies(at: '*', headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO | Request::HEADER_X_FORWARDED_PORT);
+        $middleware->append(SecurityHeaders::class);
         // Livewire's own requests (an open page) come through the web group.
-        $middleware->appendToGroup('web', RecordPresence::class);
+        $middleware->appendToGroup('web', [EnsureAccountOpen::class, RecordPresence::class]);
+        // Before anything that asks who is signed in and what they may do.
+        $middleware->prependToPriorityList(AuthenticatesRequests::class, EnsureAccountOpen::class);
         $middleware->alias(['mobile.auth' => AuthenticateMobileUser::class]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

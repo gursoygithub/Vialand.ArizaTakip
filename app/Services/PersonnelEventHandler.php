@@ -91,7 +91,10 @@ class PersonnelEventHandler
             $employee = $this->apply($employee ?? new Employee, $personnelId, $occurredAt, $data);
             $this->remember($eventId, $personnelId, $occurredAt, self::PROCESSED);
 
-            DB::afterCommit(fn () => rescue(fn () => app(SupervisorRoleService::class)->syncEmployee($employee->id), report: false));
+            DB::afterCommit(function () use ($employee): void {
+                rescue(fn () => app(LeaverService::class)->personChanged($employee));
+                rescue(fn () => app(SupervisorRoleService::class)->syncEmployee($employee->id), report: false);
+            });
 
             return self::PROCESSED;
         });
@@ -117,6 +120,11 @@ class PersonnelEventHandler
         $name = trim(trim((string) ($data['firstName'] ?? '')).' '.trim((string) ($data['lastName'] ?? '')));
         $userId = Str::lower(trim((string) ($data['userId'] ?? '')));
 
+        $working = self::isWorking((bool) ($data['isActive'] ?? false), $exitDate);
+        // A leaver's message may come without the account: the known one stays,
+        // or their sign-in could no longer be recognised.
+        $keycloakSub = Str::isUuid($userId) ? $userId : ($working ? null : $employee->keycloak_sub);
+
         foreach ($employments as $employment) {
             $this->company($employment['companyId'] ?? null, $employment['companyName'] ?? null);
         }
@@ -124,7 +132,7 @@ class PersonnelEventHandler
         $employee->fill([
             'employee_id' => $employee->employee_id ?: $personnelId,
             'personnel_id' => $personnelId,
-            'keycloak_sub' => Str::isUuid($userId) ? $userId : null,
+            'keycloak_sub' => $keycloakSub,
             'registration_number' => $this->text($data['registrationNumber'] ?? null),
             'name' => $name !== '' ? $name : ($this->text($data['registrationNumber'] ?? null) ?? $personnelId),
             'phone' => $this->text($data['mobileNumber'] ?? null),
@@ -134,7 +142,7 @@ class PersonnelEventHandler
             'company_name' => $this->text($data['companyName'] ?? null),
             'company_id' => $this->company($data['companyId'] ?? null, $data['companyName'] ?? null)?->id,
             'exit_date' => $exitDate?->toDateString(),
-            'status' => self::isWorking((bool) ($data['isActive'] ?? false), $exitDate) ? ActiveStatusEnum::ACTIVE : ActiveStatusEnum::INACTIVE,
+            'status' => $working ? ActiveStatusEnum::ACTIVE : ActiveStatusEnum::INACTIVE,
             'employments' => $employments,
             'organization_assignments' => array_values(array_filter((array) ($data['organizationAssignments'] ?? []), 'is_array')),
             // Kept to the microsecond: events of the same second stay ordered.

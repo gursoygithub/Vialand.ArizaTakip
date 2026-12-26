@@ -69,7 +69,6 @@ class PermissionSeeder extends Seeder
         'view_all_users',
 
         // Misc
-        'view_tc_no',
         // Phone numbers on Personeller and Kullanıcılar (masked until asked for).
         'view_phone',
         // Receives alerts about the system itself (failed backup, HR feed).

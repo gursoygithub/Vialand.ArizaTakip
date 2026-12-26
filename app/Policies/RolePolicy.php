@@ -3,8 +3,9 @@
 namespace App\Policies;
 
 use App\Models\User;
-use Spatie\Permission\Models\Role;
+use App\Services\RoleGrants;
 use Illuminate\Auth\Access\HandlesAuthorization;
+use Spatie\Permission\Models\Role;
 
 class RolePolicy
 {
@@ -23,7 +24,7 @@ class RolePolicy
      */
     public function view(User $user, Role $role): bool
     {
-        return $user->can('view_role');
+        return $user->can('view_role') && $this->withinReach($user, $role);
     }
 
     /**
@@ -39,7 +40,7 @@ class RolePolicy
      */
     public function update(User $user, Role $role): bool
     {
-        return $user->can('update_role');
+        return $user->can('update_role') && $this->withinReach($user, $role);
     }
 
     /**
@@ -47,7 +48,7 @@ class RolePolicy
      */
     public function delete(User $user, Role $role): bool
     {
-        return $user->can('delete_role');
+        return $user->can('delete_role') && $this->withinReach($user, $role);
     }
 
     /**
@@ -104,5 +105,13 @@ class RolePolicy
     public function reorder(User $user): bool
     {
         return $user->can('{{ Reorder }}');
+    }
+
+    /**
+     * The super_admin role is only for its holders to see and change.
+     */
+    private function withinReach(User $user, Role $role): bool
+    {
+        return $role->name !== RoleGrants::superAdminRole() || $user->hasRole(RoleGrants::superAdminRole());
     }
 }

@@ -8,6 +8,7 @@ use App\Filament\Resources\UserResource\Pages;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Filament\Resources\UserResource\RelationManagers;
 use App\Models\User;
+use App\Services\RoleGrants;
 use App\Support\CompanyEmail;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
@@ -18,6 +19,7 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 
 class UserResource extends Resource
 {
@@ -45,7 +47,6 @@ class UserResource extends Resource
     {
         return __('ui.user_management');
     }
-
 
     public static function getEloquentQuery(): Builder
     {
@@ -98,7 +99,14 @@ class UserResource extends Resource
                     ->schema([
                         Select::make('roles')
                             ->label(__('ui.roles'))
-                            ->relationship('roles', 'name')
+                            // Roles the person already has stay listed even when the
+                            // viewer may not decide about them (RoleGrants keeps them).
+                            ->relationship('roles', 'name', fn (Builder $query, ?User $record): Builder => $query->whereIn('roles.id', [
+                                ...app(RoleGrants::class)->grantable(auth()->user())->pluck('id'),
+                                ...($record?->roles->pluck('id') ?? []),
+                            ]))
+                            ->saveRelationshipsUsing(fn (User $record, ?array $state) => app(RoleGrants::class)->sync(auth()->user(), $record, $state ?? []))
+                            ->helperText(fn (): ?string => auth()->user()?->hasRole(RoleGrants::superAdminRole()) ? null : __('ui.roles_only_own_hint'))
                             ->multiple()
                             ->preload()
                             ->required()
@@ -110,8 +118,6 @@ class UserResource extends Resource
                     ]),
 
             ]);
-
-
 
     }
 
@@ -212,13 +218,17 @@ class UserResource extends Resource
             ->filters([
                 Tables\Filters\SelectFilter::make('email_status')
                     ->label(__('ui.email_status'))
-                    ->options(\Illuminate\Support\Arr::except(EmployeeResource::emailStatusOptions(), ['duplicate']))
+                    ->options(Arr::except(EmployeeResource::emailStatusOptions(), ['duplicate']))
                     ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
                         ? $query->emailStatus($data['value'])
                         : $query),
                 Tables\Filters\SelectFilter::make('status')
                     ->label(__('ui.status'))
                     ->options(UserStatusEnum::class),
+                Tables\Filters\Filter::make('unknown_to_hr')
+                    ->label(__('ui.users_unknown_to_hr'))
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => $query->unknownToHr()),
                 Tables\Filters\SelectFilter::make('roles')
                     ->label(__('ui.roles'))
                     ->relationship('roles', 'name'),
@@ -238,7 +248,7 @@ class UserResource extends Resource
     public static function getRelations(): array
     {
         return [
-            //RelationManagers\StaffsRelationManager::class,
+            // RelationManagers\StaffsRelationManager::class,
             RelationManagers\CompanyAccessRelationManager::class,
         ];
     }
@@ -246,7 +256,7 @@ class UserResource extends Resource
     public static function getPages(): array
     {
         return [
-            'index' => Pages\ListUsers::route('/'),
+            'index' => ListUsers::route('/'),
             'view' => Pages\ViewUser::route('/{record}'),
             'edit' => Pages\EditUser::route('/{record}/edit'),
         ];
