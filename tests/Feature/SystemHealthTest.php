@@ -353,6 +353,11 @@ class SystemHealthTest extends TestCase
         Http::assertSent(fn ($request): bool => $request->url() === 'https://diger.test/health');
         $this->assertSame(SystemHealth::LEVEL_OK, $this->statusOf(SystemCheckEnum::Peer)['level']);
 
+        // The address has its own line on the page, and stays in the name elsewhere.
+        $this->assertSame('Diğer site (diger.test)', SystemCheckEnum::Peer->label());
+        Livewire::actingAs($this->admin)->test(SystemStatusPage::class)
+            ->assertSee('diger.test')->assertDontSee('(diger.test)')->assertSeeText('· 5 dakikada bir denenir');
+
         // Any page that opens is not enough: it must be ours.
         foreach ([[['<html>', 200], 'kod: 200'], [['bakım', 503], 'kod: 503'], [['silent', 503], 'Site açık'], [null, 'hiç yanıt vermiyor']] as [$answer, $reason]) {
             SystemHealth::probe();

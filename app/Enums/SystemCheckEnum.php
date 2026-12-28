@@ -23,9 +23,20 @@ enum SystemCheckEnum: string
     case Peer = 'peer';
     case Disk = 'disk';
 
+    /**
+     * Its name in mails and on the console; the other site with its address.
+     */
     public function label(): string
     {
-        return __("ui.system_check_{$this->value}", ['site' => $this->site()]);
+        return $this->site() === null ? $this->title() : "{$this->title()} ({$this->site()})";
+    }
+
+    /**
+     * Its name on the Sistem Durumu page, where the address has its own line.
+     */
+    public function title(): string
+    {
+        return __("ui.system_check_{$this->value}");
     }
 
     public function schedule(): string
@@ -49,11 +60,11 @@ enum SystemCheckEnum: string
     }
 
     /**
-     * The other site of ours, which this one watches.
+     * Address of the other site of ours, which this one watches.
      */
-    private function site(): string
+    public function site(): ?string
     {
-        return (string) parse_url((string) config('services.peer.url'), PHP_URL_HOST);
+        return $this === self::Peer ? (string) parse_url((string) config('services.peer.url'), PHP_URL_HOST) : null;
     }
 
     /**

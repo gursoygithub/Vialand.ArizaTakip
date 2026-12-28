@@ -1185,7 +1185,7 @@ return [
     'system_check_cleanup_impact' => 'Kullanım etkilenmez; uzun sürerse veritabanı gereksiz büyür.',
     'system_check_cleanup_schedule' => 'Her gece 04:00',
     'system_check_cleanup_advice' => 'Durumu yazılım ekibine bildirin.',
-    'system_check_peer' => 'Diğer site (:site)',
+    'system_check_peer' => 'Diğer site',
     'system_check_peer_problem' => ':site çalışmıyor',
     'system_check_peer_impact' => 'Site kapalıysa kullanıcılar ve mobil uygulama :site adresine erişemez; açıksa da oradaki sorunlar e-posta ile haber verilemez.',
     'system_check_peer_schedule' => '5 dakikada bir denenir',

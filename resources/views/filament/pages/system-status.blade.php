@@ -24,6 +24,7 @@
     .st-state i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--c)}
     .st-row.waiting .st-state i{background:none;border:2px solid var(--c)}
     .st-note{grid-column:2/-1;font-size:.82rem;color:var(--muted)}
+    .st-site{grid-column:2/-1;font-size:.78rem;color:var(--muted)}.st-site span{white-space:nowrap}
     .st-bar{grid-column:2/-1;height:6px;margin-top:6px;border-radius:9px;background:var(--line);overflow:hidden}
     .st-bar span{display:block;height:100%;border-radius:9px;background:var(--c)}
     .st-who{font-size:.86rem;color:var(--muted);line-height:1.6}.st-who b{color:rgb(var(--gray-700));font-weight:600}.dark .st-who b{color:rgb(var(--gray-200))}
@@ -59,8 +60,11 @@
                 @foreach ($groups[$group] as $status)
                     <div class="st-row {{ $status['level'] }}" wire:key="check-{{ $status['check']->value }}">
                         {{ svg($status['check']->icon()) }}
-                        <span class="st-name">{{ $status['check']->label() }}<small>{{ $status['check']->schedule() }}</small></span>
+                        <span class="st-name">{{ $status['check']->title() }}@if ($status['check']->site() === null)<small>{{ $status['check']->schedule() }}</small>@endif</span>
                         <span class="st-state" @if ($status['last_success_at']) title="{{ $status['last_success_at']->format('d.m.Y H:i') }}" @endif>{{ $status['state'] }}<i aria-hidden="true"></i></span>
+                        @if ($status['check']->site() !== null)
+                            <span class="st-site"><span>{{ $status['check']->site() }}</span> · {{ $status['check']->schedule() }}</span>
+                        @endif
                         @if ($status['level'] === 'retry')
                             <span class="st-note">{{ $status['reason'] }}</span>
                         @endif
