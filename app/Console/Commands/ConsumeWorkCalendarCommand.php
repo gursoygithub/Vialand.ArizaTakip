@@ -2,8 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\SystemCheckEnum;
 use App\Exceptions\InvalidPersonnelMessageException;
 use App\Services\PersonnelEventHandler;
+use App\Services\SystemHealth;
 use App\Services\TicketWorkflowService;
 use App\Services\WorkCalendarEventHandler;
 use App\Support\HrKafka;
@@ -62,6 +64,7 @@ class ConsumeWorkCalendarCommand extends Command
         } catch (Throwable $exception) {
             $reason = KafkaCheckCommand::explain(HrKafka::reason($exception->getMessage()));
             Log::warning('İK çalışma takvimi okunamadı.', ['error' => $reason]);
+            SystemHealth::failed(SystemCheckEnum::WorkCalendar, $reason);
             $this->components->error('Çalışma takvimi okunamadı: '.$reason);
 
             return self::FAILURE;
@@ -74,6 +77,8 @@ class ConsumeWorkCalendarCommand extends Command
                 $outcomes['deadlines'] = $moved;
             }
         }
+
+        SystemHealth::succeeded(SystemCheckEnum::WorkCalendar);
 
         $labels = ['processed' => 'işlendi', 'duplicate' => 'tekrar', 'stale' => 'eski', 'ignored' => 'yok sayıldı', 'failed' => 'hatalı', 'deadlines' => 'son tarih yenilendi'];
         $summary = collect($outcomes)->map(fn (int $count, string $outcome): string => number_format($count, 0, ',', '.').' '.($labels[$outcome] ?? $outcome))->implode(' · ');

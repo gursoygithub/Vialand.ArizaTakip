@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\SystemCheckEnum;
+use App\Services\SystemHealth;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -31,6 +33,11 @@ class PruneOldDataCommand extends Command
     protected $description = 'Eski işlem kayıtlarını, okunmuş bildirimleri ve eski takvim günlerini temizler';
 
     public function handle(): int
+    {
+        return SystemHealth::watch(SystemCheckEnum::Cleanup, fn (): int => $this->prune());
+    }
+
+    private function prune(): int
     {
         $days = self::KEEP_DAYS;
         $date = fn (string $key) => now()->subDays($days[$key]);

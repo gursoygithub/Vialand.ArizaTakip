@@ -1,0 +1,413 @@
+<?php
+
+namespace App\Services;
+
+use App\Console\Commands\KafkaCheckCommand;
+use App\Enums\SystemCheckEnum;
+use App\Support\DiskSpace;
+use App\Support\HrKafka;
+use App\Support\SystemAlerts;
+use Closure;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
+use Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream;
+use Throwable;
+
+/**
+ * Watches the site's own background work and the services it leans on
+ * (SystemCheckEnum). Jobs report their result here (watch, succeeded,
+ * failed); system:check tries the services and tells the holders of
+ * SystemAlerts::PERMISSION what stopped, once a day while it lasts, and what
+ * works again. A side job: its own trouble never stops what it watches.
+ *
+ * @phpstan-type Status array{check: SystemCheckEnum, broken: bool, state: string, last_success_at: ?Carbon, reason: ?string, advice: ?string}
+ */
+class SystemHealth
+{
+    public const BROKEN = 'broken';
+
+    public const REMINDER = 'reminder';
+
+    public const FIXED = 'fixed';
+
+    public const REMIND_AFTER_HOURS = 24;
+
+    /** This many notices given up within an hour are not a coincidence. */
+    public const FAILED_JOBS_LIMIT = 5;
+
+    /** The personnel consumer says it is alive once a minute. */
+    private const CONSUMER = 'personnel_consumer';
+
+    private const CONSUMER_SILENT_MINUTES = 10;
+
+    private const RAN_KEY = 'system-check-ran';
+
+    private static int $lastBeat = 0;
+
+    /**
+     * Runs a job and keeps how it ended; its exception goes on as before.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $job
+     * @return T
+     */
+    public static function watch(SystemCheckEnum $check, Closure $job): mixed
+    {
+        try {
+            $result = $job();
+        } catch (Throwable $exception) {
+            self::failed($check, $exception);
+
+            throw $exception;
+        }
+
+        self::succeeded($check);
+
+        return $result;
+    }
+
+    public static function succeeded(SystemCheckEnum $check): void
+    {
+        rescue(fn () => self::write($check->value, ['last_success_at' => now(), 'last_error' => null]), report: false);
+    }
+
+    public static function failed(SystemCheckEnum $check, Throwable|string $error): void
+    {
+        $reason = is_string($error) ? $error : self::describe($error);
+        Log::warning('Sistem kontrolü: iş başarısız.', ['is' => $check->value, 'sebep' => $reason]);
+
+        rescue(fn () => self::write($check->value, ['last_failure_at' => now(), 'last_error' => Str::limit($reason, 480)]), report: false);
+    }
+
+    /**
+     * Called by the personnel consumer on every round, messages or not.
+     */
+    public static function consumerAlive(): void
+    {
+        if (time() - self::$lastBeat < 60) {
+            return;
+        }
+
+        self::$lastBeat = time();
+        rescue(fn () => self::write(self::CONSUMER, ['last_success_at' => now()]), report: false);
+    }
+
+    /**
+     * Tries the services nobody else reports on. Only from the scheduler:
+     * each try may wait some seconds for an answer.
+     */
+    public static function probe(): void
+    {
+        $probes = [
+            [SystemCheckEnum::PersonnelFeed, fn () => self::tryPersonnelFeed()],
+            [SystemCheckEnum::Login, fn () => self::tryLogin()],
+            [SystemCheckEnum::Mail, fn () => self::tryMail()],
+            [SystemCheckEnum::Files, fn () => self::tryFiles()],
+        ];
+
+        foreach ($probes as [$check, $try]) {
+            if ($check->applies()) {
+                rescue(fn () => self::watch($check, $try), report: false);
+            }
+        }
+    }
+
+    /**
+     * @return Collection<int, Status>
+     */
+    public static function statuses(): Collection
+    {
+        $checks = array_values(array_filter(SystemCheckEnum::cases(), fn (SystemCheckEnum $check): bool => $check->applies()));
+
+        // The clock of a check that has never run starts now.
+        DB::table('system_checks')->insertOrIgnore(array_map(
+            fn (SystemCheckEnum $check): array => ['name' => $check->value, 'created_at' => now()],
+            $checks,
+        ));
+        $rows = DB::table('system_checks')->get()->keyBy('name');
+
+        return collect($checks)->map(fn (SystemCheckEnum $check): array => match ($check) {
+            SystemCheckEnum::Queue => self::queueStatus(),
+            SystemCheckEnum::Disk => self::diskStatus(DiskSpace::usage()),
+            default => self::jobStatus($check, $rows->get($check->value)),
+        });
+    }
+
+    /**
+     * Tells what stopped, what is still down after a day and what works
+     * again. Bell and mail are kept apart, so a mail that could not go is
+     * tried again without ringing the bell twice.
+     */
+    public static function run(): void
+    {
+        rescue(fn () => Cache::put(self::RAN_KEY, true, now()->addMinutes(12)), report: false);
+
+        Cache::lock('system-check', 240)->get(function (): void {
+            $statuses = self::statuses();
+
+            self::tell('alerted_at', $statuses, fn (string $kind, Collection $group): bool => SystemAlerts::bell(
+                self::subject($kind, $group),
+                $group->map(fn (array $status): string => $kind === self::FIXED ? $status['check']->label() : trim($status['reason'].' '.$status['advice']))->implode("\n"),
+                $kind !== self::FIXED,
+            ));
+
+            if ($statuses->contains(fn (array $status): bool => $status['check'] === SystemCheckEnum::Mail && $status['broken'])) {
+                // Mail is what is broken: its recovery is told by mail.
+                DB::table('system_checks')->where('name', SystemCheckEnum::Mail->value)->whereNull('mailed_at')->update(['mailed_at' => now()]);
+
+                return;
+            }
+
+            self::tell('mailed_at', $statuses, fn (string $kind, Collection $group): bool => SystemAlerts::mail(
+                self::subject($kind, $group),
+                'mail.system-health',
+                ['kind' => $kind, 'heading' => self::subject($kind, $group), 'statuses' => $group->all()],
+            ));
+        });
+    }
+
+    /**
+     * The scheduler asks for the check; when it is the scheduler that
+     * stopped, the first person using the panel does (after their page).
+     */
+    public static function runIfSchedulerStopped(): void
+    {
+        rescue(function (): void {
+            if (Cache::add(self::RAN_KEY, true, now()->addMinutes(12))) {
+                app()->terminating(fn () => rescue(fn () => self::run()));
+            }
+        }, report: false);
+    }
+
+    /**
+     * @param  Collection<int, Status>  $group
+     */
+    public static function subject(string $kind, Collection $group): string
+    {
+        $text = match (true) {
+            $group->count() > 1 => __('ui.system_mail_many', ['count' => $group->count(), 'names' => $group->map(fn (array $status): string => $status['check']->label())->implode(', ')]),
+            $kind === self::FIXED => $group->first()['check']->label(),
+            default => $group->first()['check']->problem(),
+        };
+
+        return __("ui.system_mail_subject_{$kind}", ['text' => $text]);
+    }
+
+    /**
+     * @param  'alerted_at'|'mailed_at'  $column
+     * @param  Collection<int, Status>  $statuses
+     * @param  Closure(string, Collection<int, Status>): bool  $send
+     */
+    private static function tell(string $column, Collection $statuses, Closure $send): void
+    {
+        $told = DB::table('system_checks')->pluck($column, 'name');
+        $remindBefore = now()->subHours(self::REMIND_AFTER_HOURS);
+
+        $groups = $statuses->groupBy(function (array $status) use ($told, $remindBefore): string {
+            $at = $told->get($status['check']->value);
+
+            return match (true) {
+                $status['broken'] && $at === null => self::BROKEN,
+                $status['broken'] && Carbon::parse($at)->lte($remindBefore) => self::REMINDER,
+                ! $status['broken'] && $at !== null => self::FIXED,
+                default => '',
+            };
+        })->forget('');
+
+        foreach ($groups as $kind => $group) {
+            if ($send($kind, $group->values())) {
+                DB::table('system_checks')
+                    ->whereIn('name', $group->map(fn (array $status): string => $status['check']->value))
+                    ->update([$column => $kind === self::FIXED ? null : now()]);
+            }
+        }
+    }
+
+    /**
+     * @return Status
+     */
+    private static function jobStatus(SystemCheckEnum $check, object $row): array
+    {
+        $success = $row->last_success_at ? Carbon::parse($row->last_success_at) : null;
+        $failure = $row->last_failure_at ? Carbon::parse($row->last_failure_at) : null;
+        $deadline = now()->subMinutes($check->allowedMinutes());
+        // A success wipes the error, so the order holds within one second too.
+        $lastRunFailed = $failure !== null && $row->last_error !== null;
+
+        $broken = ($success ?? Carbon::parse($row->created_at))->lt($deadline) || ($check->runsNightly() && $lastRunFailed);
+        $isTrying = $lastRunFailed && $failure->gte($deadline);
+
+        return self::status(
+            $check,
+            $broken,
+            $success?->diffForHumans() ?? __($broken ? 'ui.system_status_never' : 'ui.system_status_waiting'),
+            $isTrying ? (string) $row->last_error : __('ui.system_reason_not_running'),
+            $isTrying ? __("ui.system_check_{$check->value}_advice") : __('ui.system_advice_scheduler'),
+            $success,
+        );
+    }
+
+    /**
+     * @return Status
+     */
+    private static function queueStatus(): array
+    {
+        $check = SystemCheckEnum::Queue;
+        $connection = config('queue.connections.'.config('queue.default'));
+        $late = now()->subMinutes($check->allowedMinutes())->getTimestamp();
+
+        // Free jobs that are due, and those a worker took and never finished.
+        $due = DB::connection($connection['connection'] ?? null)->table($connection['table'])
+            ->where('available_at', '<=', now()->getTimestamp())
+            ->where(fn ($query) => $query->whereNull('reserved_at')->orWhere('reserved_at', '<=', $late))
+            ->selectRaw('count(*) as waiting, min(available_at) as oldest')
+            ->first();
+        $failed = DB::table('failed_jobs')->where('failed_at', '>=', now()->subHour())->count();
+        $stuck = $due->waiting > 0 && (int) $due->oldest <= $late;
+
+        return self::status(
+            $check,
+            $stuck || $failed >= self::FAILED_JOBS_LIMIT,
+            $due->waiting > 0 ? __('ui.system_status_queue', ['count' => $due->waiting]) : __('ui.system_status_queue_empty'),
+            $stuck
+                ? __('ui.system_reason_queue', ['count' => $due->waiting, 'minutes' => intdiv(now()->getTimestamp() - (int) $due->oldest, 60)])
+                : __('ui.system_reason_queue_failed', ['count' => $failed]),
+            $stuck ? __('ui.system_check_queue_advice') : __('ui.system_advice_queue_failed'),
+        );
+    }
+
+    /**
+     * @param  array{percent: int, free_gb: float, total_gb: float}  $usage
+     * @return Status
+     */
+    public static function diskStatus(array $usage): array
+    {
+        return self::status(
+            SystemCheckEnum::Disk,
+            $usage['percent'] >= DiskSpace::ALERT_PERCENT,
+            __('ui.system_status_disk', ['percent' => $usage['percent'], 'free' => $usage['free_gb']]),
+            __('ui.system_reason_disk', ['percent' => $usage['percent'], 'free' => $usage['free_gb'], 'total' => $usage['total_gb']]),
+            __('ui.system_check_disk_advice'),
+        );
+    }
+
+    /**
+     * @return Status
+     */
+    private static function status(SystemCheckEnum $check, bool $broken, string $state, string $reason, string $advice, ?Carbon $success = null): array
+    {
+        return [
+            'check' => $check,
+            'broken' => $broken,
+            'state' => $state,
+            'last_success_at' => $success,
+            'reason' => $broken ? $reason : null,
+            'advice' => $broken ? $advice : null,
+        ];
+    }
+
+    /**
+     * The consumer is running and HR's broker answers: a running consumer
+     * waits quietly when the broker is gone.
+     */
+    private static function tryPersonnelFeed(): void
+    {
+        $beat = DB::table('system_checks')->where('name', self::CONSUMER)->value('last_success_at');
+
+        if ($beat === null || Carbon::parse($beat)->lt(now()->subMinutes(self::CONSUMER_SILENT_MINUTES))) {
+            throw new RuntimeException(__('ui.system_reason_consumer'));
+        }
+
+        try {
+            HrKafka::partitions((string) config('hr.kafka.topic'));
+        } catch (Throwable $exception) {
+            throw new RuntimeException(KafkaCheckCommand::explain(HrKafka::reason($exception->getMessage())));
+        }
+    }
+
+    /**
+     * The corporate sign-in page's own server answers for our realm.
+     */
+    private static function tryLogin(): void
+    {
+        $issuer = rtrim((string) config('services.keycloak.base_url'), '/').'/realms/'.config('services.keycloak.realms');
+        $answer = rescue(fn () => Http::connectTimeout(5)->timeout(10)->acceptJson()->get($issuer.'/.well-known/openid-configuration')->json('issuer'), report: false);
+
+        if ($answer !== $issuer) {
+            throw new RuntimeException(__('ui.system_reason_login'));
+        }
+    }
+
+    /**
+     * Connects and signs in to the mail server; nothing is sent.
+     */
+    private static function tryMail(): void
+    {
+        $transport = Mail::mailer()->getSymfonyTransport();
+
+        if (! $transport instanceof SmtpTransport) {
+            return;
+        }
+
+        if (($stream = $transport->getStream()) instanceof SocketStream) {
+            $stream->setTimeout(10);
+        }
+
+        try {
+            $transport->start();
+        } catch (Throwable $exception) {
+            // Its text may name the account: only the kind goes out.
+            throw new RuntimeException(__(Str::contains($exception->getMessage(), 'authenticat', true) ? 'ui.system_reason_mail_login' : 'ui.system_reason_mail'));
+        } finally {
+            rescue(fn () => $transport->stop(), report: false);
+        }
+    }
+
+    /**
+     * Writes one small file (always the same, one per site) and reads it back.
+     */
+    private static function tryFiles(): void
+    {
+        $content = (string) Str::uuid();
+        $path = 'health-checks/live-'.Str::slug((string) config('app.url')).'.txt';
+        $read = rescue(function () use ($path, $content): ?string {
+            $disk = Storage::build([...config('filesystems.disks.s3'), 'throw' => true, 'retries' => 1, 'http' => ['connect_timeout' => 5, 'timeout' => 15]]);
+            $disk->put($path, $content);
+
+            return $disk->get($path);
+        }, report: false);
+
+        if ($read !== $content) {
+            throw new RuntimeException(__('ui.system_reason_files'));
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     */
+    private static function write(string $name, array $values): void
+    {
+        DB::table('system_checks')->upsert([['name' => $name, 'created_at' => now(), ...$values]], ['name'], array_keys($values));
+    }
+
+    /**
+     * A database error's text may carry personal data; only its code goes out.
+     */
+    private static function describe(Throwable $error): string
+    {
+        return $error instanceof QueryException
+            ? __('ui.system_reason_database', ['code' => $error->getCode()])
+            : Str::limit($error->getMessage(), 300);
+    }
+}

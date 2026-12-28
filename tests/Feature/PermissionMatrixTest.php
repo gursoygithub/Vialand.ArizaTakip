@@ -9,6 +9,7 @@ use App\Enums\TaskPriorityEnum;
 use App\Filament\Pages\TeamPerformanceReport;
 use App\Filament\Resources\EmployeeResource;
 use App\Filament\Resources\EmployeeResource\Pages\ViewEmployee;
+use App\Filament\Widgets\SystemStatus;
 use App\Jobs\ProcessTeamTicketSla;
 use App\Models\Employee;
 use App\Models\OrgUnit;
@@ -113,6 +114,7 @@ class PermissionMatrixTest extends TestCase
         ['Personel sayfasını açma (talebi tutanın)', 'work', 'person'],
         ['Kişinin performansını görme (talebi tutanın)', 'work', 'performance'],
         ['Telefon numarasını görme (talebi tutanın)', 'work', 'phone'],
+        ['Sistem durumu kartı', 'work', 'system'],
     ];
 
     /**
@@ -156,6 +158,7 @@ class PermissionMatrixTest extends TestCase
         'Personel sayfasını açma (talebi tutanın)' => ['supervisor', 'staff', 'admin'],
         'Kişinin performansını görme (talebi tutanın)' => ['supervisor', 'admin'],
         'Telefon numarasını görme (talebi tutanın)' => ['admin'],
+        'Sistem durumu kartı' => ['admin'],
     ];
 
     /** @var array<string, User> */
@@ -294,6 +297,7 @@ class PermissionMatrixTest extends TestCase
             'revisions' => app(TicketCommentService::class)->maySeeRevisions($ticket, $user),
             'internals' => app(TicketWorkflowService::class)->seesTeamInternals($ticket, $user),
             'report' => TeamPerformanceReport::canAccess(),
+            'system' => SystemStatus::canView(),
             'person' => EmployeeResource::canView($this->people['assignee']->employee),
             'phone' => EmployeeResource::canView($this->people['assignee']->employee) && ViewEmployee::maySeePhones(),
             'performance' => EmployeeResource::canView($this->people['assignee']->employee)

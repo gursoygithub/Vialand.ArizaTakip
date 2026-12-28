@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\SystemCheckEnum;
 use App\Exceptions\TicketWorkflowException;
 use App\Http\Middleware\AuthenticateMobileUser;
 use App\Http\Middleware\EnsureAccountOpen;
@@ -8,7 +9,7 @@ use App\Http\Middleware\SecurityHeaders;
 use App\Jobs\ProcessTeamTicketSla;
 use App\Models\FcmToken;
 use App\Services\ApprovalService;
-use App\Support\DiskSpace;
+use App\Services\SystemHealth;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
@@ -68,20 +69,9 @@ return Application::configure(basePath: dirname(__DIR__))
             ->name('process-team-ticket-sla')
             ->withoutOverlapping();
 
-        // A nearly full disk stops MySQL (17.12.2026): the administrators
-        // hear well before.
-        // A closure returning false counts as a failed run: the answer of
-        // alertIfLow() ("nothing sent") is not one.
-        $schedule->call(function (): void {
-            DiskSpace::alertIfLow();
-        })
-            ->hourly()
-            ->timezone(config('app.timezone', 'UTC'))
-            ->name('disk-space-alert');
-
         // Approvers who left or lost their account: the level goes to whoever
         // decides it now.
-        $schedule->call(fn () => app(ApprovalService::class)->refreshStuck())
+        $schedule->call(fn () => SystemHealth::watch(SystemCheckEnum::Approvals, fn (): int => app(ApprovalService::class)->refreshStuck()))
             ->everyFifteenMinutes()
             ->timezone(config('app.timezone', 'UTC'))
             ->name('approval-refresh')
@@ -114,6 +104,12 @@ return Application::configure(basePath: dirname(__DIR__))
             ->dailyAt('04:00')
             ->timezone(config('app.timezone', 'UTC'))
             ->name('retire-unused-devices');
+
+        // Is everything above still working, and mail, files and disk with it?
+        // Its own lock lives in SystemHealth. Last, so it sees this round.
+        $schedule->command('system:check')
+            ->everyFiveMinutes()
+            ->timezone(config('app.timezone', 'UTC'));
 
         // Yarının log dosyasını önceden oluştur
         $schedule->call(function () {

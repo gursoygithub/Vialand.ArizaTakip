@@ -150,7 +150,7 @@ docker exec gg-ticket-prod-app-1 sh -c 'tail -5 storage/logs/push-*.log'
 
 - `deploy.sh` derlemeden önce diske bakar: %95 ve üstünde **başlamaz**, %85 ve üstünde uyarır. Deploy bitince kullanılmayan imajları ve bir haftadan eski derleme önbelleğini siler.
 - `system:deploy` ön kontrollerinde **Disk alanı** satırı: %85 uyarı, %95 durdurur.
-- Saatte bir kontrol: %90'ı geçerse "Sistem uyarılarını alma" yetkisi olanlara günde bir bildirim ve e-posta gider.
+- Ana sayfadaki **Sistem durumu** kartı doluluğu gösterir. %90'ı geçerse "Sistem uyarılarını alma" yetkisi olanlara bildirim ve e-posta gider, sürerse günde bir hatırlatılır (`system:check`, 5 dakikada bir).
 - Elle yer açmak: `docker image prune -f && docker builder prune -f` (çalışan ya da duran konteynerlere dokunmaz). MySQL veri klasöründe dosya silinmez.
 
 ## Güncelleme: hangi dal?

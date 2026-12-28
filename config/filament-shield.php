@@ -71,6 +71,8 @@ return [
             'AccountWidget', 'FilamentInfoWidget',
             // Open to everybody: it lists only the person's own work.
             'MyRequestQueue', 'DashboardWelcome', 'MyOpenRequests',
+            // Goes with system.alerts.receive: whoever gets the mails.
+            'SystemStatus',
         ],
 
         // Access comes from DelegationService (delegation.grant), not CRUD boxes.

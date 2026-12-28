@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Exceptions\InvalidPersonnelMessageException;
 use App\Services\PersonnelEventHandler;
+use App\Services\SystemHealth;
 use App\Support\HrKafka;
 use App\Support\HrPayloadMask;
 use Illuminate\Console\Command;
@@ -89,6 +90,8 @@ class ConsumePersonnelCommand extends Command
 
         if ($this->option('until-idle')) {
             $consumer = $consumer->stopAfterLastMessage();
+        } else {
+            $consumer = $consumer->beforeConsuming(fn () => SystemHealth::consumerAlive());
         }
 
         try {

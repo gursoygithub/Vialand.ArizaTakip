@@ -38,6 +38,10 @@ class UserPresence
             'last_seen_via' => $via,
             'online_until' => $now->copy()->addSeconds(self::ONLINE_SECONDS),
         ]);
+
+        if ($via === self::PANEL) {
+            SystemHealth::runIfSchedulerStopped();
+        }
     }
 
     public function signedIn(User $user): void

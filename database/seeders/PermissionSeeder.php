@@ -71,7 +71,7 @@ class PermissionSeeder extends Seeder
         // Misc
         // Phone numbers on Personeller and Kullanıcılar (masked until asked for).
         'view_phone',
-        // Receives alerts about the system itself (failed backup, HR feed).
+        // Sees the "Sistem durumu" card and receives alerts about the system itself.
         'system.alerts.receive',
         // May hand own rights to somebody else for a while (Vekaletler).
         'delegation.grant',

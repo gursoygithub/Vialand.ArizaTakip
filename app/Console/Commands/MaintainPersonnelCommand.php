@@ -3,9 +3,12 @@
 namespace App\Console\Commands;
 
 use App\Enums\ActiveStatusEnum;
+use App\Enums\SystemCheckEnum;
 use App\Models\Employee;
 use App\Services\LeaverService;
 use App\Services\OrgUnitService;
+use App\Services\SystemHealth;
+use App\Services\WorkCalendarService;
 use App\Support\SystemAlerts;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +31,11 @@ class MaintainPersonnelCommand extends Command
 
     public function handle(LeaverService $leavers, OrgUnitService $units): int
     {
+        return SystemHealth::watch(SystemCheckEnum::PersonnelUpkeep, fn (): int => $this->maintain($leavers, $units));
+    }
+
+    private function maintain(LeaverService $leavers, OrgUnitService $units): int
+    {
         $expired = Employee::query()
             ->where('status', ActiveStatusEnum::ACTIVE)
             ->whereNotNull('exit_date')
@@ -37,7 +45,7 @@ class MaintainPersonnelCommand extends Command
         $result = $leavers->handle();
         rescue(fn () => $units->syncAllTeams());
         // People on leave with work in hand (HR's work calendar).
-        rescue(fn () => app(\App\Services\WorkCalendarService::class)->reportLeaveWithWork());
+        rescue(fn () => app(WorkCalendarService::class)->reportLeaveWithWork());
 
         $pruned = DB::table('hr_inbox_messages')
             ->where('processed_at', '<', now()->subDays(max(1, (int) config('hr.kafka.inbox_days'))))

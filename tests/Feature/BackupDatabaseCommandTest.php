@@ -4,12 +4,13 @@ namespace Tests\Feature;
 
 use App\Enums\UserStatusEnum;
 use App\Models\User;
+use App\Services\SystemHealth;
+use App\Support\SystemAlerts;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
-use App\Support\SystemAlerts;
 use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
 
@@ -104,6 +105,8 @@ class BackupDatabaseCommandTest extends TestCase
         $this->fakeDump(exitCode: 2, error: 'mysqldump: Got error: 1045: Access denied');
 
         $this->artisan('db:backup')->assertExitCode(1);
+
+        SystemHealth::run();
 
         $this->assertSame([], Storage::disk('backups')->allFiles());
         $this->assertSame(1, $admin->notifications()->count());

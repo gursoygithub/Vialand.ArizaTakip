@@ -2,23 +2,16 @@
 
 namespace Tests\Feature;
 
-use App\Models\User;
+use App\Services\SystemHealth;
 use App\Support\DiskSpace;
-use App\Support\SystemAlerts;
-use Database\Seeders\PermissionSeeder;
-use Filament\Notifications\DatabaseNotification;
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 /**
  * A full disk stopped MySQL on 17.12.2026: the administrators hear past
- * 90 %, once a day.
+ * 90 % (told by SystemHealth, SystemHealthTest).
  */
 class DiskSpaceTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_usage_is_read_from_the_disk_the_site_runs_on(): void
     {
         $usage = DiskSpace::usage();
@@ -28,19 +21,13 @@ class DiskSpaceTest extends TestCase
         $this->assertLessThanOrEqual(100, $usage['percent']);
     }
 
-    public function test_administrators_hear_once_a_day_past_the_alert_line(): void
+    public function test_past_the_alert_line_it_counts_as_a_problem(): void
     {
-        Notification::fake();
-        $this->seed(PermissionSeeder::class);
-        $admin = User::factory()->create();
-        $admin->givePermissionTo(SystemAlerts::PERMISSION);
+        $this->assertFalse(SystemHealth::diskStatus(['percent' => 89, 'free_gb' => 22.0, 'total_gb' => 200.0])['broken']);
 
-        $this->assertFalse(DiskSpace::alertIfLow(['percent' => 80, 'free_gb' => 40.0, 'total_gb' => 200.0]));
-        $this->assertTrue(DiskSpace::alertIfLow(['percent' => 92, 'free_gb' => 16.0, 'total_gb' => 200.0]));
-        $this->assertFalse(DiskSpace::alertIfLow(['percent' => 93, 'free_gb' => 14.0, 'total_gb' => 200.0]));
-        Notification::assertSentTo($admin, DatabaseNotification::class);
-
-        $this->travel(25)->hours();
-        $this->assertTrue(DiskSpace::alertIfLow(['percent' => 94, 'free_gb' => 12.0, 'total_gb' => 200.0]));
+        $status = SystemHealth::diskStatus(['percent' => 90, 'free_gb' => 20.0, 'total_gb' => 200.0]);
+        $this->assertTrue($status['broken']);
+        $this->assertStringContainsString('%90 dolu (20 GB boş', $status['reason']);
+        $this->assertStringContainsString('docker image prune', $status['advice']);
     }
 }

@@ -12,8 +12,12 @@ Paneldeki talep işlemlerinin tamamı bu API ile mobilde yapılabilir. Yetkiler 
 
 > **Kaynak bulundu (sunucu kaydı, 28.12.2026).** Uygulama girişten sonra **canlı** adrese (`https://talep.gursoygrup.com.tr/api/v1`) `/devices` ve `/me` isteği gönderiyor ve `401` `token_signature` alıyor: 10:15, 10:16, 10:17, 11:03, 11:04. Aynı saatlerde test adresinde mobil uygulamadan reddedilen istek yok. Yani token, canlı ortamın anahtarıyla imzalanmamış.
 >
-> - **Uygulama GYS DEV ile giriş yapıyorsa:** talep API adresi yanlış ayarlı. Test derlemesinde adres `https://dev-ticket.gursoygrup.com.tr/api/v1` olmalı (madde 7). `/devices` isteğinin adresi ayrı bir yerde tanımlıysa onu da düzeltin.
-> - **Uygulama GYS PROD ile giriş yapıyorsa:** adres doğru, anahtar uyuşmuyor. Uygulamada bir şey değiştirmeyin, bize yazın.
+> Canlı sunucumuzdaki anahtar kontrol edildi: bize verilen GYS PROD anahtarıyla **aynı**. En olası neden, TestFlight derlemesinde talep adresinin canlıya, girişin ise hâlâ GYS DEV'e gitmesi.
+>
+> **Kontrol edin:** Derlemede giriş (`gys-mobile-auth`) hangi adrese gidiyor? Giriş ve talep API adresi **aynı ortamda** olmalı.
+> - **Giriş DEV ise:** canlı derlemede girişi GYS PROD'a çevirin; test derlemesinde talep adresini `https://dev-ticket.gursoygrup.com.tr/api/v1` yapın. `/devices` isteğinin adresi ayrı bir yerde tanımlıysa onu da değiştirin.
+> - **Giriş PROD ise:** adresi değiştirmeyin, bize yazın; imza anahtarını GYS'ye soracağız.
+> - Ortam değişince cihazdaki eski token silinmeli; kullanıcı bir kez çıkış yapıp yeniden girmeli.
 >
 > Her iki durumda da madde 1, 2 ve 6 uygulanmalı: `/devices` hatası kullanıcıyı uygulamadan çıkarmamalı.
 
@@ -29,7 +33,7 @@ Paneldeki talep işlemlerinin tamamı bu API ile mobilde yapılabilir. Yetkiler 
 4. **Token hazır olmadan istek atma.** Girişten sonra talep API'sine giden ilk istek (`/me`, `/lookups`, `/devices`, liste) token kaydedildikten **sonra** başlamalı. Token yoksa istek hiç gönderilmemeli.
 5. **Doğru token'ı gönder:** GYS mobil girişinin (`gys-mobile-auth`) verdiği token. Keycloak `access_token`'ı ya da başka bir servisin token'ı kabul edilmez. Başlık tam olarak `Authorization: Bearer <token>`; token tırnaksız, tek `Bearer` ile ve kesilmeden gider.
 6. **`POST /devices` ve `DELETE /devices` arka plan istekleridir.** Hata alırlarsa (401 dahil) kullanıcıya hiçbir şey gösterme, akışı durdurma. Telefon bildirimi bu kayda bağlı değildir. Çıkışta `DELETE /devices` token silinmeden **önce** gönderilir, sonucu beklenmez.
-7. **Test derlemesi test adresine gitsin:** GYS **DEV** girişi yalnızca `https://dev-ticket.gursoygrup.com.tr/api/v1` ile çalışır.
+7. **Giriş ve talep adresi aynı ortamda olsun:** GYS **DEV** girişi yalnızca `https://dev-ticket.gursoygrup.com.tr/api/v1`, GYS **PROD** girişi yalnızca `https://talep.gursoygrup.com.tr/api/v1` ile çalışır. TestFlight derlemesi için de geçerlidir.
 
 ```ts
 // Ortak yakalayıcı (örnek; projenin yapısına uyarlayın)

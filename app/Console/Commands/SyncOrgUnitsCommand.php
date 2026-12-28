@@ -2,8 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\SystemCheckEnum;
 use App\Models\OrgUnit;
 use App\Services\OrgUnitService;
+use App\Services\SystemHealth;
 use App\Support\HrKafka;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
@@ -44,12 +46,14 @@ class SyncOrgUnitsCommand extends Command
         } catch (Throwable $exception) {
             $reason = KafkaCheckCommand::explain(HrKafka::reason($exception->getMessage()));
             Log::warning('İK organizasyon yayını okunamadı.', ['error' => $reason]);
+            SystemHealth::failed(SystemCheckEnum::OrgUnits, $reason);
             $this->components->error('Organizasyon okunamadı: '.$reason);
 
             return self::FAILURE;
         }
 
         $teams = $units->syncAllTeams();
+        SystemHealth::succeeded(SystemCheckEnum::OrgUnits);
         $this->components->info('Organizasyon okundu · '.OrgUnit::query()->where('is_active', true)->count()." birim · {$changed} değişiklik · ekiplere eklenen: {$teams['added']}, çıkarılan: {$teams['removed']}");
 
         return self::SUCCESS;

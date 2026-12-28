@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Enums\BreachAttributionEnum;
+use App\Enums\SystemCheckEnum;
 use App\Enums\TaskStatusEnum;
 use App\Events\TeamTicketSlaBreached;
 use App\Events\TeamTicketSlaWarning;
@@ -10,6 +11,7 @@ use App\Exceptions\TicketWorkflowException;
 use App\Models\Ticket;
 use App\Models\TicketHold;
 use App\Models\TicketSlaCycle;
+use App\Services\SystemHealth;
 use App\Services\TeamTicketNotifier;
 use App\Services\TicketWorkflowService;
 use App\Settings\GeneralSettings;
@@ -35,6 +37,11 @@ class ProcessTeamTicketSla implements ShouldQueue
     use Queueable;
 
     public function handle(TicketWorkflowService $workflow, TeamTicketNotifier $notifier, GeneralSettings $settings): void
+    {
+        SystemHealth::watch(SystemCheckEnum::Sla, fn () => $this->sweep($workflow, $notifier, $settings));
+    }
+
+    private function sweep(TicketWorkflowService $workflow, TeamTicketNotifier $notifier, GeneralSettings $settings): void
     {
         $now = CarbonImmutable::now();
 

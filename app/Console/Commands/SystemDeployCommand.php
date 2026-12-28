@@ -711,7 +711,7 @@ class SystemDeployCommand extends Command
     }
 
     /**
-     * Failed backups and HR feed problems go to the holders of the system
+     * Whatever stops working (SystemHealth) is told to the holders of the system
      * alerts permission; nobody, or nobody with an e-mail, only warns.
      *
      * @return array{0: string, 1: string}|string
@@ -1186,7 +1186,7 @@ class SystemDeployCommand extends Command
         $list = Artisan::output();
         $personnelJob = config('hr.source') === 'kafka' ? 'hr:maintain-personnel' : 'employee:sync';
         $readsCalendar = config('hr.source') === 'kafka' && filled(config('hr.kafka.work_calendar_topic')) && ! $this->feedPaused();
-        $jobs = [$personnelJob, 'process-team-ticket-sla', ...($readsCalendar ? ['hr:consume-work-calendar'] : [])];
+        $jobs = [$personnelJob, 'process-team-ticket-sla', 'system:check', ...($readsCalendar ? ['hr:consume-work-calendar'] : [])];
         $missing = array_values(array_filter($jobs, fn (string $job): bool => ! str_contains($list, $job)));
 
         if ($missing !== []) {

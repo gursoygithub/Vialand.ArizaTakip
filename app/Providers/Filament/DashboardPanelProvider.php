@@ -8,6 +8,7 @@ use App\Filament\Widgets\MyRequestQueue;
 use App\Filament\Widgets\OpenRequestsByTypeChart;
 use App\Filament\Widgets\RequestOverviewStats;
 use App\Filament\Widgets\RequestsByStatusChart;
+use App\Filament\Widgets\SystemStatus;
 use App\Http\Middleware\EnsureAccountOpen;
 use App\Http\Middleware\RecordPresence;
 use BezhanSalleh\FilamentShield\FilamentShieldPlugin;
@@ -81,6 +82,7 @@ class DashboardPanelProvider extends PanelProvider
                 MyOpenRequests::class,
                 RequestsByStatusChart::class,
                 OpenRequestsByTypeChart::class,
+                SystemStatus::class,
             ])
             ->middleware([
                 EncryptCookies::class,

@@ -2,7 +2,8 @@
 
 namespace App\Console\Commands;
 
-use App\Support\SystemAlerts;
+use App\Enums\SystemCheckEnum;
+use App\Services\SystemHealth;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -15,8 +16,8 @@ use Throwable;
 /**
  * Encrypted database backup to the backup disk (config/backup.php), then
  * backups older than keep_days are removed. Daily from the scheduler and
- * before every system:deploy migration. A failure goes to the system alert
- * recipients (SystemAlerts).
+ * before every system:deploy migration. The result goes to
+ * App\Services\SystemHealth, which tells the system alert recipients.
  */
 class BackupDatabaseCommand extends Command
 {
@@ -31,12 +32,13 @@ class BackupDatabaseCommand extends Command
             $removed = $this->prune();
         } catch (Throwable $exception) {
             Log::error('Veritabanı yedeği alınamadı.', ['error' => $exception->getMessage()]);
-            SystemAlerts::send(__('ui.backup_failed_title'), Str::limit($exception->getMessage(), 300));
+            SystemHealth::failed(SystemCheckEnum::Backup, $exception);
             $this->components->error('Yedek alınamadı: '.$exception->getMessage());
 
             return self::FAILURE;
         }
 
+        SystemHealth::succeeded(SystemCheckEnum::Backup);
         $this->components->info($path.' · '.number_format($bytes / 1048576, 1).' MB · silinen eski yedek: '.$removed);
 
         return self::SUCCESS;
