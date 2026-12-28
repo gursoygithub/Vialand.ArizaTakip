@@ -7,18 +7,19 @@ use App\Support\SystemAlerts;
 use Illuminate\Console\Command;
 
 /**
- * Every five minutes: tries mail, file storage and the personnel feed, then
- * tells the system alert recipients what stopped or works again.
+ * Every minute: tries the services that are due (SystemHealth::probe), then
+ * tells the system alert recipients what stopped or works again. By hand it
+ * tries them all.
  */
 class SystemCheckCommand extends Command
 {
-    protected $signature = 'system:check';
+    protected $signature = 'system:check {--due : Yalnızca sırası gelen servisleri dener (zamanlayıcı)}';
 
     protected $description = 'Arka plan işlerini ve servisleri denetler; duran ya da düzelen için haber verir';
 
     public function handle(): int
     {
-        SystemHealth::probe();
+        SystemHealth::probe(onlyDue: (bool) $this->option('due'));
         SystemHealth::run();
 
         foreach (SystemHealth::statuses() as $status) {

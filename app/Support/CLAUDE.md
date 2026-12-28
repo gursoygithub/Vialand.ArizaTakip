@@ -18,8 +18,12 @@ Classifies an address against the company domains on Sistem Ayarları
 
 ## SystemAlerts (`App\Support\SystemAlerts`) and system health
 What stops working is found by `App\Services\SystemHealth` (`system:check`,
-every five minutes) and told once, then daily, then once when it works again.
+every minute; a service that failed is tried again each minute) and told once, then daily, then once when it works again.
 A new background job that matters: add a case to `SystemCheckEnum` with its
 five `ui.system_check_*` texts and wrap the job in `SystemHealth::watch()`.
+`SystemCheckEnum::allowedFailures()` says after how many failures in a row it
+is told. What a site cannot tell itself (server or database down, scheduler or
+mail stopped) shows on its public `/health` (`SystemHealth::canReport`), which
+the other site watches (`PEER_SITE_URL`, check `peer`).
 `SystemAlerts::send()` is only for single events (failed HR messages, push
 keys). Page, dashboard line, bell and mail all follow `SystemAlerts::PERMISSION`.

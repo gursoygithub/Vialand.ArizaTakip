@@ -20,11 +20,12 @@ enum SystemCheckEnum: string
     case Files = 'files';
     case Backup = 'backup';
     case Cleanup = 'cleanup';
+    case Peer = 'peer';
     case Disk = 'disk';
 
     public function label(): string
     {
-        return __("ui.system_check_{$this->value}");
+        return __("ui.system_check_{$this->value}", ['site' => $this->site()]);
     }
 
     public function schedule(): string
@@ -34,12 +35,25 @@ enum SystemCheckEnum: string
 
     public function problem(): string
     {
-        return __("ui.system_check_{$this->value}_problem");
+        return __("ui.system_check_{$this->value}_problem", ['site' => $this->site()]);
     }
 
     public function impact(): string
     {
-        return __("ui.system_check_{$this->value}_impact");
+        return __("ui.system_check_{$this->value}_impact", ['site' => $this->site()]);
+    }
+
+    public function advice(): string
+    {
+        return __("ui.system_check_{$this->value}_advice", ['site' => $this->site()]);
+    }
+
+    /**
+     * The other site of ours, which this one watches.
+     */
+    private function site(): string
+    {
+        return (string) parse_url((string) config('services.peer.url'), PHP_URL_HOST);
     }
 
     /**
@@ -50,7 +64,7 @@ enum SystemCheckEnum: string
         return match ($this) {
             self::Login, self::Mail, self::Queue, self::Sla, self::Approvals => 'requests',
             self::PersonnelFeed, self::PersonnelUpkeep, self::WorkCalendar, self::OrgUnits => 'people',
-            self::Files, self::Backup, self::Cleanup, self::Disk => 'server',
+            self::Files, self::Backup, self::Cleanup, self::Peer, self::Disk => 'server',
         };
     }
 
@@ -69,13 +83,13 @@ enum SystemCheckEnum: string
             self::Files => 'heroicon-o-paper-clip',
             self::Backup => 'heroicon-o-circle-stack',
             self::Cleanup => 'heroicon-o-archive-box',
+            self::Peer => 'heroicon-o-globe-alt',
             self::Disk => 'heroicon-o-server',
         };
     }
 
     /**
-     * Without a single success for this long it counts as stopped; one
-     * failed run is no reason to alarm anybody.
+     * Without a word from it for this long it counts as stopped.
      */
     public function allowedMinutes(): int
     {
@@ -89,7 +103,23 @@ enum SystemCheckEnum: string
     }
 
     /**
-     * Nobody tries a nightly job again the same day: its first failure counts.
+     * This many failures in a row are a problem; fewer are a short hiccup.
+     * A failed service is tried again every minute (SystemHealth::probe), so
+     * these are minutes for them. A nightly job is not tried again the same
+     * day: its first failure counts. The other site may be away for a deploy.
+     */
+    public function allowedFailures(): int
+    {
+        return match ($this) {
+            self::Backup, self::Cleanup => 1,
+            self::PersonnelFeed, self::Login, self::Mail, self::Files => 4,
+            self::Peer => 10,
+            default => 2,
+        };
+    }
+
+    /**
+     * Once a night, so its silence is measured in days.
      */
     public function runsNightly(): bool
     {
@@ -113,6 +143,7 @@ enum SystemCheckEnum: string
             self::Mail => config('mail.default') === 'smtp',
             self::Files => filled(config('filesystems.disks.s3.bucket')),
             self::Backup => (bool) config('backup.enabled'),
+            self::Peer => filled(config('services.peer.url')),
             default => true,
         };
     }

@@ -150,8 +150,14 @@ docker exec gg-ticket-prod-app-1 sh -c 'tail -5 storage/logs/push-*.log'
 
 - `deploy.sh` derlemeden önce diske bakar: %95 ve üstünde **başlamaz**, %85 ve üstünde uyarır. Deploy bitince kullanılmayan imajları ve bir haftadan eski derleme önbelleğini siler.
 - `system:deploy` ön kontrollerinde **Disk alanı** satırı: %85 uyarı, %95 durdurur.
-- **Sistem › Sistem Durumu** sayfası doluluğu gösterir. %90'ı geçerse "Sistem uyarılarını alma" yetkisi olanlara bildirim ve e-posta gider, sürerse günde bir hatırlatılır (`system:check`, 5 dakikada bir).
+- **Sistem › Sistem Durumu** sayfası doluluğu gösterir. %90'ı geçerse "Sistem uyarılarını alma" yetkisi olanlara bildirim ve e-posta gider, sürerse günde bir hatırlatılır (`system:check`, dakikada bir).
 - Elle yer açmak: `docker image prune -f && docker builder prune -f` (çalışan ya da duran konteynerlere dokunmaz). MySQL veri klasöründe dosya silinmez.
+
+## Site tamamen kapanırsa
+
+Kapanan site kendi haberini veremez. Bu yüzden test ve production, ayrı sunucularda oldukları için birbirini izler (`.env`: `PEER_SITE_URL`, diğer sitenin adresi). Biri 10 dakika boyunca çalışmazsa diğeri "Sistem uyarılarını alma" yetkisi olanlara haber verir; deploy sırasındaki kısa kapanma haber verilmez.
+
+`/health` adresi giriş istemez: her şey yolundaysa 200 `ok`; site çalışmıyorsa ya da kendi sorunlarını haber veremiyorsa (zamanlayıcı ya da e-posta durduysa) 503 döner. Sebebi yazmaz. BT'nin izleme aracı da `https://talep.gursoygrup.com.tr/health` adresini izlemelidir: iki sunucu ya da ortak e-posta hizmeti birlikte durursa haber yalnızca oradan gelir.
 
 ## Güncelleme: hangi dal?
 

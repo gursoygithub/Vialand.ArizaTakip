@@ -407,7 +407,8 @@ class AccessSecurityTest extends TestCase
      */
     public function test_every_address_needs_a_sign_in_except_the_known_ones(): void
     {
-        $open = ['up', 'auth', 'auth/keycloak', 'auth/callback', 'firebase-messaging-sw.js', 'livewire/livewire.js', 'livewire/livewire.min.js.map',
+        // health: for monitors; tells only ok / silent / down (HealthController).
+        $open = ['up', 'health', 'auth', 'auth/keycloak', 'auth/callback', 'firebase-messaging-sw.js', 'livewire/livewire.js', 'livewire/livewire.min.js.map',
             'livewire/update', 'livewire/upload-file', 'livewire/preview-file/{filename}', 'logout',
             // Filament's own: behind "auth" through the filament.actions group.
             'filament/exports/{export}/download', 'filament/imports/{import}/failed-rows/download'];

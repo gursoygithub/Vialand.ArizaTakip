@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 use PDOException;
 use RuntimeException;
@@ -44,7 +45,7 @@ class SystemHealthTest extends TestCase
         // Only the always-watched checks, whatever .env says.
         config([
             'hr.source' => 'mssql', 'backup.enabled' => false, 'mail.default' => 'array',
-            'filesystems.disks.s3.bucket' => null, 'queue.default' => 'sync', 'services.keycloak.enabled' => false,
+            'filesystems.disks.s3.bucket' => null, 'queue.default' => 'sync', 'services.keycloak.enabled' => false, 'services.peer.url' => null,
         ]);
         $this->admin = User::factory()->create(['status' => UserStatusEnum::ACTIVE, 'email' => 'sistem@gursoygrup.com.tr']);
         $this->admin->givePermissionTo(SystemAlerts::PERMISSION);
@@ -56,6 +57,14 @@ class SystemHealthTest extends TestCase
         foreach (SystemCheckEnum::cases() as $check) {
             SystemHealth::succeeded($check);
         }
+    }
+
+    private function failTimes(SystemCheckEnum $check, int $times): void
+    {
+        for ($i = 0; $i < $times; $i++) {
+            SystemHealth::failed($check, 'Ulaşılamadı');
+        }
+        DB::table('system_checks')->updateOrInsert(['name' => 'system_check'], ['last_success_at' => now()]);
     }
 
     /**
@@ -153,7 +162,13 @@ class SystemHealthTest extends TestCase
         config(['mail.default' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1]);
         $this->travel(21)->minutes();
         SystemHealth::succeeded(SystemCheckEnum::Approvals);
+        SystemHealth::succeeded(SystemCheckEnum::Mail);
+        $this->failTimes(SystemCheckEnum::Mail, 3);
+        $this->assertSame(200, $this->get('/health')->status(), 'a hiccup so far');
         SystemHealth::probe();
+        $this->get('/health')->assertStatus(503)->assertContent('silent');
+        // The scheduler has been running all the time.
+        DB::table('system_checks')->where('name', 'system_check')->update(['created_at' => now()->subHour()]);
         SystemHealth::run();
         SystemHealth::run();
 
@@ -256,6 +271,104 @@ class SystemHealthTest extends TestCase
         Livewire::actingAs($this->admin)->test(SystemStatusPage::class)->assertSee('Ulaşılamadı')->assertSee('yeniden denenecek');
     }
 
+    public function test_a_failed_service_is_tried_every_minute_and_told_after_the_fourth_time(): void
+    {
+        config(['services.keycloak' => ['enabled' => true, 'base_url' => 'https://giris.test', 'realms' => 'gursoy']]);
+        $isUp = true;
+        Http::fake(function () use (&$isUp) {
+            return $isUp ? Http::response(['issuer' => 'https://giris.test/realms/gursoy']) : Http::response('', 503);
+        });
+        $minutes = function (int $count): void {
+            for ($i = 0; $i < $count; $i++) {
+                $this->travel(1)->minutes();
+                SystemHealth::succeeded(SystemCheckEnum::Sla);
+                $this->artisan('system:check --due')->assertExitCode(0);
+            }
+        };
+
+        $minutes(10);
+        Http::assertSentCount(2);
+
+        // Down for two minutes: seen, not told, forgotten.
+        $isUp = false;
+        $minutes(7);
+        $this->assertCount(0, $this->mails());
+        $isUp = true;
+        $minutes(1);
+        $this->assertSame(SystemHealth::LEVEL_OK, $this->statusOf(SystemCheckEnum::Login)['level']);
+
+        $isUp = false;
+        $minutes(9);
+        $this->assertCount(1, $this->mails());
+        $this->assertStringContainsString('Kurumsal girişe ulaşılamıyor', $this->mails()->first());
+
+        $isUp = true;
+        $minutes(1);
+        $this->assertStringContainsString('Düzeldi: Kurumsal giriş', $this->mails()->last());
+    }
+
+    public function test_after_a_break_the_jobs_get_time_to_run_but_a_missed_backup_shows(): void
+    {
+        config(['backup.enabled' => true]);
+        SystemHealth::probe();
+        $this->travel(27)->hours();
+        $this->assertTrue($this->statusOf(SystemCheckEnum::Sla)['broken'], 'nothing looks: it did stop');
+        $this->assertStringContainsString('sorun var', SystemHealth::summary(SystemHealth::statuses())['title']);
+
+        SystemHealth::probe();
+        $this->assertFalse($this->statusOf(SystemCheckEnum::Sla)['broken'], 'the server was off');
+        $this->assertTrue($this->statusOf(SystemCheckEnum::Backup)['broken']);
+
+        for ($i = 0; $i < 21; $i++) {
+            $this->travel(1)->minutes();
+            SystemHealth::probe();
+        }
+        $this->assertTrue($this->statusOf(SystemCheckEnum::Sla)['broken']);
+    }
+
+    public function test_health_answers_anybody_and_says_nothing_more(): void
+    {
+        SystemHealth::probe();
+        $this->get('/health')->assertOk()->assertContent('ok')->assertCookieMissing(config('session.cookie'));
+
+        $this->failTimes(SystemCheckEnum::Sla, 5);
+        $this->get('/health')->assertOk();
+
+        $this->travel(6)->minutes();
+        $this->get('/health')->assertStatus(503)->assertContent('silent');
+        $this->assertStringContainsString('eski olabilir', SystemHealth::summary(SystemHealth::statuses()->where('check', SystemCheckEnum::Cleanup))['title']);
+
+        Schema::drop('system_checks');
+        $this->get('/health')->assertStatus(503)->assertContent('down');
+    }
+
+    public function test_the_other_site_is_watched_and_a_deploy_there_alarms_nobody(): void
+    {
+        config(['services.peer.url' => 'https://diger.test/']);
+        $answer = ['ok', 200];
+        Http::fake(function () use (&$answer) {
+            return $answer ? Http::response(...$answer) : Http::failedConnection();
+        });
+        SystemHealth::probe();
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://diger.test/health');
+        $this->assertSame(SystemHealth::LEVEL_OK, $this->statusOf(SystemCheckEnum::Peer)['level']);
+
+        // Any page that opens is not enough: it must be ours.
+        foreach ([[['<html>', 200], 'kod: 200'], [['bakım', 503], 'kod: 503'], [['silent', 503], 'Site açık'], [null, 'hiç yanıt vermiyor']] as [$answer, $reason]) {
+            SystemHealth::probe();
+            $this->assertStringContainsString($reason, $this->statusOf(SystemCheckEnum::Peer)['reason']);
+        }
+
+        $this->failTimes(SystemCheckEnum::Peer, 5);
+        SystemHealth::run();
+        $this->assertCount(0, $this->mails());
+
+        SystemHealth::probe();
+        SystemHealth::run();
+        $this->assertStringContainsString('diger.test çalışmıyor', $this->mails()->first());
+        $this->assertStringNotContainsString(':site', Mail::getSymfonyTransport()->messages()->first()->getOriginalMessage()->getHtmlBody());
+    }
+
     public function test_a_silent_personnel_consumer_is_noticed(): void
     {
         config(['hr.source' => 'kafka', 'hr.kafka.paused' => false]);
@@ -270,7 +383,7 @@ class SystemHealthTest extends TestCase
         $this->assertSame(['sla', 'approvals', 'cleanup', 'disk'], SystemHealth::statuses()->map(fn (array $status): string => $status['check']->value)->all());
 
         config(['hr.source' => 'kafka', 'hr.kafka.paused' => false, 'hr.kafka.work_calendar_topic' => 'a', 'hr.kafka.events_topic' => 'b',
-            'queue.default' => 'database', 'mail.default' => 'smtp', 'filesystems.disks.s3.bucket' => 'x', 'backup.enabled' => true, 'services.keycloak.enabled' => true]);
+            'queue.default' => 'database', 'mail.default' => 'smtp', 'filesystems.disks.s3.bucket' => 'x', 'backup.enabled' => true, 'services.keycloak.enabled' => true, 'services.peer.url' => 'https://diger.test']);
         $this->assertCount(count(SystemCheckEnum::cases()), SystemHealth::statuses());
     }
 

@@ -60,7 +60,16 @@ class SystemHealth
 
     private const CONSUMER_SILENT_MINUTES = 10;
 
-    /** When system:check last looked. */
+    /** A service that answers is tried this often, one that does not every minute. */
+    private const TRY_EVERY_MINUTES = 5;
+
+    /** Without our own check for this long we could not tell anybody anything. */
+    private const CHECK_SILENT_MINUTES = 5;
+
+    /** What /health says when the site works but cannot report its problems. */
+    public const ANSWER_SILENT = 'silent';
+
+    /** When system:check last looked, and since when without a break (created_at). */
     private const CHECKED = 'system_check';
 
     private const RAN_KEY = 'system-check-ran';
@@ -92,7 +101,7 @@ class SystemHealth
 
     public static function succeeded(SystemCheckEnum $check): void
     {
-        rescue(fn () => self::write($check->value, ['last_success_at' => now(), 'last_error' => null]), report: false);
+        rescue(fn () => self::write($check->value, ['last_success_at' => now(), 'last_error' => null, 'failures' => 0]), report: false);
     }
 
     public static function failed(SystemCheckEnum $check, Throwable|string $error): void
@@ -100,7 +109,11 @@ class SystemHealth
         $reason = is_string($error) ? $error : self::describe($error);
         Log::warning('Sistem kontrolü: iş başarısız.', ['is' => $check->value, 'sebep' => $reason]);
 
-        rescue(fn () => self::write($check->value, ['last_failure_at' => now(), 'last_error' => Str::limit($reason, 480)]), report: false);
+        rescue(fn () => DB::table('system_checks')->upsert(
+            [['name' => $check->value, 'created_at' => now(), 'last_failure_at' => now(), 'last_error' => Str::limit($reason, 480), 'failures' => 1]],
+            ['name'],
+            ['last_failure_at', 'last_error', 'failures' => DB::raw('system_checks.failures + 1')],
+        ), report: false);
     }
 
     /**
@@ -118,24 +131,60 @@ class SystemHealth
 
     /**
      * Tries the services nobody else reports on. Only from the scheduler:
-     * each try may wait some seconds for an answer.
+     * each try may wait some seconds for an answer. A service that failed is
+     * tried again every minute, so a real outage is told within minutes and
+     * a short hiccup is not told at all.
      */
-    public static function probe(): void
+    public static function probe(bool $onlyDue = false): void
     {
+        self::noteCheck();
+        $rows = DB::table('system_checks')->get()->keyBy('name');
+        // A little early, or a minute is lost to the seconds a try takes.
+        $recent = now()->subMinutes(self::TRY_EVERY_MINUTES)->addSeconds(30);
+
         $probes = [
             [SystemCheckEnum::PersonnelFeed, fn () => self::tryPersonnelFeed()],
             [SystemCheckEnum::Login, fn () => self::tryLogin()],
             [SystemCheckEnum::Mail, fn () => self::tryMail()],
             [SystemCheckEnum::Files, fn () => self::tryFiles()],
+            [SystemCheckEnum::Peer, fn () => self::tryPeer()],
         ];
 
         foreach ($probes as [$check, $try]) {
-            if ($check->applies()) {
+            $row = $rows->get($check->value);
+            $isFresh = $row?->last_success_at !== null && (int) $row->failures === 0 && Carbon::parse($row->last_success_at)->gt($recent);
+
+            if ($check->applies() && ! ($onlyDue && $isFresh)) {
                 rescue(fn () => self::watch($check, $try), report: false);
             }
         }
+    }
 
-        rescue(fn () => self::write(self::CHECKED, ['last_success_at' => now()]), report: false);
+    /**
+     * After a break (deploy, server off) nothing could have run: the
+     * silence of the jobs counts from here.
+     */
+    private static function noteCheck(): void
+    {
+        $last = DB::table('system_checks')->where('name', self::CHECKED)->value('last_success_at');
+        $hadBreak = $last === null || Carbon::parse($last)->lt(now()->subMinutes(self::CHECK_SILENT_MINUTES));
+
+        self::write(self::CHECKED, ['last_success_at' => now(), ...($hadBreak ? ['created_at' => now()] : [])]);
+    }
+
+    /**
+     * Whether a problem here would reach anybody: the check runs and mail
+     * goes out. If not, only somebody outside can tell (/health).
+     */
+    public static function canReport(): bool
+    {
+        $rows = DB::table('system_checks')->whereIn('name', [self::CHECKED, SystemCheckEnum::Mail->value])->get()->keyBy('name');
+        $checked = $rows->get(self::CHECKED)?->last_success_at;
+        $mail = $rows->get(SystemCheckEnum::Mail->value);
+
+        return $checked !== null
+            && Carbon::parse($checked)->gte(now()->subMinutes(self::CHECK_SILENT_MINUTES))
+            && ! (SystemCheckEnum::Mail->applies() && $mail !== null && self::jobStatus(SystemCheckEnum::Mail, $mail)['broken']);
     }
 
     /**
@@ -151,11 +200,12 @@ class SystemHealth
             $checks,
         ));
         $rows = DB::table('system_checks')->get()->keyBy('name');
+        $since = $rows->get(self::CHECKED)?->created_at;
 
         return collect($checks)->map(fn (SystemCheckEnum $check): array => match ($check) {
             SystemCheckEnum::Queue => self::queueStatus(),
             SystemCheckEnum::Disk => self::diskStatus(DiskSpace::usage()),
-            default => self::jobStatus($check, $rows->get($check->value)),
+            default => self::jobStatus($check, $rows->get($check->value), $since ? Carbon::parse($since) : null),
         });
     }
 
@@ -173,6 +223,7 @@ class SystemHealth
         [$level, $title] = match (true) {
             $statuses->isEmpty() => [self::LEVEL_BAD, __('ui.system_status_unknown')],
             $count(self::LEVEL_BAD) > 0 => [self::LEVEL_BAD, __('ui.system_status_broken', ['count' => $count(self::LEVEL_BAD)])],
+            $checked !== null && Carbon::parse($checked)->lt(now()->subMinutes(self::CHECK_SILENT_MINUTES)) => [self::LEVEL_RETRY, __('ui.system_status_stale')],
             $count(self::LEVEL_RETRY) > 0 => [self::LEVEL_RETRY, __('ui.system_status_retrying', ['count' => $count(self::LEVEL_RETRY)])],
             $count(self::LEVEL_WAITING) > 0 => [self::LEVEL_OK, __('ui.system_status_ok_waiting', ['count' => $count(self::LEVEL_WAITING)])],
             default => [self::LEVEL_OK, __('ui.system_status_ok')],
@@ -188,7 +239,7 @@ class SystemHealth
      */
     public static function run(): void
     {
-        rescue(fn () => Cache::put(self::RAN_KEY, true, now()->addMinutes(12)), report: false);
+        rescue(fn () => Cache::put(self::RAN_KEY, true, now()->addMinutes(self::CHECK_SILENT_MINUTES)), report: false);
 
         Cache::lock('system-check', 240)->get(function (): void {
             $statuses = self::statuses();
@@ -221,7 +272,7 @@ class SystemHealth
     public static function runIfSchedulerStopped(): void
     {
         rescue(function (): void {
-            if (Cache::add(self::RAN_KEY, true, now()->addMinutes(12))) {
+            if (Cache::add(self::RAN_KEY, true, now()->addMinutes(self::CHECK_SILENT_MINUTES))) {
                 app()->terminating(fn () => rescue(fn () => self::run()));
             }
         }, report: false);
@@ -272,17 +323,20 @@ class SystemHealth
     }
 
     /**
+     * @param  ?Carbon  $watchedSince  since when we look without a break
      * @return Status
      */
-    private static function jobStatus(SystemCheckEnum $check, object $row): array
+    private static function jobStatus(SystemCheckEnum $check, object $row, ?Carbon $watchedSince = null): array
     {
         $success = $row->last_success_at ? Carbon::parse($row->last_success_at) : null;
         $failure = $row->last_failure_at ? Carbon::parse($row->last_failure_at) : null;
         $deadline = now()->subMinutes($check->allowedMinutes());
-        // A success wipes the error, so the order holds within one second too.
-        $lastRunFailed = $failure !== null && $row->last_error !== null;
+        $lastRunFailed = $failure !== null && $row->failures > 0;
 
-        $broken = ($success ?? Carbon::parse($row->created_at))->lt($deadline) || ($check->runsNightly() && $lastRunFailed);
+        $heardOf = $success ?? Carbon::parse($row->created_at);
+        // Nightly jobs are measured in days: a deploy must not hide a missed one.
+        $isSilent = $heardOf->lt($deadline) && ($check->runsNightly() || $watchedSince === null || $watchedSince->lt($deadline));
+        $broken = $isSilent || $row->failures >= $check->allowedFailures();
         $isTrying = $lastRunFailed && $failure->gte($deadline);
 
         return self::status(
@@ -290,7 +344,7 @@ class SystemHealth
             $broken,
             ($success && ($broken || $lastRunFailed) ? __('ui.system_status_last', ['time' => $success->diffForHumans()]) : $success?->diffForHumans()) ?? __($broken ? 'ui.system_status_never' : 'ui.system_status_waiting'),
             $isTrying ? (string) $row->last_error : __('ui.system_reason_not_running'),
-            $isTrying ? __("ui.system_check_{$check->value}_advice") : __('ui.system_advice_scheduler'),
+            $isTrying ? $check->advice() : __('ui.system_advice_scheduler'),
             $success,
             match (true) {
                 $broken => self::LEVEL_BAD,
@@ -326,7 +380,7 @@ class SystemHealth
             $stuck
                 ? __('ui.system_reason_queue', ['count' => $due->waiting, 'minutes' => intdiv(now()->getTimestamp() - (int) $due->oldest, 60)])
                 : __('ui.system_reason_queue_failed', ['count' => $failed]),
-            $stuck ? __('ui.system_check_queue_advice') : __('ui.system_advice_queue_failed'),
+            $stuck ? $check->advice() : __('ui.system_advice_queue_failed'),
         );
     }
 
@@ -341,7 +395,7 @@ class SystemHealth
             $usage['percent'] >= DiskSpace::ALERT_PERCENT,
             __('ui.system_status_disk', ['percent' => $usage['percent'], 'free' => $usage['free_gb']]),
             __('ui.system_reason_disk', ['percent' => $usage['percent'], 'free' => $usage['free_gb'], 'total' => $usage['total_gb']]),
-            __('ui.system_check_disk_advice'),
+            SystemCheckEnum::Disk->advice(),
             percent: $usage['percent'],
         );
     }
@@ -436,6 +490,23 @@ class SystemHealth
 
         if ($read !== $content) {
             throw new RuntimeException(__('ui.system_reason_files'));
+        }
+    }
+
+    /**
+     * Our other site answers and could report its own problems.
+     */
+    private static function tryPeer(): void
+    {
+        $url = rtrim((string) config('services.peer.url'), '/').'/health';
+        $answer = rescue(fn () => Http::connectTimeout(5)->timeout(10)->get($url), report: false);
+
+        if ($answer?->status() !== 200 || trim($answer->body()) !== 'ok') {
+            throw new RuntimeException(match (true) {
+                $answer === null => __('ui.system_reason_peer'),
+                trim($answer->body()) === self::ANSWER_SILENT => __('ui.system_reason_peer_silent'),
+                default => __('ui.system_reason_peer_status', ['code' => $answer->status()]),
+            });
         }
     }
 

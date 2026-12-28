@@ -2,6 +2,7 @@
 
 use App\Enums\SystemCheckEnum;
 use App\Exceptions\TicketWorkflowException;
+use App\Http\Controllers\HealthController;
 use App\Http\Middleware\AuthenticateMobileUser;
 use App\Http\Middleware\EnsureAccountOpen;
 use App\Http\Middleware\RecordPresence;
@@ -18,6 +19,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -25,6 +27,8 @@ return Application::configure(basePath: dirname(__DIR__))
         web: __DIR__.'/../routes/web.php',
         api: __DIR__.'/../routes/api.php',
         health: '/up',
+        // No session, no sign-in: it must answer when those are down.
+        then: fn () => Route::get('/health', HealthController::class)->name('health'),
     )
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->redirectGuestsTo(fn (): string => route('login'));
@@ -106,9 +110,11 @@ return Application::configure(basePath: dirname(__DIR__))
             ->name('retire-unused-devices');
 
         // Is everything above still working, and mail, files and disk with it?
-        // Its own lock lives in SystemHealth. Last, so it sees this round.
-        $schedule->command('system:check')
-            ->everyFiveMinutes()
+        // On its own process: waiting for a dead service holds up nothing.
+        $schedule->command('system:check --due')
+            ->everyMinute()
+            ->runInBackground()
+            ->withoutOverlapping(5)
             ->timezone(config('app.timezone', 'UTC'));
 
         // Yarının log dosyasını önceden oluştur

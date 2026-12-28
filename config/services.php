@@ -63,6 +63,12 @@ return [
         'vapid_key' => env('FIREBASE_VAPID_KEY'),
     ],
 
+    // Our other site (test <-> production), on another server: each watches
+    // the other's /health and tells when it is down.
+    'peer' => [
+        'url' => env('PEER_SITE_URL'),
+    ],
+
     /*
      * Keycloak SSO (GYS). The secret lives only in the server's .env.
      */
