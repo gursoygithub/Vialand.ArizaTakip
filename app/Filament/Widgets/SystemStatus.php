@@ -27,12 +27,22 @@ class SystemStatus extends Widget
     }
 
     /**
+     * Filament would answer an open page with a 403 window once the right is
+     * taken away; the card empties itself and stops asking instead.
+     */
+    public function hydrateCanAuthorizeAccess(): void {}
+
+    /**
      * @return array<string, mixed>
      */
     protected function getViewData(): array
     {
+        if (! static::canView()) {
+            return ['visible' => false];
+        }
+
         $statuses = rescue(fn () => SystemHealth::statuses(), collect());
 
-        return ['statuses' => $statuses, 'broken' => $statuses->where('broken', true)];
+        return ['visible' => true, 'statuses' => $statuses, 'broken' => $statuses->where('broken', true)];
     }
 }

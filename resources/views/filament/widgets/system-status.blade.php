@@ -1,4 +1,5 @@
 <x-filament-widgets::widget>
+@if ($visible)
 <style>
     .ss{--ok:#34d399;--bad:#fb7185;--c:var(--ok);position:relative;overflow:hidden;border-radius:1.25rem;padding:26px 28px;color:#fff;background:radial-gradient(120% 160% at 0 0,rgba(16,185,129,.22) 0%,transparent 45%),linear-gradient(120deg,#0f172a,#1e293b);border:1px solid rgba(148,163,184,.25)}
     .ss.bad{--c:var(--bad);background:radial-gradient(120% 160% at 0 0,rgba(244,63,94,.28) 0%,transparent 45%),linear-gradient(120deg,#0f172a,#1e293b)}
@@ -51,4 +52,5 @@
         @endforeach
     </div>
 </section>
+@endif
 </x-filament-widgets::widget>

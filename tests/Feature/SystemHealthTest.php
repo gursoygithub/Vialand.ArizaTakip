@@ -237,7 +237,8 @@ class SystemHealthTest extends TestCase
         $this->admin->revokePermissionTo(SystemAlerts::PERMISSION);
         auth()->user()->refresh();
 
-        $card->call('$refresh')->assertForbidden();
+        $card->call('$refresh')->assertOk()
+            ->assertDontSee('SLA takibi')->assertDontSee('Sistem durumu')->assertDontSeeHtml('wire:poll');
     }
 
     public function test_a_silent_personnel_consumer_is_noticed(): void
