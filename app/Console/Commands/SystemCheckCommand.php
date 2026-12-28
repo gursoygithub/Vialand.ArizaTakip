@@ -23,8 +23,13 @@ class SystemCheckCommand extends Command
 
         foreach (SystemHealth::statuses() as $status) {
             $this->components->twoColumnDetail(
-                ($status['broken'] ? '<fg=red>✖</> ' : '<fg=green>✔</> ').$status['check']->label(),
-                $status['state'].($status['broken'] ? ' · '.$status['reason'] : ''),
+                match ($status['level']) {
+                    SystemHealth::LEVEL_OK => '<fg=green>✔</> ',
+                    SystemHealth::LEVEL_WAITING => '<fg=gray>…</> ',
+                    SystemHealth::LEVEL_RETRY => '<fg=yellow>!</> ',
+                    default => '<fg=red>✖</> ',
+                }.$status['check']->label(),
+                $status['state'].($status['reason'] ? ' · '.$status['reason'] : ''),
             );
         }
 

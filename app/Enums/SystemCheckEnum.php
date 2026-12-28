@@ -42,6 +42,18 @@ enum SystemCheckEnum: string
         return __("ui.system_check_{$this->value}_impact");
     }
 
+    /**
+     * Its heading on the Sistem Durumu page (ui.system_group_*).
+     */
+    public function group(): string
+    {
+        return match ($this) {
+            self::Login, self::Mail, self::Queue, self::Sla, self::Approvals => 'requests',
+            self::PersonnelFeed, self::PersonnelUpkeep, self::WorkCalendar, self::OrgUnits => 'people',
+            self::Files, self::Backup, self::Cleanup, self::Disk => 'server',
+        };
+    }
+
     public function icon(): string
     {
         return match ($this) {

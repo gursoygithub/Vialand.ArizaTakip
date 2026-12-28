@@ -22,4 +22,4 @@ every five minutes) and told once, then daily, then once when it works again.
 A new background job that matters: add a case to `SystemCheckEnum` with its
 five `ui.system_check_*` texts and wrap the job in `SystemHealth::watch()`.
 `SystemAlerts::send()` is only for single events (failed HR messages, push
-keys). Card, bell and mail all follow `SystemAlerts::PERMISSION`.
+keys). Page, dashboard line, bell and mail all follow `SystemAlerts::PERMISSION`.

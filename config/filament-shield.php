@@ -65,6 +65,8 @@ return [
 
         'pages' => [
             'Dashboard',
+            // Goes with system.alerts.receive, like the widget below.
+            'SystemStatus',
         ],
 
         'widgets' => [

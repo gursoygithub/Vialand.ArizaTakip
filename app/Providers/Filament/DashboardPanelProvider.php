@@ -77,12 +77,12 @@ class DashboardPanelProvider extends PanelProvider
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
             ->widgets([
                 DashboardWelcome::class,
+                SystemStatus::class,
                 RequestOverviewStats::class,
                 MyRequestQueue::class,
                 MyOpenRequests::class,
                 RequestsByStatusChart::class,
                 OpenRequestsByTypeChart::class,
-                SystemStatus::class,
             ])
             ->middleware([
                 EncryptCookies::class,

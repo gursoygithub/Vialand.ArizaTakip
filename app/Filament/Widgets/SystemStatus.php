@@ -2,18 +2,19 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Pages\SystemStatus as SystemStatusPage;
 use App\Services\SystemHealth;
 use App\Support\SystemAlerts;
 use Filament\Widgets\Widget;
 
 /**
- * What App\Services\SystemHealth sees, live. Exactly for those who also get
- * its mails (SystemAlerts::PERMISSION), so it is not a box on the Roller
- * screen. Last on the page: a problem also rings the bell.
+ * One live line on the dashboard: all well, or what is wrong. Details are on
+ * Pages\SystemStatus. Exactly for those who also get the mails
+ * (SystemAlerts::PERMISSION), so it is not a box on the Roller screen.
  */
 class SystemStatus extends Widget
 {
-    protected static ?int $sort = 6;
+    protected static ?int $sort = 0;
 
     protected static bool $isLazy = false;
 
@@ -28,7 +29,7 @@ class SystemStatus extends Widget
 
     /**
      * Filament would answer an open page with a 403 window once the right is
-     * taken away; the card empties itself and stops asking instead.
+     * taken away; the line empties itself and stops asking instead.
      */
     public function hydrateCanAuthorizeAccess(): void {}
 
@@ -43,6 +44,11 @@ class SystemStatus extends Widget
 
         $statuses = rescue(fn () => SystemHealth::statuses(), collect());
 
-        return ['visible' => true, 'statuses' => $statuses, 'broken' => $statuses->where('broken', true)];
+        return [
+            'visible' => true,
+            'summary' => SystemHealth::summary($statuses),
+            'broken' => $statuses->where('level', SystemHealth::LEVEL_BAD),
+            'url' => SystemStatusPage::getUrl(),
+        ];
     }
 }

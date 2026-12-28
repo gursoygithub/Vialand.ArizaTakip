@@ -30,7 +30,7 @@ use Throwable;
  * SystemAlerts::PERMISSION what stopped, once a day while it lasts, and what
  * works again. A side job: its own trouble never stops what it watches.
  *
- * @phpstan-type Status array{check: SystemCheckEnum, broken: bool, state: string, last_success_at: ?Carbon, reason: ?string, advice: ?string}
+ * @phpstan-type Status array{check: SystemCheckEnum, broken: bool, level: string, state: string, percent: ?int, last_success_at: ?Carbon, reason: ?string, advice: ?string}
  */
 class SystemHealth
 {
@@ -42,6 +42,16 @@ class SystemHealth
 
     public const REMIND_AFTER_HOURS = 24;
 
+    public const LEVEL_OK = 'ok';
+
+    /** Has not run yet: neither good nor bad. */
+    public const LEVEL_WAITING = 'waiting';
+
+    /** The last try failed, but not for long enough to alarm anybody. */
+    public const LEVEL_RETRY = 'retry';
+
+    public const LEVEL_BAD = 'bad';
+
     /** This many notices given up within an hour are not a coincidence. */
     public const FAILED_JOBS_LIMIT = 5;
 
@@ -49,6 +59,9 @@ class SystemHealth
     private const CONSUMER = 'personnel_consumer';
 
     private const CONSUMER_SILENT_MINUTES = 10;
+
+    /** When system:check last looked. */
+    private const CHECKED = 'system_check';
 
     private const RAN_KEY = 'system-check-ran';
 
@@ -121,6 +134,8 @@ class SystemHealth
                 rescue(fn () => self::watch($check, $try), report: false);
             }
         }
+
+        rescue(fn () => self::write(self::CHECKED, ['last_success_at' => now()]), report: false);
     }
 
     /**
@@ -142,6 +157,28 @@ class SystemHealth
             SystemCheckEnum::Disk => self::diskStatus(DiskSpace::usage()),
             default => self::jobStatus($check, $rows->get($check->value)),
         });
+    }
+
+    /**
+     * All of it in one line: the worst that is there, and when we looked.
+     *
+     * @param  Collection<int, Status>  $statuses
+     * @return array{level: string, title: string, checked_at: ?Carbon}
+     */
+    public static function summary(Collection $statuses): array
+    {
+        $count = fn (string $level): int => $statuses->where('level', $level)->count();
+        $checked = rescue(fn () => DB::table('system_checks')->where('name', self::CHECKED)->value('last_success_at'), report: false);
+
+        [$level, $title] = match (true) {
+            $statuses->isEmpty() => [self::LEVEL_BAD, __('ui.system_status_unknown')],
+            $count(self::LEVEL_BAD) > 0 => [self::LEVEL_BAD, __('ui.system_status_broken', ['count' => $count(self::LEVEL_BAD)])],
+            $count(self::LEVEL_RETRY) > 0 => [self::LEVEL_RETRY, __('ui.system_status_retrying', ['count' => $count(self::LEVEL_RETRY)])],
+            $count(self::LEVEL_WAITING) > 0 => [self::LEVEL_OK, __('ui.system_status_ok_waiting', ['count' => $count(self::LEVEL_WAITING)])],
+            default => [self::LEVEL_OK, __('ui.system_status_ok')],
+        };
+
+        return ['level' => $level, 'title' => $title, 'checked_at' => $checked ? Carbon::parse($checked) : null];
     }
 
     /**
@@ -251,10 +288,16 @@ class SystemHealth
         return self::status(
             $check,
             $broken,
-            $success?->diffForHumans() ?? __($broken ? 'ui.system_status_never' : 'ui.system_status_waiting'),
+            ($success && ($broken || $lastRunFailed) ? __('ui.system_status_last', ['time' => $success->diffForHumans()]) : $success?->diffForHumans()) ?? __($broken ? 'ui.system_status_never' : 'ui.system_status_waiting'),
             $isTrying ? (string) $row->last_error : __('ui.system_reason_not_running'),
             $isTrying ? __("ui.system_check_{$check->value}_advice") : __('ui.system_advice_scheduler'),
             $success,
+            match (true) {
+                $broken => self::LEVEL_BAD,
+                $lastRunFailed => self::LEVEL_RETRY,
+                $success === null => self::LEVEL_WAITING,
+                default => self::LEVEL_OK,
+            },
         );
     }
 
@@ -299,20 +342,23 @@ class SystemHealth
             __('ui.system_status_disk', ['percent' => $usage['percent'], 'free' => $usage['free_gb']]),
             __('ui.system_reason_disk', ['percent' => $usage['percent'], 'free' => $usage['free_gb'], 'total' => $usage['total_gb']]),
             __('ui.system_check_disk_advice'),
+            percent: $usage['percent'],
         );
     }
 
     /**
      * @return Status
      */
-    private static function status(SystemCheckEnum $check, bool $broken, string $state, string $reason, string $advice, ?Carbon $success = null): array
+    private static function status(SystemCheckEnum $check, bool $broken, string $state, string $reason, string $advice, ?Carbon $success = null, ?string $level = null, ?int $percent = null): array
     {
         return [
             'check' => $check,
             'broken' => $broken,
+            'level' => $level ?? ($broken ? self::LEVEL_BAD : self::LEVEL_OK),
+            'percent' => $percent,
             'state' => $state,
             'last_success_at' => $success,
-            'reason' => $broken ? $reason : null,
+            'reason' => $broken || $level === self::LEVEL_RETRY ? $reason : null,
             'advice' => $broken ? $advice : null,
         ];
     }

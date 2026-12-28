@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\SystemCheckEnum;
 use App\Enums\UserStatusEnum;
+use App\Filament\Pages\SystemStatus as SystemStatusPage;
 use App\Filament\Widgets\SystemStatus;
 use App\Models\Employee;
 use App\Models\User;
@@ -27,7 +28,7 @@ use Tests\TestCase;
 /**
  * "Sistem durumu": what stopped is told once, by bell and mail, to the
  * holders of the system alerts right and to nobody else; they alone see the
- * card.
+ * page and its line on the dashboard.
  */
 class SystemHealthTest extends TestCase
 {
@@ -230,15 +231,29 @@ class SystemHealthTest extends TestCase
         $this->assertStringContainsString('yanıt vermiyor', $this->statusOf(SystemCheckEnum::Login)['reason']);
     }
 
-    public function test_an_open_card_closes_when_the_right_is_taken_away(): void
+    public function test_an_open_screen_closes_when_the_right_is_taken_away(): void
     {
-        $card = Livewire::actingAs($this->admin)->test(SystemStatus::class)->assertSee('SLA takibi');
+        $line = Livewire::actingAs($this->admin)->test(SystemStatus::class)->assertSee('Sistem sorunsuz');
+        $page = Livewire::test(SystemStatusPage::class)->assertSee('SLA takibi');
 
         $this->admin->revokePermissionTo(SystemAlerts::PERMISSION);
         auth()->user()->refresh();
 
-        $card->call('$refresh')->assertOk()
-            ->assertDontSee('SLA takibi')->assertDontSee('Sistem durumu')->assertDontSeeHtml('wire:poll');
+        // The dashboard line empties itself without a window over the page.
+        $line->call('$refresh')->assertOk()->assertDontSee('Sistem sorunsuz')->assertDontSeeHtml('wire:poll');
+        $page->call('$refresh')->assertRedirect();
+    }
+
+    public function test_a_check_that_never_ran_or_just_failed_is_not_shown_as_well(): void
+    {
+        DB::table('system_checks')->where('name', 'sla')->delete();
+        $this->assertSame(SystemHealth::LEVEL_WAITING, $this->statusOf(SystemCheckEnum::Sla)['level']);
+        $this->assertStringContainsString('1 kontrol ilk çalışmasını', SystemHealth::summary(SystemHealth::statuses())['title']);
+
+        SystemHealth::failed(SystemCheckEnum::Sla, 'Ulaşılamadı');
+        $this->assertSame(SystemHealth::LEVEL_RETRY, $this->statusOf(SystemCheckEnum::Sla)['level']);
+        $this->assertFalse($this->statusOf(SystemCheckEnum::Sla)['broken'], 'nobody is alarmed yet');
+        Livewire::actingAs($this->admin)->test(SystemStatusPage::class)->assertSee('Ulaşılamadı')->assertSee('yeniden denenecek');
     }
 
     public function test_a_silent_personnel_consumer_is_noticed(): void
@@ -289,19 +304,23 @@ class SystemHealthTest extends TestCase
         $this->assertCount(1, $this->mails());
     }
 
-    public function test_the_card_is_only_for_those_who_get_the_alerts(): void
+    public function test_the_screens_are_only_for_those_who_get_the_alerts(): void
     {
+        $url = SystemStatusPage::getUrl();
         $other = User::factory()->create(['status' => UserStatusEnum::ACTIVE]);
         $other->assignRole('manager');
-        $this->actingAs($other)->get('/')->assertOk()->assertDontSeeLivewire(SystemStatus::class);
-        $this->assertFalse(SystemStatus::canView());
+        $this->actingAs($other)->get('/')->assertOk()->assertDontSeeLivewire(SystemStatus::class)->assertDontSee($url);
+        $this->get($url)->assertForbidden();
 
-        $this->actingAs($this->admin)->get('/')->assertOk()->assertSeeLivewire(SystemStatus::class);
-        Livewire::test(SystemStatus::class)->assertSee('Her şey yolunda')->assertSee('SLA takibi')->assertDontSee('ui.system');
+        $this->actingAs($this->admin)->get('/')->assertOk()->assertSeeLivewire(SystemStatus::class)->assertSee($url);
+        $this->get($url)->assertOk()->assertSee('SLA takibi')->assertSee($this->admin->name)->assertDontSee('ui.system');
+        $this->assertNull(SystemStatusPage::getNavigationBadge());
 
         $this->travel(21)->minutes();
         SystemHealth::succeeded(SystemCheckEnum::Approvals);
         Livewire::test(SystemStatus::class)->assertSee('1 sorun var')->assertSee('SLA takibi çalışmıyor')->assertDontSee('ui.system');
+        Livewire::test(SystemStatusPage::class)->assertSee('Süre uyarıları gitmez')->assertSee('laravel-scheduler')->assertDontSee('ui.system');
+        $this->assertSame('1', SystemStatusPage::getNavigationBadge());
     }
 
     public function test_every_check_has_all_its_texts(): void
@@ -310,6 +329,7 @@ class SystemHealthTest extends TestCase
             foreach (['', '_problem', '_impact', '_schedule', '_advice'] as $part) {
                 $this->assertTrue(trans()->has("ui.system_check_{$check->value}{$part}"), $check->value.$part);
             }
+            $this->assertTrue(trans()->has('ui.system_group_'.$check->group()));
         }
     }
 
