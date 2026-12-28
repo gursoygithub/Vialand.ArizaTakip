@@ -3,18 +3,18 @@
 namespace App\Services;
 
 use App\Enums\TaskStatusEnum;
+use App\Exceptions\TicketWorkflowException;
 use App\Models\Employee;
 use App\Models\Ticket;
 use App\Models\TicketApproval;
 use App\Models\TicketMute;
+use App\Models\TicketNoteRevision;
 use App\Models\TicketStatusHistory;
 use App\Models\User;
 use App\Notifications\TicketCommentNotification;
 use App\Support\MobilePush;
-use Illuminate\Support\Collection;
-use App\Exceptions\TicketWorkflowException;
-use App\Models\TicketNoteRevision;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -64,14 +64,14 @@ class TicketCommentService
         $answered = $history->parent_id !== null ? (int) TicketStatusHistory::query()->whereKey($history->parent_id)->value('changed_by') : null;
         $participants = $this->participants($resumed ?? $ticket, $by)
             ->when($resumed !== null, fn (Collection $users) => $users->reject(fn (User $user): bool => app(TicketWorkflowService::class)->isAssignee($resumed, $user)));
-        $participants->each(fn (User $user) => $user->notify(new TicketCommentNotification($ticket, $by, $note, $answered === (int) $user->id)));
+        $participants->each(fn (User $user) => $user->notify(new TicketCommentNotification($ticket, $by, $note, $answered === (int) $user->id, $history->id)));
 
         $notification = new TicketCommentNotification($ticket, $by, $note);
         $this->fcm->sendToUsers(
             $participants->filter(fn (User $user): bool => $user->wantsNotification($notification->getNotificationType(), 'database')),
             $ticket->ticket_no.' • '.__('ui.history_note'),
             ($by->employee?->name ?? $by->name).': '.mb_substr($note, 0, 80),
-            $ticket->panelUrl(Ticket::SECTION_ACTIVITY),
+            $ticket->panelUrl(Ticket::noteAnchor($history->id)),
             $by->id,
             MobilePush::comment($ticket),
         );

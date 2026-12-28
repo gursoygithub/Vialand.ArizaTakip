@@ -2,7 +2,7 @@
 
 > **This project uses Filament 3.x** (which runs on Livewire internally).
 > All UI code lives in `app/Filament/`, not `app/Livewire/`.
-> One standalone component: `RequestNews` ("Yeni not var" on an open request page).
+> One standalone component: `RequestNews` (keeps an open request page live, "Yeni not var").
 
 ## Filament Structure
 - `app/Filament/Resources/` — CRUD Resources (one per model)

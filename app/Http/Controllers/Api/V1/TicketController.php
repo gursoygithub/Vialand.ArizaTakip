@@ -15,8 +15,8 @@ use App\Models\Employee;
 use App\Models\Team;
 use App\Models\Ticket;
 use App\Services\TicketActionRules;
-use App\Services\TicketWorkflowService;
 use App\Services\TicketViews;
+use App\Services\TicketWorkflowService;
 use App\Support\MobileClient;
 use App\Support\RichText;
 use App\Support\TicketListTabs;
@@ -57,7 +57,7 @@ class TicketController extends Controller
         $tab = (string) $request->input('tab', TicketListTabs::defaultKey($user));
 
         $tickets = app(TicketViews::class)->withNoteCounts(TicketListTabs::query($user, $tab), $user)
-            ->with(['ticketType', 'team', 'employee', 'createdBy.employee', 'currentCycle.workCalendar'])
+            ->with(['ticketType', 'team', 'employee', 'createdBy', 'currentCycle.workCalendar'])
             ->when(! MobileClient::knowsStepsV2($request), fn (Builder $q) => $q->where('status', '!=', TaskStatusEnum::PENDING_APPROVAL))
             ->when($request->filled('status'), fn (Builder $q) => $q->whereIn('status', (array) $request->input('status')))
             ->when($request->filled('priority'), fn (Builder $q) => $q->where('priority', $request->integer('priority')))
@@ -190,8 +190,8 @@ class TicketController extends Controller
     private static function load(Ticket $ticket): Ticket
     {
         return $ticket->load([
-            'ticketType', 'team', 'employee', 'createdBy.employee', 'area', 'subArea', 'topic',
-            'currentCycle.workCalendar', 'watchers', 'assignments.employee', 'statusHistories.changedBy.employee', 'statusHistories.onBehalfOf', 'media',
+            'ticketType', 'team', 'employee', 'createdBy', 'area', 'subArea', 'topic',
+            'currentCycle.workCalendar', 'watchers', 'assignments.employee', 'statusHistories.changedBy', 'statusHistories.onBehalfOf', 'media',
         ]);
     }
 }

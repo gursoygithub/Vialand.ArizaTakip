@@ -18,14 +18,14 @@ use App\Models\TicketType;
 use App\Models\User;
 use App\Models\WorkCalendar;
 use App\Services\ApprovalService;
+use App\Services\TicketViews;
 use App\Services\TicketWorkflowService;
 use App\Services\WorkCalendarService;
+use App\Services\WorkingTimeCalculator;
 use App\Support\AreaOptions;
 use App\Support\CompanyEmail;
 use App\Support\RichText;
 use App\Support\SlaSummary;
-use App\Services\TicketViews;
-use App\Services\WorkingTimeCalculator;
 use App\Support\TeamClock;
 use BezhanSalleh\FilamentShield\Contracts\HasShieldPermissions;
 use Closure;
@@ -559,10 +559,10 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query) => app(TicketViews::class)->withNoteCounts($query->with([
-                'ticketType', 'team', 'employee', 'createdBy', 'currentCycle.workCalendar', 'area', 'subArea', 'topic', 'latestComment.changedBy.employee',
+                'ticketType', 'team', 'employee', 'createdBy', 'currentCycle.workCalendar', 'area', 'subArea', 'topic', 'latestComment.changedBy',
             ]), auth()->user()))
             ->defaultSort('created_at', 'desc')
-            ->poll('20s')
+            ->poll('10s')
             ->columns([
                 // The subject under the number, cut short; the whole of it on hover.
                 Tables\Columns\TextColumn::make('ticket_no')
@@ -628,6 +628,8 @@ class TeamTicketResource extends Resource implements HasShieldPermissions
 
                 Tables\Columns\TextColumn::make('createdBy.name')
                     ->label(__('ui.requester'))
+                    // The name HR has, as everywhere else on the request.
+                    ->state(fn (Ticket $record): ?string => $record->createdBy?->employee?->name ?? $record->createdBy?->name)
                     ->toggleable(),
 
                 Tables\Columns\TextColumn::make('sla_state')

@@ -796,6 +796,7 @@ return [
     'news_notes' => ':count yeni not · :by',
     'news_steps' => 'Bu talepte yeni bir gelişme var',
     'news_show' => 'Göster',
+    'request_no_longer_visible' => 'Bu talep artık sizin görebildiğiniz talepler arasında değil',
     'filter_new_notes' => 'Görmediğim not var',
     'report_download' => 'İndir',
     'report_download_excel' => 'Excel (.xlsx)',

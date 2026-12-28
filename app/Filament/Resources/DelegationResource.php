@@ -88,7 +88,7 @@ class DelegationResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         $user = auth()->user();
-        $query = parent::getEloquentQuery()->with(['grantor.company', 'createdBy.employee', 'delegate.company', 'teams', 'revokedBy']);
+        $query = parent::getEloquentQuery()->with(['grantor.company', 'createdBy', 'delegate.company', 'teams', 'revokedBy']);
 
         if ($user === null || self::service()->canManageAll($user)) {
             return $query;

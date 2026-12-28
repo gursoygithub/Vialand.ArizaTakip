@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\ActiveStatusEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\UserStatusEnum;
+use App\Filament\Resources\TeamTicketResource;
 use App\Filament\Resources\TeamTicketResource\Pages\ListTeamTickets;
 use App\Filament\Resources\TeamTicketResource\Pages\ViewTeamTicket;
 use App\Livewire\RequestNews;
@@ -14,6 +15,7 @@ use App\Models\Ticket;
 use App\Models\TicketMute;
 use App\Models\TicketView;
 use App\Models\User;
+use App\Notifications\TicketCommentNotification;
 use App\Services\FcmService;
 use App\Services\TicketCommentService;
 use App\Services\TicketViews;
@@ -193,5 +195,77 @@ class RequestNotesInListTest extends TestCase
         // Somebody who may not see the request learns nothing.
         $this->actingAs($this->person('Yabancı'));
         $news->call('$refresh')->assertDontSee(__('ui.news_show'));
+    }
+
+    public function test_an_open_page_asks_for_a_redraw_when_something_changed(): void
+    {
+        $this->actingAs($this->member);
+        Livewire::test(ViewTeamTicket::class, ['record' => $this->ticket->id])->assertOk();
+        $news = Livewire::test(RequestNews::class, ['ticketId' => $this->ticket->id]);
+
+        $news->call('$refresh')->assertNotDispatched('request-changed');
+
+        app(TicketCommentService::class)->addComment($this->ticket->fresh(), $this->requester, 'Bir not.');
+        $news->call('$refresh')->assertDispatched('request-changed');
+        $news->call('$refresh')->assertNotDispatched('request-changed');
+
+        // Remaining time moves on without anybody doing anything.
+        $this->travel(1)->minute();
+        $news->call('$refresh')->assertDispatched('request-changed');
+    }
+
+    public function test_a_note_read_on_the_open_page_is_no_longer_new(): void
+    {
+        $this->actingAs($this->member);
+        $page = Livewire::test(ViewTeamTicket::class, ['record' => $this->ticket->id]);
+        $news = Livewire::test(RequestNews::class, ['ticketId' => $this->ticket->id]);
+        $this->travel(1)->minute();
+        $this->note($this->requester, 'Yeni bilgi.');
+        $id = (int) $this->ticket->statusHistories()->max('id');
+
+        $page->assertDontSee('Yeni bilgi.')->call('refreshRequest')->assertSee('Yeni bilgi.')->assertSeeHtml('id="not-'.$id.'"');
+        $new = fn (): int => (int) app(TicketViews::class)->withNoteCounts(Ticket::query()->whereKey($this->ticket->id), $this->member)->first()->new_notes_count;
+        $this->assertSame(1, $new());
+
+        $news->call('$refresh')->assertSeeHtml('data-request-news="'.$id.'"')
+            ->call('seen', $id)->assertDontSee(__('ui.news_show'));
+        $this->assertSame(0, $new());
+        $this->assertSame(1, TicketView::query()->where('user_id', $this->member->id)->value('view_count'));
+    }
+
+    public function test_a_notice_opens_the_page_at_its_note(): void
+    {
+        $note = app(TicketCommentService::class)->addComment($this->ticket->fresh(), $this->member, 'Bakıyorum.');
+
+        Notification::assertSentTo($this->requester, TicketCommentNotification::class,
+            fn (TicketCommentNotification $notice): bool => $notice->toDatabase($this->requester)['actions'][0]['url'] === url('/requests/'.$this->ticket->id).'#not-'.$note->id);
+    }
+
+    public function test_a_person_has_the_same_name_in_the_history_and_in_notices(): void
+    {
+        // HR knows them by the Keycloak account; the e-mails differ.
+        $this->requester->employee->forceFill(['keycloak_sub' => 'kc-1', 'email' => 'ik@example.com', 'name' => 'İK ADI SOYADI'])->save();
+        $this->requester->forceFill(['keycloak_sub' => 'kc-1', 'name' => 'Hesap Adı'])->save();
+        $this->requester = $this->requester->fresh();
+        $this->note($this->requester, 'Merhaba.');
+
+        $this->actingAs($this->member);
+        Livewire::test(ViewTeamTicket::class, ['record' => $this->ticket->id])->assertSee('İK ADI SOYADI')->assertDontSee('Hesap Adı');
+    }
+
+    public function test_whoever_loses_sight_of_a_request_leaves_its_open_page(): void
+    {
+        $this->actingAs($this->member);
+        $page = Livewire::test(ViewTeamTicket::class, ['record' => $this->ticket->id])->assertOk();
+        $news = Livewire::test(RequestNews::class, ['ticketId' => $this->ticket->id]);
+
+        $this->ticket->team->members()->detach($this->member->employee->id);
+        $this->note($this->requester, 'Artık görmemeli.');
+
+        $news->call('$refresh')->assertDispatched('request-changed')->assertDontSee(__('ui.news_show'));
+        $page->call('refreshRequest')->assertRedirect(TeamTicketResource::getUrl('index'))->assertDontSee('Artık görmemeli.');
+
+        $news->call('seen', 999);
+        $this->assertSame(0, TicketView::query()->where('user_id', $this->member->id)->where('last_viewed_at', '>=', now())->count());
     }
 }

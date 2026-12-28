@@ -238,6 +238,14 @@ class Ticket extends Model implements HasMedia
     public const SECTION_SLA = 'talep-sla';
 
     /**
+     * One row of "Hareketler" (a note or a step) on the request page.
+     */
+    public static function noteAnchor(int $historyId): string
+    {
+        return 'not-'.$historyId;
+    }
+
+    /**
      * The request page; with a section, opened at that part of it
      * ("Hareketler", "Yönetici Onayı", "SLA").
      */

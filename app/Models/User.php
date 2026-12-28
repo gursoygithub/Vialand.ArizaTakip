@@ -249,8 +249,8 @@ class User extends Authenticatable implements FilamentUser
      * when HR has it, otherwise by e-mail. Among several HR records of the
      * person the active (and newest) one wins.
      *
-     * Eager loading runs on a blank model and so always matches by e-mail;
-     * access checks use the lazy relation / employeeIds().
+     * Never eager load it (`createdBy.employee`): that runs on a blank model,
+     * matches by e-mail only and so misses people whose e-mail differs in HR.
      */
     public function employee()
     {

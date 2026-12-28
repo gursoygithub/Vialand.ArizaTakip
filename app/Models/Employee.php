@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ActiveStatusEnum;
 use App\Models\Concerns\HasEmailStatus;
+use App\Services\LeaverService;
 use App\Support\ActivityLogPrivacy;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -157,6 +158,15 @@ class Employee extends Model
                 ->when($emails->isNotEmpty(), fn ($w) => $w->orWhereIn('email', $emails))
                 ->when(blank($this->keycloak_sub) && blank($this->tc_no) && $emails->isEmpty(), fn ($w) => $w->whereRaw('1 = 0')))
             ->pluck('id')->map(fn ($id): int => (int) $id)->all();
+    }
+
+    /**
+     * Still works here but never signed in: only an e-mail reaches them.
+     * Somebody whose account was closed has one, so hears nothing.
+     */
+    public function reachableByMailOnly(): bool
+    {
+        return filled($this->email) && $this->personUserIds() === [] && ! LeaverService::hasLeft($this);
     }
 
     /**

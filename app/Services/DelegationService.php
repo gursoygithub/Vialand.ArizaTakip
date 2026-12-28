@@ -215,6 +215,20 @@ class DelegationService
      */
     public function supervisorRecipients(?Team $team, bool $always = false): Collection
     {
+        return $this->supervisorPeople($team, $always)
+            ->map(fn (Employee $employee): ?User => $employee->panelUser())
+            ->filter()
+            ->unique('id')
+            ->values();
+    }
+
+    /**
+     * The same people as HR records, with or without a panel account.
+     *
+     * @return Collection<int, Employee>
+     */
+    public function supervisorPeople(?Team $team, bool $always = false): Collection
+    {
         if ($team === null) {
             return collect();
         }
@@ -230,10 +244,10 @@ class DelegationService
 
         $keepSupervisor = $always || $delegations->doesntContain(fn (Delegation $delegation): bool => $delegation->notify_mode === self::NOTIFY_DELEGATE);
 
-        return collect([$keepSupervisor ? $team->supervisor?->panelUser() : null])
+        return collect([$keepSupervisor ? $team->supervisor : null])
             ->merge($delegations
                 ->filter(fn (Delegation $delegation): bool => $delegation->notify_mode !== self::NOTIFY_GRANTOR)
-                ->map(fn (Delegation $delegation): ?User => $delegation->delegate?->panelUser()))
+                ->map(fn (Delegation $delegation): ?Employee => $delegation->delegate))
             ->filter()
             ->unique('id')
             ->values();

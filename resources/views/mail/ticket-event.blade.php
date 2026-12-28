@@ -118,7 +118,7 @@
                             </tr>
                             <tr>
                                 <td style="padding: 9px 14px; color: #888; border-bottom: 1px solid #f0f0f0;">Talep Sahibi</td>
-                                <td style="padding: 9px 14px; font-weight: 700; color: #111; border-bottom: 1px solid #f0f0f0;">{{ $ticket->createdBy?->name ?? '-' }}</td>
+                                <td style="padding: 9px 14px; font-weight: 700; color: #111; border-bottom: 1px solid #f0f0f0;">{{ $ticket->createdBy?->employee?->name ?? $ticket->createdBy?->name ?? '-' }}</td>
                             </tr>
                             @if($ticket->isLive())
                             <tr>

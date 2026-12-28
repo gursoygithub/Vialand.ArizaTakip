@@ -2,24 +2,25 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\TaskStatusEnum;
 use App\Filament\Resources\TeamTicketResource;
 use App\Models\Employee;
 use App\Models\SlaExemption;
 use App\Models\Ticket;
 use App\Models\TicketApproval;
 use App\Models\TicketAssignment;
+use App\Models\TicketHold;
 use App\Models\TicketStatusHistory;
 use App\Models\User;
 use App\Services\TicketActionRules;
+use App\Services\TicketCommentService;
+use App\Services\TicketViews;
 use App\Services\TicketWorkflowService;
 use App\Support\MobileClient;
 use App\Support\RichText;
 use App\Support\SlaSummary;
 use Illuminate\Http\Request;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
-use App\Services\TicketViews;
-use App\Enums\TaskStatusEnum;
-use App\Services\TicketCommentService;
 
 /**
  * Everything the request page shows, plus the steps the signed-in person
@@ -55,7 +56,7 @@ class TicketDetailResource extends TicketListResource
             'hold' => $this->on_hold_since ? [
                 'reason' => $this->hold_reason ? ['value' => $this->hold_reason, 'label' => $this->holdReason?->name ?? $this->hold_reason] : null,
                 'since' => $this->on_hold_since->toIso8601String(),
-                'note' => \App\Models\TicketHold::query()->where('ticket_id', $this->id)->open()->latest('id')->value('note'),
+                'note' => TicketHold::query()->where('ticket_id', $this->id)->open()->latest('id')->value('note'),
                 'waits_for_requester' => (bool) $this->holdReason?->waits_for_requester,
                 // Answer the hold: comment with parent_id = history_id.
                 'history_id' => $this->currentHoldEntry()?->id,
@@ -64,7 +65,7 @@ class TicketDetailResource extends TicketListResource
             // Manager approval: levels and who decided or may decide them.
             'approval' => $this->approval_levels > 0 ? [
                 'levels' => (int) $this->approval_levels,
-                'steps' => $this->approvals()->with(['candidates.employee', 'candidates.user', 'decidedBy.employee', 'onBehalfOf'])->get()
+                'steps' => $this->approvals()->with(['candidates.employee', 'candidates.user', 'decidedBy', 'onBehalfOf'])->get()
                     ->map(fn (TicketApproval $approval): array => [
                         'level' => $approval->level,
                         'status' => $approval->status,
@@ -122,7 +123,7 @@ class TicketDetailResource extends TicketListResource
             ])->values(),
             // SLA exemptions stay inside the team (seesTeamInternals).
             'exemptions' => $request->user() && app(TicketWorkflowService::class)->seesTeamInternals($this->resource, $request->user())
-                ? SlaExemption::query()->where('ticket_id', $this->id)->with(['requestedBy.employee', 'decidedBy.employee'])->oldest()->get()
+                ? SlaExemption::query()->where('ticket_id', $this->id)->with(['requestedBy', 'decidedBy'])->oldest()->get()
                     ->map(fn (SlaExemption $exemption): array => [
                         'status' => ApiEnum::of($exemption->status),
                         'reason' => ApiEnum::of($exemption->reason),

@@ -122,6 +122,47 @@ class TeamTicketNotificationsTest extends TestCase
         );
     }
 
+    private function mailsTo(string $email, TeamTicketEventEnum $event): int
+    {
+        $count = 0;
+        Notification::assertSentOnDemand(TeamTicketNotification::class, function (TeamTicketNotification $notice, array $channels, object $notifiable) use ($email, $event, &$count): bool {
+            $count += (int) ($notice->event === $event && $notifiable->routes['mail'] === $email);
+
+            return true;
+        });
+
+        return $count;
+    }
+
+    public function test_team_people_who_never_signed_in_are_told_by_mail(): void
+    {
+        $supervisor = Employee::factory()->create(['email' => 'amir@example.com', 'status' => ActiveStatusEnum::ACTIVE]);
+        $worker = Employee::factory()->create(['email' => 'usta@example.com', 'status' => ActiveStatusEnum::ACTIVE]);
+        $this->team->update(['supervisor_employee_id' => $supervisor->id]);
+        $this->team->members()->attach($worker->id);
+        $this->team->refresh();
+
+        $ticket = $this->open();
+        $this->assertSame(1, $this->mailsTo('amir@example.com', TeamTicketEventEnum::Opened));
+
+        app(TeamTicketNotifier::class)->dispatch(TeamTicketEventEnum::Assigned, tap($ticket->fresh())->update(['employee_id' => $worker->id])->fresh(), $this->tech);
+        $this->assertSame(1, $this->mailsTo('usta@example.com', TeamTicketEventEnum::Assigned));
+        $this->assertSame(0, $this->mailsTo('amir@example.com', TeamTicketEventEnum::Assigned));
+    }
+
+    public function test_a_supervisor_whose_account_is_closed_or_who_left_gets_no_mail(): void
+    {
+        $this->supervisor->update(['status' => UserStatusEnum::SUSPENDED]);
+        $this->open();
+        Notification::assertSentOnDemandTimes(TeamTicketNotification::class, 0);
+
+        $left = Employee::factory()->create(['email' => 'ayrilan@example.com', 'status' => ActiveStatusEnum::INACTIVE]);
+        $this->team->update(['supervisor_employee_id' => $left->id]);
+        $this->team->refresh();
+        $this->open();
+        Notification::assertSentOnDemandTimes(TeamTicketNotification::class, 0);
+    }
+
     // ── Matrix rows ─────────────────────────────────────────────────────
 
     public function test_opening_alerts_the_supervisor_and_confirms_to_the_requester(): void

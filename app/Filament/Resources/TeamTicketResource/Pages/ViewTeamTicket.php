@@ -71,11 +71,32 @@ class ViewTeamTicket extends ViewRecord
     }
 
     /**
-     * The page does not refresh itself; this tells when there is more.
+     * The open page follows the request (RequestNews asks for a redraw when
+     * something changed), so whoever may no longer see it leaves the page.
+     */
+    public function hydrate(): void
+    {
+        if (static::getResource()::canView($this->ticket())
+            && static::getResource()::getEloquentQuery()->whereKey($this->ticket()->id)->exists()) {
+            return;
+        }
+
+        Notification::make()->title(__('ui.request_no_longer_visible'))->warning()->send();
+        $this->redirect(static::getResource()::getUrl('index'));
+    }
+
+    /**
+     * Draws the page again with what others added; called by the script in
+     * filament.partials.request-news.
+     */
+    public function refreshRequest(): void {}
+
+    /**
+     * Keeps the open page up to date and brings notices to their note.
      */
     public function getFooter(): ?View
     {
-        return view('filament.partials.request-news', ['ticketId' => $this->ticket()->id]);
+        return view('filament.partials.request-news', ['ticketId' => $this->ticket()->id, 'pageId' => $this->getId()]);
     }
 
     private function workflow(): TicketWorkflowService
@@ -138,7 +159,7 @@ class ViewTeamTicket extends ViewRecord
      */
     private function approvalRows(Ticket $ticket): array
     {
-        $rows = $ticket->approvals()->with(['candidates.employee', 'candidates.user', 'decidedBy.employee', 'onBehalfOf'])->get()
+        $rows = $ticket->approvals()->with(['candidates.employee', 'candidates.user', 'decidedBy', 'onBehalfOf'])->get()
             ->map(function (TicketApproval $approval): array {
                 $candidates = $approval->candidates->map(fn ($candidate): ?string => $candidate->employee?->name ?? $candidate->user?->name)->filter()->implode(', ');
                 $decider = $approval->decidedBy?->employee?->name ?? $approval->decidedBy?->name;
@@ -734,7 +755,7 @@ class ViewTeamTicket extends ViewRecord
     public function infolist(Infolist $infolist): Infolist
     {
         $ticket = $this->ticket()->loadMissing([
-            'ticketType', 'team.supervisor.company', 'employee.company', 'createdBy.employee.company', 'area', 'subArea',
+            'ticketType', 'team.supervisor.company', 'employee.company', 'createdBy', 'area', 'subArea',
         ]);
         $cycle = $this->cycle();
 
@@ -1215,7 +1236,7 @@ class ViewTeamTicket extends ViewRecord
         $holdEntry = $ticket->currentHoldEntry();
         $answersHold = $user !== null && $comments->mayAnswerHold($ticket, $user);
 
-        $rows = $ticket->statusHistories()->with(['changedBy.employee', 'onBehalfOf', 'revisions', 'replies'])->get();
+        $rows = $ticket->statusHistories()->with(['changedBy', 'onBehalfOf', 'revisions', 'replies'])->get();
         $ids = $rows->pluck('id')->all();
 
         $item = fn (TicketStatusHistory $history): array => [
@@ -1263,7 +1284,7 @@ class ViewTeamTicket extends ViewRecord
             ]);
 
         // SLA matters stay inside the team.
-        $exemptions = ! (auth()->user() && $this->workflow()->seesTeamInternals($ticket, auth()->user())) ? collect() : SlaExemption::query()->where('ticket_id', $ticket->id)->with(['requestedBy.employee', 'decidedBy.employee'])->get()
+        $exemptions = ! (auth()->user() && $this->workflow()->seesTeamInternals($ticket, auth()->user())) ? collect() : SlaExemption::query()->where('ticket_id', $ticket->id)->with(['requestedBy', 'decidedBy'])->get()
             ->flatMap(fn (SlaExemption $exemption): array => array_values(array_filter([
                 [
                     'title' => __('ui.history_exemption_requested', ['reason' => $exemption->reason->getLabel()]),

@@ -2,18 +2,22 @@
 
 namespace App\Livewire;
 
+use App\Models\SlaExemption;
 use App\Models\Ticket;
 use App\Models\TicketStatusHistory;
+use App\Models\TicketView;
+use App\Services\TicketViews;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
- * "Yeni not var" on an open request page: looks every 20 seconds for notes
- * and steps of others since the page was opened. On its own so that the
- * page, and whatever is being typed on it, is left alone until the reader
- * asks for the new content.
+ * Keeps an open request page up to date: looks every 5 seconds whether
+ * anything on it changed and, if so, asks the page to draw itself again
+ * ("request-changed"; the script in filament.partials.request-news waits
+ * while a window with a form is open). Tells "yeni not var" for what others
+ * added and the reader has not had on the screen yet.
  */
 class RequestNews extends Component
 {
@@ -23,35 +27,92 @@ class RequestNews extends Component
     #[Locked]
     public int $seenId = 0;
 
+    #[Locked]
+    public string $drawn = '';
+
     public function mount(int $ticketId): void
     {
         $this->ticketId = $ticketId;
-        $this->seenId = (int) TicketStatusHistory::query()->where('ticket_id', $ticketId)->max('id');
+        $this->seenId = $this->lastId();
+        $this->drawn = $this->fingerprint();
     }
 
     /**
-     * Others' rows the page does not show yet. The reader's own step draws
-     * the page again, so everything before it has been shown.
+     * The reader has had everything up to this row on the screen.
+     */
+    public function seen(int $id): void
+    {
+        $user = auth()->user();
+        $ticket = $user === null ? null : Ticket::query()->visibleInTeamWorkflow($user)->find($this->ticketId);
+
+        if ($ticket === null) {
+            return;
+        }
+
+        $last = $this->lastId();
+        $this->seenId = max($this->seenId, min($id, $last));
+
+        if ($this->seenId === $last) {
+            app(TicketViews::class)->markRead($ticket, $user);
+        }
+    }
+
+    private function lastId(): int
+    {
+        return (int) TicketStatusHistory::query()->where('ticket_id', $this->ticketId)->max('id');
+    }
+
+    private function mayRead(): bool
+    {
+        return auth()->user() !== null
+            && Ticket::query()->visibleInTeamWorkflow(auth()->user())->whereKey($this->ticketId)->exists();
+    }
+
+    /**
+     * Changes whenever the page would look different. The minute is part of
+     * it: remaining time and "3 dakika önce" move on as well.
+     */
+    private function fingerprint(): string
+    {
+        $rows = fn () => TicketStatusHistory::query()->where('ticket_id', $this->ticketId);
+        $exemptions = fn () => SlaExemption::query()->where('ticket_id', $this->ticketId);
+
+        return md5(implode('|', [
+            Ticket::query()->whereKey($this->ticketId)->value('updated_at'),
+            $rows()->max('id'),
+            $rows()->max('edited_at'),
+            $exemptions()->max('id'),
+            $exemptions()->max('updated_at'),
+            TicketView::query()->where('ticket_id', $this->ticketId)->count(),
+            now()->format('YmdHi'),
+        ]));
+    }
+
+    /**
+     * Others' rows the reader has not had on the screen yet. The reader's
+     * own step draws the page again, so everything before it has been shown.
      *
      * @return Collection<int, TicketStatusHistory>
      */
     private function news(): Collection
     {
-        $user = auth()->user();
-
-        if ($user === null || ! Ticket::query()->visibleInTeamWorkflow($user)->whereKey($this->ticketId)->exists()) {
-            return new Collection;
-        }
-
         $rows = TicketStatusHistory::query()->where('ticket_id', $this->ticketId);
-        $this->seenId = max($this->seenId, (int) (clone $rows)->where('changed_by', $user->id)->max('id'));
+        $this->seenId = max($this->seenId, (int) (clone $rows)->where('changed_by', auth()->id())->max('id'));
 
-        return $rows->where('id', '>', $this->seenId)->with('changedBy.employee', 'onBehalfOf')->oldest('id')->get();
+        return $rows->where('id', '>', $this->seenId)->with('changedBy', 'onBehalfOf')->oldest('id')->get();
     }
 
     public function render(): View
     {
-        $news = $this->news();
+        $mayRead = $this->mayRead();
+        $now = $mayRead ? $this->fingerprint() : 'closed';
+
+        if ($now !== $this->drawn) {
+            $this->drawn = $now;
+            $this->dispatch('request-changed');
+        }
+
+        $news = $mayRead ? $this->news() : new Collection;
         $notes = $news->filter(fn (TicketStatusHistory $history): bool => $history->isComment());
 
         return view('livewire.request-news', [
@@ -60,7 +121,7 @@ class RequestNews extends Component
                 $news->isNotEmpty() => __('ui.news_steps'),
                 default => null,
             },
-            'section' => Ticket::SECTION_ACTIVITY,
+            'newIds' => $news->pluck('id')->implode(','),
         ]);
     }
 }

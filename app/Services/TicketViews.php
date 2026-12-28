@@ -34,6 +34,15 @@ class TicketViews
     }
 
     /**
+     * What came in while the page was open has been read: not a new visit,
+     * but no longer "yeni" in the list either.
+     */
+    public function markRead(Ticket $ticket, User $user): void
+    {
+        TicketView::query()->where('ticket_id', $ticket->id)->where('user_id', $user->id)->update(['last_viewed_at' => CarbonImmutable::now()]);
+    }
+
+    /**
      * `notes_count` and, of those, `new_notes_count` for a list.
      */
     public function withNoteCounts(Builder $query, User $user): Builder

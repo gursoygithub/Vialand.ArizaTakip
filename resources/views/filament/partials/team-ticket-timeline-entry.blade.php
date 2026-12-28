@@ -7,6 +7,7 @@
     @var string $icon
     @var string $link
 --}}
+<div @if (! empty($entry['id'])) id="{{ \App\Models\Ticket::noteAnchor((int) $entry['id']) }}" @endif style="border-radius:10px;">
 <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-size:.875rem;line-height:1.4;">
     <strong style="font-weight:600;">{{ $entry['by'] ?? __('ui.system') }}</strong>
     <span style="opacity:.55;font-size:.8rem;" title="{{ $entry['at']?->translatedFormat('d M Y H:i') }}">
@@ -41,3 +42,4 @@
         @endif
     </div>
 @endif
+</div>

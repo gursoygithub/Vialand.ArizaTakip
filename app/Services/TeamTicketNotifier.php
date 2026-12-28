@@ -34,6 +34,9 @@ use Spatie\Permission\Models\Permission;
  *  - A matrix row may name a preference type (4th element): the person can
  *    then switch its bell and mail off on "Bildirim Tercihlerim" (e.g. the
  *    supervisor's hold notices).
+ *  - Whoever must hear by mail but never signed in has no account, bell or
+ *    phone yet: the supervisor, their delegate or the assignee then gets
+ *    the mail at the address HR holds.
  */
 class TeamTicketNotifier
 {
@@ -60,9 +63,11 @@ class TeamTicketNotifier
         // $critical: breaches reach the supervisor even when a delegation
         // keeps the other notices for the delegate only.
         $supervisor = fn (string $level, bool $push, ?string $preference = null, bool $critical = false): array => $this->delegations
-            ->supervisorRecipients($ticket->team, $critical)
-            ->map(fn (User $user): array => [$user, $level, $push, $preference])
+            ->supervisorPeople($ticket->team, $critical)
+            ->map(fn (Employee $person): array => [$this->userOf($person) ?? $person, $level, $push, $preference])
             ->all();
+        // The assignee, or their HR record while they have no account.
+        $holder = $assignee ?? $ticket->employee;
 
         $plan = match ($event) {
             TeamTicketEventEnum::Opened => [
@@ -83,7 +88,7 @@ class TeamTicketNotifier
                 [$requester, 'important', true],
             ],
             TeamTicketEventEnum::Assigned => [
-                [$assignee, 'action', true],
+                [$holder, 'action', true],
                 [$requester, 'info', false],
             ],
             TeamTicketEventEnum::Started => [
@@ -102,14 +107,14 @@ class TeamTicketNotifier
                 [$requester, 'action', true],
             ],
             TeamTicketEventEnum::ResolutionRejected => [
-                [$assignee, 'action', true],
+                [$holder, 'action', true],
                 ...$supervisor('info', false),
             ],
             TeamTicketEventEnum::Closed => [
                 [$assignee, 'info', false],
             ],
             TeamTicketEventEnum::Reopened => [
-                ...($assignee ? [[$assignee, 'action', true]] : $supervisor('action', true)),
+                ...($assignee ? [[$assignee, 'action', true]] : [[$holder, 'action', true], ...$supervisor('action', true)]),
                 ...$supervisor('info', false),
             ],
             TeamTicketEventEnum::Transferred => [
@@ -137,9 +142,9 @@ class TeamTicketNotifier
             ],
             TeamTicketEventEnum::SlaWarning => $assignee
                 ? [[$assignee, 'important', true]]
-                : [...$supervisor('important', true), ...$this->poolRows($ticket)],
+                : [[$holder, 'important', true], ...$supervisor('important', true), ...$this->poolRows($ticket)],
             TeamTicketEventEnum::SlaBreached => [
-                [$assignee, 'important', true],
+                [$holder, 'important', true],
                 ...$supervisor('important', true, critical: true),
                 ...($assignee ? [] : $this->poolRows($ticket)),
             ],
@@ -153,7 +158,7 @@ class TeamTicketNotifier
                 [$context['requester'] ?? null, 'important', false],
             ],
             TeamTicketEventEnum::RequesterReplied => [
-                [$assignee, 'action', true],
+                [$holder, 'action', true],
             ],
             TeamTicketEventEnum::WatcherAdded => collect($context['recipients'] ?? [])
                 ->map(fn (User $user): array => [$user, 'important', true, null, TeamTicketEventEnum::AUDIENCE_WATCHER])
@@ -179,14 +184,38 @@ class TeamTicketNotifier
         $excludeActor = $event !== TeamTicketEventEnum::Opened;
 
         $this->deliver($event, $ticket, $actor, $plan, $context['note'] ?? null, $excludeActor);
+        $mailed = $this->mailTeamWithoutAccount($event, $ticket, $actor, $plan, $context['note'] ?? null);
 
         if (in_array($event, [TeamTicketEventEnum::ApprovalRequested, TeamTicketEventEnum::ApprovalReminder], true)) {
             $this->mailWatchersWithoutAccount($event, $ticket, $actor, collect($context['unregistered'] ?? []), $context['note'] ?? null);
         } elseif ($event === TeamTicketEventEnum::WatcherAdded) {
             $this->mailWatchersWithoutAccount($event, $ticket, $actor, collect($context['added'] ?? []), $context['note'] ?? null);
         } elseif ($watcherLevel !== 'info') {
-            $this->mailWatchersWithoutAccount($event, $ticket, $actor, $watchers, $context['note'] ?? null);
+            $this->mailWatchersWithoutAccount($event, $ticket, $actor, $watchers->reject(fn (Employee $watcher): bool => in_array(mb_strtolower((string) $watcher->email), $mailed, true)), $context['note'] ?? null);
         }
+    }
+
+    /**
+     * People of the team who never signed in hear the steps that would
+     * have been mailed to their account.
+     *
+     * @param  array<int, array{0: User|Employee|null, 1: string}>  $plan
+     * @return array<int, string> addresses written to
+     */
+    private function mailTeamWithoutAccount(TeamTicketEventEnum $event, Ticket $ticket, ?User $actor, array $plan, ?string $note): array
+    {
+        $actorName = $actor?->employee?->name ?? $actor?->name;
+
+        return collect($plan)
+            ->filter(fn (array $row): bool => $row[0] instanceof Employee && in_array($row[1], ['important', 'action'], true))
+            ->map(fn (array $row): Employee => $row[0])
+            ->unique(fn (Employee $person): string => mb_strtolower((string) $person->email))
+            ->filter(fn (Employee $person): bool => $person->reachableByMailOnly())
+            ->each(fn (Employee $person) => Notification::route('mail', $person->email)
+                ->notify(new TeamTicketNotification($ticket, $event, ['mail'], $actorName, $note)))
+            ->map(fn (Employee $person): string => mb_strtolower((string) $person->email))
+            ->values()
+            ->all();
     }
 
     /**
@@ -224,7 +253,7 @@ class TeamTicketNotifier
         $actorName = $actor?->employee?->name ?? $actor?->name;
 
         $watchers
-            ->filter(fn (Employee $watcher): bool => $watcher->panelUser() === null && filled($watcher->email) && ! LeaverService::hasLeft($watcher))
+            ->filter(fn (Employee $watcher): bool => $watcher->reachableByMailOnly())
             ->each(fn (Employee $watcher) => Notification::route('mail', $watcher->email)
                 ->notify(new TeamTicketNotification($ticket, $event, ['mail'], $actorName, $note, TeamTicketEventEnum::AUDIENCE_WATCHER)));
     }
@@ -281,7 +310,7 @@ class TeamTicketNotifier
     }
 
     /**
-     * @param  array<int, array{0: ?User, 1: string, 2: bool, 3?: ?string, 4?: string}>  $plan  [recipient, level, push, preference, audience]
+     * @param  array<int, array{0: User|Employee|null, 1: string, 2: bool, 3?: ?string, 4?: string}>  $plan  [recipient, level, push, preference, audience]
      */
     private function deliver(TeamTicketEventEnum $event, Ticket $ticket, ?User $actor, array $plan, ?string $note, bool $excludeActor = true): void
     {
