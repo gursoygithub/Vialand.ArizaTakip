@@ -4,7 +4,75 @@ Paneldeki talep işlemlerinin tamamı bu API ile mobilde yapılabilir. Yetkiler 
 
 - **Biçim:** JSON (UTF-8). Dosya yüklemede `multipart/form-data`.
 - **Dil:** Tüm mesajlar Türkçedir ve doğrudan kullanıcıya gösterilebilir.
-- **Güncelleme:** 24.12.2026
+- **Güncelleme:** 28.12.2026 (ACİL bölümü, 401 kuralı)
+
+## ACİL (28.12.2026): Girişten hemen sonra çıkış ekranına düşme
+
+**Belirti:** Kullanıcı giriş yapıyor, uygulama hemen çıkış/giriş ekranına dönüyor. Bir istek `401` alıyor ve uygulama bunu "oturum bitti" sayıp kullanıcıyı tamamen çıkarıyor.
+
+> **Kaynak bulundu (sunucu kaydı, 28.12.2026).** Uygulama girişten sonra **canlı** adrese (`https://talep.gursoygrup.com.tr/api/v1`) `/devices` ve `/me` isteği gönderiyor ve `401` `token_signature` alıyor: 10:15, 10:16, 10:17, 11:03, 11:04. Aynı saatlerde test adresinde mobil uygulamadan reddedilen istek yok. Yani token, canlı ortamın anahtarıyla imzalanmamış.
+>
+> - **Uygulama GYS DEV ile giriş yapıyorsa:** talep API adresi yanlış ayarlı. Test derlemesinde adres `https://dev-ticket.gursoygrup.com.tr/api/v1` olmalı (madde 7). `/devices` isteğinin adresi ayrı bir yerde tanımlıysa onu da düzeltin.
+> - **Uygulama GYS PROD ile giriş yapıyorsa:** adres doğru, anahtar uyuşmuyor. Uygulamada bir şey değiştirmeyin, bize yazın.
+>
+> Her iki durumda da madde 1, 2 ve 6 uygulanmalı: `/devices` hatası kullanıcıyı uygulamadan çıkarmamalı.
+
+**Kural değişti.** Bu belgede önce "401 gelirse yeniden girişe yönlendirin" yazıyordu; bu artık geçerli değil. **Talep API'sinden gelen hiçbir yanıt kullanıcıyı uygulamadan çıkarmaz.** GYS oturumunun bitip bitmediğine yalnızca GYS'nin kendi servisleri karar verir.
+
+> **Kapsam:** 0.2'deki "Giriş, token ve diğer modüllere dokunma" kuralının tek istisnası bu bölümdür: ortak 401 yakalayıcısına (interceptor) aşağıdaki ayrım eklenir. Giriş akışının geri kalanı değişmez.
+
+**Yapılacaklar**
+
+1. **Ortak 401 yakalayıcısı talep API'sini ayırsın.** İstek adresi talep API'sinin adresiyle başlıyorsa çıkış yapma, token'ı silme, giriş ekranına yönlendirme; hatayı talep modülüne bırak.
+2. **Talep modülü 401'i kendi içinde göstersin:** yanıttaki `message` ve bir "Tekrar dene" düğmesi. Uygulamanın geri kalanı çalışmaya devam eder.
+3. **Yalnızca `token_expired` gelirse** ve uygulamanın token yenileme akışı varsa token'ı **bir kez** yenileyip isteği **bir kez** tekrarla. Yine 401 gelirse 2. maddedeki gibi göster; döngüye girme.
+4. **Token hazır olmadan istek atma.** Girişten sonra talep API'sine giden ilk istek (`/me`, `/lookups`, `/devices`, liste) token kaydedildikten **sonra** başlamalı. Token yoksa istek hiç gönderilmemeli.
+5. **Doğru token'ı gönder:** GYS mobil girişinin (`gys-mobile-auth`) verdiği token. Keycloak `access_token`'ı ya da başka bir servisin token'ı kabul edilmez. Başlık tam olarak `Authorization: Bearer <token>`; token tırnaksız, tek `Bearer` ile ve kesilmeden gider.
+6. **`POST /devices` ve `DELETE /devices` arka plan istekleridir.** Hata alırlarsa (401 dahil) kullanıcıya hiçbir şey gösterme, akışı durdurma. Telefon bildirimi bu kayda bağlı değildir. Çıkışta `DELETE /devices` token silinmeden **önce** gönderilir, sonucu beklenmez.
+7. **Test derlemesi test adresine gitsin:** GYS **DEV** girişi yalnızca `https://dev-ticket.gursoygrup.com.tr/api/v1` ile çalışır.
+
+```ts
+// Ortak yakalayıcı (örnek; projenin yapısına uyarlayın)
+async function onUnauthorized(error) {
+  const url = absoluteUrl(error.config);          // baseURL + url
+  if (url.startsWith(TICKET_API_BASE_URL)) {
+    return Promise.reject(error);                 // çıkış YOK, talep modülü gösterir
+  }
+  return logout();                                // GYS servisleri: mevcut davranış
+}
+```
+
+**401 nereden geliyor, nasıl anlaşılır?** 401 alan isteğin **adresini** ve yanıtın **`code`** alanını yazdırın (token'ı yazdırmayın). `code` alanı `token_` ile başlamıyorsa yanıt bizden değil, başka bir servistendir.
+
+| `code` | Anlamı | Bakılacak yer |
+|---|---|---|
+| `token_missing` | İstekte token yok | İstek token kaydedilmeden atılmış (madde 4) ya da başlık eklenmemiş |
+| `token_malformed` | Gelen değer bir token değil | Tırnak, çift `Bearer`, `undefined`/`null`, kesilmiş metin (madde 5) |
+| `token_algorithm` | Başka tür bir token (HS256 değil) | Büyük olasılıkla Keycloak token'ı gönderiliyor (madde 5) |
+| `token_signature` | Token bu ortamın anahtarıyla imzalanmamış | DEV/PROD karışmış (madde 7); değilse GYS'deki anahtar değişmiş olabilir, bize yazın |
+| `token_issuer`, `token_audience` | Token başka bir servis için üretilmiş | Madde 5; doğruysa bize yazın |
+| `token_expired` | Süresi dolmuş | Eski token kullanılıyor: yeni girişin token'ı kaydedilmiyor ya da bellekteki eski değer gidiyor (madde 3) |
+| `token_not_yet_valid` | Token'ın başlangıcı ileri tarihli | GYS ile bizim sunucu saati farklı: bize yazın |
+| `token_tc` | Token'daki kimlik (`reqId`) çözülemedi | GYS tarafı: bize yazın |
+
+**Bitti sayılması için:**
+- Giriş yapan kullanıcı uygulamada kalıyor ve `GET /me` `200` dönüyor.
+- Talep API'sine bilerek bozuk token gönderilince uygulama **çıkış yapmıyor**, yalnızca talep ekranı hata ve "Tekrar dene" gösteriyor.
+- Çıkış yapıp başka kullanıcıyla girince yeni kullanıcının bilgileri geliyor.
+
+Çözülmezse bize şunları gönderin: 401 alan isteğin adresi, `code` değeri ve saati. Token'ı ve TC'yi göndermeyin.
+
+## Değişiklikler
+
+En yeni üstte. **Mobilde iş var** yazmayan satırlar için uygulamada bir şey yapmanız gerekmez.
+
+| Tarih | Değişiklik | Mobilde yapılacak |
+|---|---|---|
+| 28.12.2026 | Talep API'sinden gelen 401 artık uygulamadan çıkış nedeni değildir. API'de değişiklik yok, kural değişti | **İş var (ACİL):** ACİL bölümü, 1–7 |
+| 28.12.2026 | Kişi adları (`requester`, `history[].by` vb.) her yerde İK'daki adla gelir; bazı kişilerin adı farklı görünebilir | Yok. Kişiyi adıyla değil `id` ile eşleştirin |
+| 26.12.2026 | İşten ayrılan ya da hesabı kapatılan kişinin istekleri, kullanım sırasında bile hemen `403` alır (`person_inactive`, `account_inactive`) | **Kontrol edin:** mesaj talep ekranında gösteriliyor, uygulama çökmüyor |
+| 25.12.2026 | `custom_fields[].label`: talep tipinden sonradan kaldırılan alanlar da kendi adıyla gelir (önceden `device_kind` gibi anahtar geliyordu) | Yok. `label`'ı olduğu gibi gösterin |
+| 24.12.2026 | Canlı ortam açıldı | **İş var:** Ortamlar bölümü |
 
 ## Ortamlar (24.12.2026)
 
@@ -35,7 +103,7 @@ Paneldeki talep işlemlerinin tamamı bu API ile mobilde yapılabilir. Yetkiler 
 
 ### 0.2 Kurallar
 
-- Yalnızca destek talepleri modülünü (liste, detay, ilgili model/tip ve servisler) değiştir. Giriş, token ve diğer modüllere dokunma.
+- Yalnızca destek talepleri modülünü (liste, detay, ilgili model/tip ve servisler) değiştir. Giriş, token ve diğer modüllere dokunma (tek istisna: ACİL bölümündeki 401 ayrımı).
 - Yeni paket ekleme. Projenin mevcut dilini, mimarisini, bileşenlerini ve tema renklerini kullan.
 - Aşağıdaki kodlar TypeScript benzeri örnektir; projenin diline çevir.
 - API'den gelen Türkçe metinleri olduğu gibi göster; durum adına ya da metne bakarak karar verme, yalnızca belirtilen alanlara bak.
@@ -192,7 +260,7 @@ Authorization: Bearer <token>
 Accept: application/json
 ```
 
-Ayrı bir giriş ya da kayıt yoktur. Kişi token'daki TC ile bulunur. `401` gelirse token geçersiz ya da süresi dolmuş demektir: kullanıcıyı yeniden girişe yönlendirin.
+Ayrı bir giriş ya da kayıt yoktur. Kişi token'daki TC ile bulunur. `401` gelirse istek bu token ile yapılamamıştır: kullanıcıyı uygulamadan **çıkarmayın**, belgenin başındaki ACİL bölümündeki kuralı uygulayın.
 
 ## 2. Önerilen akış
 
@@ -496,8 +564,8 @@ Gövde her zaman şu biçimdedir: `{ "message": "...", "code": "..." }`. `messag
 
 | HTTP | code | Ne yapılmalı |
 |---|---|---|
-| 401 | `token_*` | Oturum geçersiz ya da süresi doldu: yeniden giriş |
-| 403 | `person_not_found`, `person_inactive`, `account_inactive` | Mesajı gösterin, kullanıcı işlem yapamaz |
+| 401 | `token_*` | Uygulamadan çıkış yapmayın. Mesajı talep ekranında "Tekrar dene" ile gösterin; yalnızca `token_expired` için token'ı bir kez yenileyip tekrarlayın (bkz. ACİL) |
+| 403 | `person_not_found`, `person_inactive`, `account_inactive` | Mesajı talep ekranında gösterin, kullanıcı talep modülünde işlem yapamaz; uygulamadan çıkış yapmayın. Kullanım sırasında da gelebilir |
 | 403 | `forbidden` | Yetki yok: mesajı gösterin |
 | 404 | `not_found` | Talep yok ya da görülemiyor: listeye dönün |
 | 422 | – | Form hatası: `errors.<alan>[0]` ilgili alanın altında gösterilir |

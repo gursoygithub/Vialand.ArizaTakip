@@ -244,6 +244,61 @@ class ApprovalTest extends TestCase
         $this->assertSame(TaskStatusEnum::OPEN, $ticket->status);
     }
 
+    /**
+     * @return array<int, TeamTicketEventEnum>
+     */
+    private function mailedWithoutAccount(string $email): array
+    {
+        $events = [];
+        Notification::assertSentOnDemand(TeamTicketNotification::class, function (TeamTicketNotification $notice, array $channels, object $notifiable) use ($email, &$events): bool {
+            if ($notifiable->routes['mail'] === $email) {
+                $events[] = $notice->event;
+            }
+
+            return true;
+        });
+
+        return $events;
+    }
+
+    public function test_a_delegate_who_never_signed_in_is_told_by_mail(): void
+    {
+        $delegate = Employee::factory()->create(['name' => 'HESAPSIZ VEKİL', 'email' => 'vekil@'.CompanyEmail::domains()[0], 'status' => ActiveStatusEnum::ACTIVE]);
+        $this->chief->givePermissionTo(Permission::findOrCreate(DelegationService::PERMISSION_GRANT, 'web'));
+        $this->actingAs($this->chief);
+        app(DelegationService::class)->grant($this->chief, [
+            'delegate_employee_id' => $delegate->id,
+            'rights' => [DelegationService::APPROVE_REQUESTS],
+            'notify_mode' => DelegationService::NOTIFY_DELEGATE,
+        ]);
+        Notification::fake();
+
+        $ticket = $this->open('Yetki');
+        $this->assertSame([TeamTicketEventEnum::ApprovalRequested], $this->mailedWithoutAccount($delegate->email));
+        Notification::assertNotSentTo($this->chief, TeamTicketNotification::class);
+
+        // Asked, so also told when it is withdrawn.
+        app(TicketWorkflowService::class)->cancel($ticket, $this->requester, 'Gerek kalmadı.');
+        $this->assertSame([TeamTicketEventEnum::ApprovalRequested, TeamTicketEventEnum::Cancelled], $this->mailedWithoutAccount($delegate->email));
+    }
+
+    public function test_an_approver_who_never_signed_in_hears_the_whole_story_by_mail(): void
+    {
+        $unit = $this->unit('SAHA', $this->top);
+        $email = 'yeni.sef@'.CompanyEmail::domains()[0];
+        Employee::factory()->create(['name' => 'YENİ ŞEF', 'email' => $email, 'keycloak_sub' => (string) Str::uuid(), 'status' => ActiveStatusEnum::ACTIVE, 'organization_assignments' => [
+            ['organizationNodeId' => $unit->node_id, 'isManager' => true, 'startDate' => '2020-01-01', 'endDate' => ''],
+        ]]);
+        $this->requester = $this->account($unit, 'SAHA ÇALIŞANI');
+        $admin = $this->account($this->top, 'BT YÖNETİCİSİ');
+        $admin->givePermissionTo(ApprovalService::PERMISSION_OVERRIDE);
+
+        $ticket = $this->open('Yetki');
+        $this->approvals()->approve($ticket, $admin, 'Telefonla onay verdi.', override: true);
+
+        $this->assertSame([TeamTicketEventEnum::ApprovalRequested, TeamTicketEventEnum::ApprovalOverridden], $this->mailedWithoutAccount($email));
+    }
+
     public function test_without_an_hr_manager_the_fallback_approver_decides(): void
     {
         $loner = $this->account($this->unit('YALNIZ', null), 'YALNIZ KİŞİ');

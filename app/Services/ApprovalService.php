@@ -226,7 +226,7 @@ class ApprovalService
         }
 
         $waiting = $ticket->approvals()->where('status', TicketApproval::PENDING)->get();
-        $approvers = $waiting->flatMap(fn (TicketApproval $approval): Collection => $this->approverRecipients($approval))->unique('id')->values();
+        $approvers = $waiting->flatMap(fn (TicketApproval $approval): Collection => $this->approverRecipients($approval))->unique($this->personKey(...))->values();
 
         $ticket = DB::transaction(function () use ($ticket, $actor, $reason): Ticket {
             $now = CarbonImmutable::now();
@@ -537,21 +537,18 @@ class ApprovalService
      */
     private function tellApprovers(TicketApproval $approval, TeamTicketEventEnum $event): void
     {
-        $approval->loadMissing('candidates.employee', 'candidates.user');
-        $employees = $approval->candidates->pluck('employee')->filter();
-
         $this->notifier->dispatch($event, $approval->ticket, null, [
             'recipients' => $this->approverRecipients($approval)->all(),
-            'unregistered' => $employees->filter(fn (Employee $employee): bool => $employee->panelUser() === null && $employee->status === ActiveStatusEnum::ACTIVE)->values(),
             'note' => __('ui.approval_level_note', ['level' => $approval->level]),
         ]);
     }
 
     /**
-     * Accounts told about a level: its approvers and their delegates, as
-     * each delegation's notice choice says.
+     * Who is told about a level: its approvers and their delegates, as each
+     * delegation's notice choice says. Somebody who never signed in comes
+     * as their HR record and is told by mail.
      *
-     * @return Collection<int, User>
+     * @return Collection<int, User|Employee>
      */
     private function approverRecipients(TicketApproval $approval): Collection
     {
@@ -563,13 +560,21 @@ class ApprovalService
 
         return $employees
             ->reject(fn (Employee $employee): bool => array_intersect($employee->personIds(), $handedOver) !== [])
-            ->map(fn (Employee $employee): ?User => $employee->panelUser())
-            ->merge($approval->candidates->pluck('user'))
-            ->merge($delegations->reject(fn (Delegation $delegation): bool => $delegation->notify_mode === DelegationService::NOTIFY_GRANTOR)
-                ->map(fn (Delegation $delegation): ?User => $delegation->delegate?->panelUser()))
+            ->map(fn (Employee $employee): User|Employee => $employee->panelUser() ?? $employee)
+            ->concat($approval->candidates->pluck('user'))
+            ->concat($delegations->reject(fn (Delegation $delegation): bool => $delegation->notify_mode === DelegationService::NOTIFY_GRANTOR)
+                ->map(fn (Delegation $delegation): User|Employee|null => $delegation->delegate?->panelUser() ?? $delegation->delegate))
             ->filter()
-            ->unique('id')
+            ->unique($this->personKey(...))
             ->values();
+    }
+
+    /**
+     * Accounts and HR records number themselves separately.
+     */
+    private function personKey(User|Employee $person): string
+    {
+        return $person::class.':'.$person->id;
     }
 
     /**
@@ -601,10 +606,10 @@ class ApprovalService
 
         $this->notifier->dispatch(TeamTicketEventEnum::ApprovalOverridden, $approval->ticket, $actor, [
             'recipients' => $approval->candidates
-                ->map(fn ($candidate): ?User => $candidate->user ?? $candidate->employee?->panelUser())
+                ->map(fn ($candidate): User|Employee|null => $candidate->user ?? $candidate->employee?->panelUser() ?? $candidate->employee)
                 ->filter()
-                ->reject(fn (User $user): bool => (int) $user->id === (int) $actor->id)
-                ->unique('id')
+                ->reject(fn (User|Employee $person): bool => $person instanceof User && (int) $person->id === (int) $actor->id)
+                ->unique($this->personKey(...))
                 ->values()
                 ->all(),
             'note' => __('ui.approval_status_'.$approval->status).': '.$approval->note,

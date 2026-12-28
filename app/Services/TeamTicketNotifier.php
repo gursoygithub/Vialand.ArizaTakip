@@ -35,8 +35,8 @@ use Spatie\Permission\Models\Permission;
  *    then switch its bell and mail off on "Bildirim Tercihlerim" (e.g. the
  *    supervisor's hold notices).
  *  - Whoever must hear by mail but never signed in has no account, bell or
- *    phone yet: the supervisor, their delegate or the assignee then gets
- *    the mail at the address HR holds.
+ *    phone yet: the supervisor, the approver, their delegate or the
+ *    assignee then gets the mail at the address HR holds.
  */
 class TeamTicketNotifier
 {
@@ -76,10 +76,10 @@ class TeamTicketNotifier
                 ...(empty($context['approved']) ? [[$requester, 'info', false]] : []),
             ],
             TeamTicketEventEnum::ApprovalRequested, TeamTicketEventEnum::ApprovalReminder => collect($context['recipients'] ?? [])
-                ->map(fn (User $user): array => [$user, 'action', true])
+                ->map(fn (User|Employee $user): array => [$user, 'action', true])
                 ->all(),
             TeamTicketEventEnum::ApprovalOverridden => collect($context['recipients'] ?? [])
-                ->map(fn (User $user): array => [$user, 'important', true])
+                ->map(fn (User|Employee $user): array => [$user, 'important', true])
                 ->all(),
             TeamTicketEventEnum::ApprovalApproved => [
                 [$requester, 'important', true],
@@ -129,7 +129,7 @@ class TeamTicketNotifier
                 [$assignee, 'info', false],
                 // Withdrawn while waiting: those asked to approve hear it is over.
                 ...collect($context['approvers'] ?? [])
-                    ->map(fn (User $user): array => [$user, 'important', false, null, TeamTicketEventEnum::AUDIENCE_APPROVER])
+                    ->map(fn (User|Employee $user): array => [$user, 'important', false, null, TeamTicketEventEnum::AUDIENCE_APPROVER])
                     ->all(),
             ],
             TeamTicketEventEnum::ResponseWarning => $assignee
@@ -186,9 +186,7 @@ class TeamTicketNotifier
         $this->deliver($event, $ticket, $actor, $plan, $context['note'] ?? null, $excludeActor);
         $mailed = $this->mailTeamWithoutAccount($event, $ticket, $actor, $plan, $context['note'] ?? null);
 
-        if (in_array($event, [TeamTicketEventEnum::ApprovalRequested, TeamTicketEventEnum::ApprovalReminder], true)) {
-            $this->mailWatchersWithoutAccount($event, $ticket, $actor, collect($context['unregistered'] ?? []), $context['note'] ?? null);
-        } elseif ($event === TeamTicketEventEnum::WatcherAdded) {
+        if ($event === TeamTicketEventEnum::WatcherAdded) {
             $this->mailWatchersWithoutAccount($event, $ticket, $actor, collect($context['added'] ?? []), $context['note'] ?? null);
         } elseif ($watcherLevel !== 'info') {
             $this->mailWatchersWithoutAccount($event, $ticket, $actor, $watchers->reject(fn (Employee $watcher): bool => in_array(mb_strtolower((string) $watcher->email), $mailed, true)), $context['note'] ?? null);
@@ -208,12 +206,11 @@ class TeamTicketNotifier
 
         return collect($plan)
             ->filter(fn (array $row): bool => $row[0] instanceof Employee && in_array($row[1], ['important', 'action'], true))
-            ->map(fn (array $row): Employee => $row[0])
-            ->unique(fn (Employee $person): string => mb_strtolower((string) $person->email))
-            ->filter(fn (Employee $person): bool => $person->reachableByMailOnly())
-            ->each(fn (Employee $person) => Notification::route('mail', $person->email)
-                ->notify(new TeamTicketNotification($ticket, $event, ['mail'], $actorName, $note)))
-            ->map(fn (Employee $person): string => mb_strtolower((string) $person->email))
+            ->unique(fn (array $row): string => mb_strtolower((string) $row[0]->email))
+            ->filter(fn (array $row): bool => $row[0]->reachableByMailOnly())
+            ->each(fn (array $row) => Notification::route('mail', $row[0]->email)
+                ->notify(new TeamTicketNotification($ticket, $event, ['mail'], $actorName, $note, $row[4] ?? null)))
+            ->map(fn (array $row): string => mb_strtolower((string) $row[0]->email))
             ->values()
             ->all();
     }
