@@ -72,6 +72,7 @@ En yeni üstte. **Mobilde iş var** yazmayan satırlar için uygulamada bir şey
 
 | Tarih | Değişiklik | Mobilde yapılacak |
 |---|---|---|
+| 28.12.2026 | `history[].by` içindeki "(… adına)" eki artık yalnızca vekalet yetkisiyle yapılan adımda gelir; notlarda ve kişinin kendi işlerinde gelmez | Yok. Metni olduğu gibi gösterin |
 | 28.12.2026 | Talep API'sinden gelen 401 artık uygulamadan çıkış nedeni değildir. API'de değişiklik yok, kural değişti | **İş var (ACİL):** ACİL bölümü, 1–7 |
 | 28.12.2026 | Kişi adları (`requester`, `history[].by` vb.) her yerde İK'daki adla gelir; bazı kişilerin adı farklı görünebilir | Yok. Kişiyi adıyla değil `id` ile eşleştirin |
 | 26.12.2026 | İşten ayrılan ya da hesabı kapatılan kişinin istekleri, kullanım sırasında bile hemen `403` alır (`person_inactive`, `account_inactive`) | **Kontrol edin:** mesaj talep ekranında gösteriliyor, uygulama çökmüyor |
@@ -425,7 +426,7 @@ Liste alanlarına ek olarak:
 | `closed_at`, `reopen_until` | Kapanış anı ve "Yeniden Aç"ın son günü ya da null (düğmeyi yine `actions` belirler) |
 | `assignments` | Talebi kimin ne zaman tuttuğu: `[{ employee, self_assigned, started_at, ended_at, end_reason }]`. Gösterilmesi isteğe bağlı |
 | `watchers` | Bilgi verilen kişiler (CC): `{ id, name, can_remove }`. "Bilgilendirilecek Kişiyi Çıkar"da yalnızca `can_remove` true olanları sunun |
-| `history` | Durum geçmişi ve yorumlar: `{ id, parent_id, edited_at, can_reply, can_edit, from_status, to_status, by, note, is_comment, at }` (eskiden yeniye). `parent_id` dolu olanlar o notun altına cevaptır (tek seviye); `edited_at` doluysa notun yanında "düzenlendi" gösterin. Vekil yaptıysa `by` "Ad Soyad (Amir Adı adına)" biçimindedir. `is_comment` true ise yorum balonu; değilse durum değişikliğidir ve `note` o adımın gerekçesidir (ör. iptal nedeni) |
+| `history` | Durum geçmişi ve yorumlar: `{ id, parent_id, edited_at, can_reply, can_edit, from_status, to_status, by, note, is_comment, at }` (eskiden yeniye). `parent_id` dolu olanlar o notun altına cevaptır (tek seviye); `edited_at` doluysa notun yanında "düzenlendi" gösterin. Adımı vekalet yetkisiyle yaptıysa `by` "Ad Soyad (Amir Adı adına)" biçimindedir. `is_comment` true ise yorum balonu; değilse durum değişikliğidir ve `note` o adımın gerekçesidir (ör. iptal nedeni) |
 | `attachments` | `{ id, name, mime_type, size, url }`. `url` 15 dakika geçerlidir, ekran açılınca yeniden alın |
 | `exemptions` | SLA muafiyet talepleri (eskiden yeniye): `{ status, reason, note, requested_by, requested_at, decided_by, decided_at, decision_note }`. Yalnızca ekip, amir/vekil, atanan kişi ve onaylayıcılar için dolu; talep sahibi ve bilgi verilecek kişiler için boş liste. Geçmişte "SLA muafiyeti istendi / onaylandı / reddedildi" satırı olarak gösterin |
 | `actions` | **Kişinin şu an yapabileceği adımlar.** Sadece bunlar için buton gösterin. Not kutusunu da yalnızca `comment` varsa gösterin: iptal ve ret sonrası not eklenemez |

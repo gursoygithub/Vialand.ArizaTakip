@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Enums\TaskStatusEnum;
-use App\Services\DelegationService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -108,7 +107,8 @@ class TicketStatusHistory extends Model
     }
 
     /**
-     * The supervisor a delegate acted for.
+     * The supervisor or approver whose right a delegate used for this step.
+     * Set by the step itself; notes are always the writer's own.
      */
     public function onBehalfOf()
     {
@@ -132,13 +132,6 @@ class TicketStatusHistory extends Model
         static::creating(function (TicketStatusHistory $history) {
             if (empty($history->created_at)) {
                 $history->created_at = now();
-            }
-
-            // A delegate's step is recorded in the name of the supervisor.
-            if ($history->changed_by !== null && $history->on_behalf_of_employee_id === null
-                && ($actor = User::find($history->changed_by)) !== null
-                && ($team = Ticket::query()->find($history->ticket_id)?->team) !== null) {
-                $history->on_behalf_of_employee_id = app(DelegationService::class)->actingFor($actor, $team)?->id;
             }
         });
     }

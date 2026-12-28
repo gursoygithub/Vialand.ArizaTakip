@@ -134,7 +134,7 @@ class ApprovalService
             }
 
             $this->history($ticket, $actor, __('ui.history_approval_approved', ['level' => $approval->level])
-                .($override ? ' · '.__('ui.approval_overridden') : '').(filled($note) ? "\n".trim($note) : ''));
+                .($override ? ' · '.__('ui.approval_overridden') : '').(filled($note) ? "\n".trim($note) : ''), onBehalfOf: $onBehalfOf);
 
             if ($approval->level < $ticket->approval_levels) {
                 // An override answers for this level only: the next one asks again.
@@ -144,7 +144,7 @@ class ApprovalService
                 return $ticket->fresh();
             }
 
-            return $this->toTeam($ticket->fresh(), $actor);
+            return $this->toTeam($ticket->fresh(), $actor, $onBehalfOf);
         });
 
         if ($override) {
@@ -182,7 +182,7 @@ class ApprovalService
             ])->save();
 
             $this->history($ticket, $actor, __('ui.history_approval_declined', ['level' => $approval->level])
-                .($override ? ' · '.__('ui.approval_overridden') : '')."\n".trim($note), TaskStatusEnum::PENDING_APPROVAL, TaskStatusEnum::REJECTED);
+                .($override ? ' · '.__('ui.approval_overridden') : '')."\n".trim($note), TaskStatusEnum::PENDING_APPROVAL, TaskStatusEnum::REJECTED, $onBehalfOf);
 
             return $ticket->fresh();
         });
@@ -616,18 +616,19 @@ class ApprovalService
         ]);
     }
 
-    private function toTeam(Ticket $ticket, ?User $actor): Ticket
+    private function toTeam(Ticket $ticket, ?User $actor, ?Employee $onBehalfOf = null): Ticket
     {
-        return app(TicketWorkflowService::class)->startAfterApproval($ticket, $actor);
+        return app(TicketWorkflowService::class)->startAfterApproval($ticket, $actor, $onBehalfOf);
     }
 
-    private function history(Ticket $ticket, User $actor, string $note, ?TaskStatusEnum $from = null, ?TaskStatusEnum $to = null): void
+    private function history(Ticket $ticket, User $actor, string $note, ?TaskStatusEnum $from = null, ?TaskStatusEnum $to = null, ?Employee $onBehalfOf = null): void
     {
         TicketStatusHistory::create([
             'ticket_id' => $ticket->id,
             'from_status' => ($from ?? $ticket->status)?->value,
             'to_status' => ($to ?? $ticket->status)?->value,
             'changed_by' => $actor->id,
+            'on_behalf_of_employee_id' => $onBehalfOf?->id,
             'note' => $note,
             'kind' => $from === null && $to === null ? TicketStatusHistory::KIND_APPROVAL : null,
         ]);

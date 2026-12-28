@@ -241,6 +241,7 @@ class ApprovalTest extends TestCase
 
         $ticket = $this->approvals()->approve($ticket, $delegate);
         $this->assertSame($this->chief->employee->id, TicketApproval::query()->sole()->on_behalf_of_employee_id);
+        $this->assertSame([null, $this->chief->employee->id, $this->chief->employee->id], $ticket->statusHistories()->orderBy('id')->pluck('on_behalf_of_employee_id')->all());
         $this->assertSame(TaskStatusEnum::OPEN, $ticket->status);
     }
 

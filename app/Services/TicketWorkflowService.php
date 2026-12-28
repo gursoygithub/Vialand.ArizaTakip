@@ -148,16 +148,16 @@ class TicketWorkflowService
      * The last approval given: the request reaches its team now and its
      * clock starts.
      */
-    public function startAfterApproval(Ticket $ticket, ?User $actor): Ticket
+    public function startAfterApproval(Ticket $ticket, ?User $actor, ?Employee $onBehalfOf = null): Ticket
     {
         $this->ensureStatus($ticket, [TaskStatusEnum::PENDING_APPROVAL]);
         $team = $ticket->team()->with('slaPolicies', 'workCalendar', 'ticketType')->firstOrFail();
 
-        $ticket = DB::transaction(function () use ($ticket, $team, $actor): Ticket {
+        $ticket = DB::transaction(function () use ($ticket, $team, $actor, $onBehalfOf): Ticket {
             $cycle = $this->startCycle($ticket, $team, $ticket->priority, CarbonImmutable::now(), 1);
 
             return $this->moveTo($ticket, TaskStatusEnum::OPEN, $actor, __('ui.history_approval_done'), $cycle,
-                TeamTicketEventEnum::Opened, ['approved' => true]);
+                TeamTicketEventEnum::Opened, ['approved' => true], onBehalfOf: $onBehalfOf);
         });
 
         DB::afterCommit(fn () => $this->notifier->dispatch(TeamTicketEventEnum::ApprovalApproved, $ticket, $actor));
@@ -488,7 +488,8 @@ class TicketWorkflowService
             $ticket->on_hold_since = null;
             $ticket->total_on_hold_minutes = (int) $ticket->total_on_hold_minutes + $paused;
 
-            return $this->moveTo($ticket, TaskStatusEnum::IN_PROGRESS, $actor, null, $cycle);
+            return $this->moveTo($ticket, TaskStatusEnum::IN_PROGRESS, $actor, null, $cycle,
+                onBehalfOf: $this->isAssignee($ticket, $actor) ? null : $this->actingFor($ticket, $actor, DelegationService::ASSIGN));
         });
     }
 
@@ -724,7 +725,8 @@ class TicketWorkflowService
             throw TicketWorkflowException::notAllowed();
         }
 
-        return $this->terminate($ticket, $actor, TaskStatusEnum::CANCELLED, SlaCycleOutcomeEnum::Cancelled, 'cancelled', $reason, TicketAssignment::END_CANCELLED, TeamTicketEventEnum::Cancelled);
+        return $this->terminate($ticket, $actor, TaskStatusEnum::CANCELLED, SlaCycleOutcomeEnum::Cancelled, 'cancelled', $reason, TicketAssignment::END_CANCELLED, TeamTicketEventEnum::Cancelled,
+            $requesterMayCancel ? null : $this->actingFor($ticket, $actor, DelegationService::CANCEL));
     }
 
     /**
@@ -745,6 +747,7 @@ class TicketWorkflowService
             trim($reason->getLabel().' '.($note ?? '')),
             TicketAssignment::END_REJECTED,
             TeamTicketEventEnum::Rejected,
+            $this->actingFor($ticket, $actor, DelegationService::REJECT),
         );
     }
 
@@ -763,7 +766,10 @@ class TicketWorkflowService
             throw TicketWorkflowException::inactiveTeam();
         }
 
-        return DB::transaction(function () use ($ticket, $target, $actor, $reason): Ticket {
+        // Asked now: afterwards the request is on the other team.
+        $onBehalfOf = $this->actingFor($ticket, $actor, DelegationService::TRANSFER);
+
+        return DB::transaction(function () use ($ticket, $target, $actor, $reason, $onBehalfOf): Ticket {
             $now = CarbonImmutable::now();
             $old = $this->cycle($ticket);
 
@@ -802,7 +808,7 @@ class TicketWorkflowService
             $teams = Team::query()->whereKey([$old->team_id, $target->id])->pluck('name', 'id');
 
             return $this->moveTo($ticket, TaskStatusEnum::OPEN, $actor, ($teams[$old->team_id] ?? '—').' → '.$target->name."\n".$reason, $cycle,
-                TeamTicketEventEnum::Transferred, ['previous_team_id' => $old->team_id, 'note' => $reason], TicketStatusHistory::KIND_TRANSFER);
+                TeamTicketEventEnum::Transferred, ['previous_team_id' => $old->team_id, 'note' => $reason], TicketStatusHistory::KIND_TRANSFER, $onBehalfOf);
         });
     }
 
@@ -812,12 +818,12 @@ class TicketWorkflowService
      * and a deadline missed while they held it stays on them; anything
      * after this moment is never charged to them.
      */
-    public function returnToPool(Ticket $ticket, string $note, ?User $actor = null, string $endReason = TicketAssignment::END_LEFT, bool $notify = true): Ticket
+    public function returnToPool(Ticket $ticket, string $note, ?User $actor = null, string $endReason = TicketAssignment::END_LEFT, bool $notify = true, ?Employee $onBehalfOf = null): Ticket
     {
         $this->ensureTeamTicket($ticket);
         $this->ensureStatus($ticket, [TaskStatusEnum::ASSIGNED, TaskStatusEnum::IN_PROGRESS, TaskStatusEnum::ON_HOLD]);
 
-        return DB::transaction(function () use ($ticket, $note, $actor, $endReason, $notify): Ticket {
+        return DB::transaction(function () use ($ticket, $note, $actor, $endReason, $notify, $onBehalfOf): Ticket {
             $now = CarbonImmutable::now();
             $cycle = $this->cycle($ticket);
 
@@ -837,7 +843,7 @@ class TicketWorkflowService
             $ticket->assigned_at = null;
 
             return $this->moveTo($ticket, TaskStatusEnum::OPEN, $actor, $note, $cycle,
-                $notify ? TeamTicketEventEnum::ReturnedToPool : null, ['note' => $note], TicketStatusHistory::KIND_POOL);
+                $notify ? TeamTicketEventEnum::ReturnedToPool : null, ['note' => $note], TicketStatusHistory::KIND_POOL, $onBehalfOf);
         });
     }
 
@@ -857,7 +863,8 @@ class TicketWorkflowService
             throw TicketWorkflowException::notAllowed();
         }
 
-        return $this->returnToPool($ticket, $reason, $actor, TicketAssignment::END_RELEASED, $notify);
+        return $this->returnToPool($ticket, $reason, $actor, TicketAssignment::END_RELEASED, $notify,
+            $this->isAssignee($ticket, $actor) ? null : $this->actingFor($ticket, $actor, DelegationService::ASSIGN));
     }
 
     /**
@@ -1101,7 +1108,8 @@ class TicketWorkflowService
             $line = $previous ? "{$previous} → {$employee->name}" : $employee->name;
 
             return $this->moveTo($ticket, TaskStatusEnum::ASSIGNED, $actor, trim($line.($note ? "\n".$note : '')), $cycle,
-                $selfAssigned ? null : TeamTicketEventEnum::Assigned, ['note' => $note]);
+                $selfAssigned ? null : TeamTicketEventEnum::Assigned, ['note' => $note],
+                onBehalfOf: $selfAssigned ? null : $this->actingFor($ticket, $actor, DelegationService::ASSIGN));
         });
     }
 
@@ -1173,8 +1181,9 @@ class TicketWorkflowService
         string $note,
         string $assignmentEnd,
         TeamTicketEventEnum $event,
+        ?Employee $onBehalfOf = null,
     ): Ticket {
-        return DB::transaction(function () use ($ticket, $actor, $status, $outcome, $closureReason, $note, $assignmentEnd, $event): Ticket {
+        return DB::transaction(function () use ($ticket, $actor, $status, $outcome, $closureReason, $note, $assignmentEnd, $event, $onBehalfOf): Ticket {
             $now = CarbonImmutable::now();
             $cycle = $this->cycle($ticket);
 
@@ -1198,7 +1207,7 @@ class TicketWorkflowService
             $ticket->hold_reason = null;
             $ticket->on_hold_since = null;
 
-            return $this->moveTo($ticket, $status, $actor, $note, $cycle, $event, ['note' => $note]);
+            return $this->moveTo($ticket, $status, $actor, $note, $cycle, $event, ['note' => $note], onBehalfOf: $onBehalfOf);
         });
     }
 
@@ -1461,6 +1470,7 @@ class TicketWorkflowService
 
     /**
      * @param  array<string, mixed>  $context  passed to TeamTicketNotifier
+     * @param  ?Employee  $onBehalfOf  only for a step taken with a delegated right
      */
     private function moveTo(
         Ticket $ticket,
@@ -1471,6 +1481,7 @@ class TicketWorkflowService
         ?TeamTicketEventEnum $event = null,
         array $context = [],
         ?string $kind = null,
+        ?Employee $onBehalfOf = null,
     ): Ticket {
         $from = $ticket->status;
         $ticket->status = $to;
@@ -1482,6 +1493,7 @@ class TicketWorkflowService
             'from_status' => $from?->value,
             'to_status' => $to->value,
             'changed_by' => $actor?->id,
+            'on_behalf_of_employee_id' => $onBehalfOf?->id,
             'note' => $note,
             'kind' => $kind,
         ]);
@@ -1620,6 +1632,15 @@ class TicketWorkflowService
     public function mayManage(Ticket $ticket, User $user, string $right): bool
     {
         return $ticket->team !== null && app(DelegationService::class)->may($user, $ticket->team, $right);
+    }
+
+    /**
+     * The supervisor whose right the user borrows for this step; null when
+     * they may do it themselves.
+     */
+    private function actingFor(Ticket $ticket, User $user, string $right): ?Employee
+    {
+        return $ticket->team === null ? null : app(DelegationService::class)->actingFor($user, $ticket->team, $right);
     }
 
     /**

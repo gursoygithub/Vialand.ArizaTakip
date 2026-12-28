@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\ActiveStatusEnum;
 use App\Enums\ExemptionReasonEnum;
+use App\Enums\RejectionReasonEnum;
 use App\Enums\TaskPriorityEnum;
 use App\Enums\TaskStatusEnum;
 use App\Enums\TeamTicketEventEnum;
@@ -12,11 +13,14 @@ use App\Exceptions\TicketWorkflowException;
 use App\Filament\Resources\DelegationResource;
 use App\Filament\Resources\DelegationResource\Pages\ManageDelegations;
 use App\Filament\Resources\TeamTicketResource\Pages\ListTeamTickets;
+use App\Filament\Resources\TeamTicketResource\Pages\ViewTeamTicket;
 use App\Models\Delegation;
 use App\Models\Employee;
+use App\Models\HoldReason;
 use App\Models\Team;
 use App\Models\Ticket;
 use App\Models\TicketAssignment;
+use App\Models\TicketStatusHistory;
 use App\Models\User;
 use App\Notifications\TeamTicketNotification;
 use App\Services\DelegationService;
@@ -24,6 +28,7 @@ use App\Services\SlaExemptionService;
 use App\Services\TeamPerformanceService;
 use App\Services\TeamTicketNotifier;
 use App\Services\TicketActionRules;
+use App\Services\TicketCommentService;
 use App\Services\TicketWorkflowService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\PermissionSeeder;
@@ -189,6 +194,97 @@ class DelegationTest extends TestCase
 
         $this->expectException(TicketWorkflowException::class);
         $this->workflow->transfer($ticket, $this->otherTeam, $this->delegate, 'Yanlış ekip');
+    }
+
+    /**
+     * @return array<int, bool> per row, oldest first: marked "… adına"?
+     */
+    private function marks(Ticket $ticket): array
+    {
+        return $ticket->statusHistories()->orderBy('id')->get()->map(fn (TicketStatusHistory $row): bool => $row->on_behalf_of_employee_id !== null)->all();
+    }
+
+    public function test_only_a_step_taken_with_a_delegated_right_is_in_the_supervisors_name(): void
+    {
+        // A member of the team who may also transfer for the supervisor.
+        $this->team->members()->attach($this->delegateEmployee->id);
+        $this->give(['rights' => [DelegationService::TRANSFER]]);
+        $this->fresh();
+
+        $ticket = $this->open();
+        app(TicketCommentService::class)->addComment($ticket, $this->delegate, 'Bakıyorum');
+        $ticket = $this->workflow->selfAssign($ticket, $this->delegate);
+        $ticket = $this->workflow->release($ticket, $this->delegate, 'Yanlışlıkla aldım');
+        $this->assertSame([], array_filter($this->marks($ticket)), 'all of it a member does anyway');
+
+        $ticket = $this->workflow->transfer($ticket, $this->otherTeam, $this->delegate, 'Mekanik işi');
+        $row = $ticket->statusHistories()->latest('id')->first();
+        $this->assertSame($this->supervisor->employee->id, $row->on_behalf_of_employee_id);
+
+        // Their own request on the same team is theirs too.
+        $own = $this->workflow->open($this->delegate, $this->team, TaskPriorityEnum::Urgent, 'Benim arızam.');
+        $own = $this->workflow->cancel($own, $this->delegate, 'Vazgeçtim');
+        $this->assertSame([false, false], $this->marks($own));
+    }
+
+    public function test_each_delegated_step_is_marked_and_the_supervisors_own_is_not(): void
+    {
+        $this->give(['rights' => DelegationService::REQUEST_RIGHTS]);
+        $this->fresh();
+        $last = fn (Ticket $ticket): bool => collect($this->marks($ticket))->last();
+
+        $ticket = $this->workflow->assign($this->open(), $this->tech->employee, $this->delegate);
+        $this->assertTrue($last($ticket));
+        $ticket = $this->workflow->startWork($ticket, $this->tech);
+        $ticket = $this->workflow->hold($ticket, $this->tech, HoldReason::query()->firstOrFail(), 'Parça bekleniyor');
+        $this->assertFalse($last($ticket));
+        $ticket = $this->workflow->resume($ticket, $this->delegate);
+        $this->assertTrue($last($ticket));
+        $ticket = $this->workflow->release($ticket, $this->delegate, 'İzinli');
+        $this->assertTrue($last($ticket));
+        $this->assertTrue($last($this->workflow->cancel($ticket, $this->delegate, 'Gerek kalmadı')));
+        $this->assertTrue($last($this->workflow->reject($this->open(), $this->delegate, RejectionReasonEnum::cases()[0])));
+
+        $this->assertFalse($last($this->workflow->assign($this->open(), $this->tech->employee, $this->supervisor)));
+    }
+
+    public function test_the_request_page_says_what_the_delegate_may_do(): void
+    {
+        $this->give(['rights' => [DelegationService::TRANSFER]]);
+        $this->give(['rights' => [DelegationService::CANCEL, DelegationService::VIEW_REPORT]]);
+        $this->fresh();
+        $ticket = $this->open();
+        $this->requester->assignRole('default');
+        $page = fn () => Livewire::actingAs($this->requester)->test(ViewTeamTicket::class, ['record' => $ticket->id]);
+
+        $page()->assertSee("Vekil: {$this->delegateEmployee->name} (Başka ekibe aktarma, İptal etme)");
+
+        Delegation::query()->first()->update(['rights' => DelegationService::REQUEST_RIGHTS]);
+        $this->fresh();
+        $page()->assertSee("Vekil: {$this->delegateEmployee->name} (tüm talep işlemleri)");
+    }
+
+    public function test_wrong_marks_of_the_past_are_cleared_and_right_ones_stay(): void
+    {
+        $this->team->members()->attach($this->delegateEmployee->id);
+        $this->give();
+        $this->fresh();
+        $ticket = $this->open();
+        app(TicketCommentService::class)->addComment($ticket, $this->delegate, 'Not');
+        $ticket = $this->workflow->selfAssign($ticket, $this->delegate);
+        $ticket = $this->workflow->release($ticket, $this->delegate, 'Bıraktım');
+        $this->travel(1)->hours();
+        $ticket = $this->workflow->assign($ticket, $this->tech->employee, $this->delegate);
+        $this->travel(1)->hours();
+        $ticket = $this->workflow->release($ticket, $this->delegate, 'İzinli');
+        $right = $this->marks($ticket);
+
+        // As it was recorded before: everything of theirs.
+        TicketStatusHistory::query()->where('changed_by', $this->delegate->id)->update(['on_behalf_of_employee_id' => $this->supervisor->employee->id]);
+        (require database_path('migrations/2026_12_28_170000_clear_wrong_on_behalf_of_on_histories.php'))->up();
+
+        $this->assertSame([false, false, false, false, false, true, true], $right);
+        $this->assertSame($right, $this->marks($ticket));
     }
 
     public function test_rights_end_with_the_delegation_or_with_the_grantors_own_rights(): void
@@ -482,4 +578,3 @@ class DelegationTest extends TestCase
         $this->assertFalse(app(TicketActionRules::class)->allows(TicketActionRules::ADD_WATCHERS, $ticket, $this->delegate));
     }
 }
-

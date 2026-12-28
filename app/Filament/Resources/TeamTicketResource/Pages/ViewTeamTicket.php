@@ -1198,7 +1198,12 @@ class ViewTeamTicket extends ViewRecord
             'extra' => array_values(array_filter([
                 $supervisor ? __('ui.people_supervisor_line', ['name' => $supervisor->name, 'company' => $this->companyOf($supervisor) ?? '—'])
                     .($isMe($supervisor) ? ' · '.__('ui.people_you') : '') : null,
-                $delegates->isNotEmpty() ? __('ui.people_delegates_line', ['names' => $delegates->pluck('name')->implode(', ')]) : null,
+                ...$delegates->map(fn (array $delegate): string => __('ui.people_delegate_line', [
+                    'name' => $delegate['employee']->name.($isMe($delegate['employee']) ? ' · '.__('ui.people_you') : ''),
+                    // With every right they stand in for the supervisor: nothing to spell out.
+                    'rights' => count($delegate['rights']) === count(DelegationService::REQUEST_RIGHTS) ? __('ui.people_delegate_all')
+                        : collect($delegate['rights'])->map(fn (string $right): string => DelegationService::rightLabels()[$right])->implode(', '),
+                ]))->all(),
             ])),
         ], [
             'label' => __('ui.requester'),

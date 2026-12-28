@@ -254,9 +254,10 @@ class DelegationService
     }
 
     /**
-     * People managing the team for its supervisor right now (request rights).
+     * People acting for the team's supervisor right now, each with the
+     * request rights they were given.
      *
-     * @return Collection<int, Employee>
+     * @return Collection<int, array{employee: Employee, rights: array<int, string>}>
      */
     public function activeDelegates(Team $team): Collection
     {
@@ -268,24 +269,29 @@ class DelegationService
             ->filter(fn (Delegation $delegation): bool => $this->holds($delegation)
                 && in_array((int) $team->id, $this->heldTeamIds($delegation), true)
                 && array_intersect(self::REQUEST_RIGHTS, $delegation->rights) !== [])
-            ->map(fn (Delegation $delegation): ?Employee => $delegation->delegate)
-            ->filter()
-            ->unique('id')
+            ->filter(fn (Delegation $delegation): bool => $delegation->delegate !== null)
+            ->groupBy('delegate_employee_id')
+            ->map(fn (Collection $given): array => [
+                'employee' => $given->first()->delegate,
+                'rights' => array_values(array_intersect(self::REQUEST_RIGHTS, $given->flatMap(fn (Delegation $delegation): array => $delegation->rights)->all())),
+            ])
             ->values();
     }
 
     /**
-     * The supervisor the user acts for on this team, when they act as a
-     * delegate (recorded on the request's history).
+     * The supervisor whose right on this team the user borrows (recorded on
+     * the request's history). A delegation of another right does not count:
+     * what a delegate does as a member, assignee or requester is their own.
      */
-    public function actingFor(User $user, Team $team): ?Employee
+    public function actingFor(User $user, Team $team, string $right): ?Employee
     {
         if ($user->hasRole('super_admin') || $this->supervises($user, $team)) {
             return null;
         }
 
         return $this->receivedBy($user)
-            ->first(fn (Delegation $delegation): bool => in_array((int) $team->id, $this->heldTeamIds($delegation), true))
+            ->first(fn (Delegation $delegation): bool => in_array($right, $delegation->rights, true)
+                && in_array((int) $team->id, $this->heldTeamIds($delegation), true))
             ?->grantor;
     }
 
