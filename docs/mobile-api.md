@@ -4,7 +4,7 @@ Paneldeki talep işlemlerinin tamamı bu API ile mobilde yapılabilir. Yetkiler 
 
 - **Biçim:** JSON (UTF-8). Dosya yüklemede `multipart/form-data`.
 - **Dil:** Tüm mesajlar Türkçedir ve doğrudan kullanıcıya gösterilebilir.
-- **Güncelleme:** 28.12.2026 (ACİL bölümü, 401 kuralı)
+- **Güncelleme:** 28.12.2026 (TestFlight tamamen canlıya geçiyor; ACİL bölümü, 401 kuralı)
 
 ## ACİL (28.12.2026): Girişten hemen sonra çıkış ekranına düşme
 
@@ -14,12 +14,14 @@ Paneldeki talep işlemlerinin tamamı bu API ile mobilde yapılabilir. Yetkiler 
 >
 > Canlı sunucumuzdaki anahtar kontrol edildi: bize verilen GYS PROD anahtarıyla **aynı**. En olası neden, TestFlight derlemesinde talep adresinin canlıya, girişin ise hâlâ GYS DEV'e gitmesi.
 >
-> **Kontrol edin:** Derlemede giriş (`gys-mobile-auth`) hangi adrese gidiyor? Giriş ve talep API adresi **aynı ortamda** olmalı.
-> - **Giriş DEV ise:** canlı derlemede girişi GYS PROD'a çevirin; test derlemesinde talep adresini `https://dev-ticket.gursoygrup.com.tr/api/v1` yapın. `/devices` isteğinin adresi ayrı bir yerde tanımlıysa onu da değiştirin.
-> - **Giriş PROD ise:** adresi değiştirmeyin, bize yazın; imza anahtarını GYS'ye soracağız.
-> - Ortam değişince cihazdaki eski token silinmeli; kullanıcı bir kez çıkış yapıp yeniden girmeli.
+> **Karar (28.12.2026): TestFlight derlemesi tamamen canlıya geçiyor.** Üç adres de aynı anda GYS PROD olmalı; biri DEV kalırsa ya giriş `401` alır ya da bildirim gelmez:
+> 1. Kullanıcı girişi (`gys-mobile-auth`): GYS **PROD**
+> 2. Talep API'si (`/devices` dahil): `https://talep.gursoygrup.com.tr/api/v1`
+> 3. Telefonun bildirim kaydı (`/api/devices/mobile/register`): GYS **PROD**
 >
-> Her iki durumda da madde 1, 2 ve 6 uygulanmalı: `/devices` hatası kullanıcıyı uygulamadan çıkarmamalı.
+> Eski DEV token'ı ve önbellek (`/me`, `/lookups`) silinmeli; kullanıcı bir kez çıkış yapıp yeniden girmeli. Bunlardan sonra hâlâ `token_signature` gelirse bize yazın; imza anahtarını GYS'ye soracağız.
+>
+> Ayrıca madde 1, 2 ve 6 uygulanmalı: `/devices` hatası kullanıcıyı uygulamadan çıkarmamalı.
 
 **Kural değişti.** Bu belgede önce "401 gelirse yeniden girişe yönlendirin" yazıyordu; bu artık geçerli değil. **Talep API'sinden gelen hiçbir yanıt kullanıcıyı uygulamadan çıkarmaz.** GYS oturumunun bitip bitmediğine yalnızca GYS'nin kendi servisleri karar verir.
 
@@ -33,7 +35,7 @@ Paneldeki talep işlemlerinin tamamı bu API ile mobilde yapılabilir. Yetkiler 
 4. **Token hazır olmadan istek atma.** Girişten sonra talep API'sine giden ilk istek (`/me`, `/lookups`, `/devices`, liste) token kaydedildikten **sonra** başlamalı. Token yoksa istek hiç gönderilmemeli.
 5. **Doğru token'ı gönder:** GYS mobil girişinin (`gys-mobile-auth`) verdiği token. Keycloak `access_token`'ı ya da başka bir servisin token'ı kabul edilmez. Başlık tam olarak `Authorization: Bearer <token>`; token tırnaksız, tek `Bearer` ile ve kesilmeden gider.
 6. **`POST /devices` ve `DELETE /devices` arka plan istekleridir.** Hata alırlarsa (401 dahil) kullanıcıya hiçbir şey gösterme, akışı durdurma. Telefon bildirimi bu kayda bağlı değildir. Çıkışta `DELETE /devices` token silinmeden **önce** gönderilir, sonucu beklenmez.
-7. **Giriş ve talep adresi aynı ortamda olsun:** GYS **DEV** girişi yalnızca `https://dev-ticket.gursoygrup.com.tr/api/v1`, GYS **PROD** girişi yalnızca `https://talep.gursoygrup.com.tr/api/v1` ile çalışır. TestFlight derlemesi için de geçerlidir.
+7. **Giriş ve talep adresi aynı ortamda olsun:** GYS **DEV** girişi yalnızca `https://dev-ticket.gursoygrup.com.tr/api/v1`, GYS **PROD** girişi yalnızca `https://talep.gursoygrup.com.tr/api/v1` ile çalışır. TestFlight derlemesi artık PROD'dur.
 
 ```ts
 // Ortak yakalayıcı (örnek; projenin yapısına uyarlayın)
@@ -72,6 +74,7 @@ En yeni üstte. **Mobilde iş var** yazmayan satırlar için uygulamada bir şey
 
 | Tarih | Değişiklik | Mobilde yapılacak |
 |---|---|---|
+| 28.12.2026 | TestFlight derlemesi tamamen canlıya (GYS PROD) geçiyor | **İş var:** ACİL bölümündeki karar kutusu (giriş, talep API'si ve bildirim kaydı PROD) |
 | 28.12.2026 | `history[].by` içindeki "(… adına)" eki artık yalnızca vekalet yetkisiyle yapılan adımda gelir; notlarda ve kişinin kendi işlerinde gelmez | Yok. Metni olduğu gibi gösterin |
 | 28.12.2026 | Talep API'sinden gelen 401 artık uygulamadan çıkış nedeni değildir. API'de değişiklik yok, kural değişti | **İş var (ACİL):** ACİL bölümü, 1–7 |
 | 28.12.2026 | Kişi adları (`requester`, `history[].by` vb.) her yerde İK'daki adla gelir; bazı kişilerin adı farklı görünebilir | Yok. Kişiyi adıyla değil `id` ile eşleştirin |
@@ -87,10 +90,10 @@ En yeni üstte. **Mobilde iş var** yazmayan satırlar için uygulamada bir şey
 | Kullanıcı girişi | GYS **DEV** | GYS **PROD** |
 | Token anahtarı (payload secret) | DEV | PROD'a özel, DEV'den **farklı** |
 | Token `iss` / `aud` | `gys-mobile-auth` / `gys-hr-api` | aynı |
-| Telefon bildirimi | Çalışır (yalnızca izinli test kişilerine) | **Henüz kapalı**; GYS açınca uygulamada değişiklik gerekmez |
+| Telefon bildirimi | Çalışır (yalnızca izinli test kişilerine) | **Henüz kapalı**, açılması için GYS ile çalışılıyor. Uygulama telefonu GYS PROD'a kaydetmeli |
 
 - **API sözleşmesi iki ortamda aynıdır.** Yalnızca adres ve girişi yapan GYS ortamı değişir. Adresi derleme ayarından okuyun, koda sabit yazmayın.
-- **Ortamlar karıştırılamaz:** DEV girişinden alınan token canlıda `401` (`token_signature`) alır, tersi de öyle. Test derlemesi yalnızca test adresini, canlı derlemesi yalnızca canlı adresi kullanmalı.
+- **Ortamlar karıştırılamaz:** DEV girişinden alınan token canlıda `401` (`token_signature`) alır, tersi de öyle. Test derlemesi yalnızca test adresini, canlı derlemesi yalnızca canlı adresi kullanmalı. TestFlight 28.12.2026'dan itibaren canlı derlemedir.
 - **Kimlik numaraları farklıdır:** `ticket_types`, `teams`, `areas` gibi `id` değerleri iki ortamda aynı değil. Hiçbirini sabit yazmayın, her zaman `GET /lookups`'tan alın.
 - **Önbellek:** ortam ya da kullanıcı değişince `/me` ve `/lookups` önbelleğini silin.
 - **Bildirim kapalıyken** canlıda kişi yenilikleri uygulamayı açınca görür; bu yüzden listeyi açılışta ve ön plana dönünce yenilemek (0.3 madde 4) önemlidir.
