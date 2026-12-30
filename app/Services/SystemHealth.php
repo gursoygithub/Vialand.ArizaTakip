@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Console\Commands\KafkaCheckCommand;
 use App\Enums\SystemCheckEnum;
+use App\Models\Holiday;
 use App\Support\DiskSpace;
 use App\Support\HrKafka;
 use App\Support\SystemAlerts;
@@ -62,6 +63,9 @@ class SystemHealth
 
     /** A service that answers is tried this often, one that does not every minute. */
     private const TRY_EVERY_MINUTES = 5;
+
+    /** HR sends something nearly every working day; this many without a word is not a coincidence. */
+    public const HR_QUIET_WORKING_DAYS = 3;
 
     /** Without our own check for this long we could not tell anybody anything. */
     private const CHECK_SILENT_MINUTES = 5;
@@ -205,6 +209,7 @@ class SystemHealth
         return collect($checks)->map(fn (SystemCheckEnum $check): array => match ($check) {
             SystemCheckEnum::Queue => self::queueStatus(),
             SystemCheckEnum::Disk => self::diskStatus(DiskSpace::usage()),
+            SystemCheckEnum::HrChanges => self::hrChangesStatus($rows->get($check->value)),
             default => self::jobStatus($check, $rows->get($check->value), $since ? Carbon::parse($since) : null),
         });
     }
@@ -382,6 +387,66 @@ class SystemHealth
                 : __('ui.system_reason_queue_failed', ['count' => $failed]),
             $stuck ? $check->advice() : __('ui.system_advice_queue_failed'),
         );
+    }
+
+    /**
+     * Whether HR's changes really reach us. The connection may be fine and
+     * the consumer running while nobody publishes anything: then leavers
+     * stay at work here. Personnel and shift messages are looked at apart,
+     * and the one silent for longer is shown.
+     *
+     * @return Status
+     */
+    private static function hrChangesStatus(object $row): array
+    {
+        $check = SystemCheckEnum::HrChanges;
+        $latest = DB::table('hr_inbox_messages')
+            ->selectRaw('max(case when occurred_at is not null then processed_at end) as personnel')
+            ->selectRaw('max(case when occurred_at is null then processed_at end) as calendar')
+            ->first();
+
+        $feeds = collect(['personnel' => $latest->personnel] + (SystemCheckEnum::WorkCalendar->applies() ? ['calendar' => $latest->calendar] : []))
+            ->map(fn (?string $at): array => ['last' => $at ? Carbon::parse($at) : null, 'since' => Carbon::parse($at ?? $row->created_at)])
+            ->sortBy('since');
+        $silent = $feeds->filter(fn (array $feed): bool => self::workingDaysSince($feed['since']) >= self::HR_QUIET_WORKING_DAYS);
+        $oldest = $feeds->first();
+        $broken = $silent->isNotEmpty();
+
+        return self::status(
+            $check,
+            $broken,
+            match (true) {
+                $oldest['last'] === null => __($broken ? 'ui.system_status_hr_never' : 'ui.system_status_hr_waiting'),
+                $broken => __('ui.system_status_last', ['time' => $oldest['last']->diffForHumans()]),
+                default => $oldest['last']->diffForHumans(),
+            },
+            $silent->map(fn (array $feed, string $name): string => __("ui.system_reason_hr_{$name}", ['date' => $feed['since']->format('d.m.Y H:i')]))->implode(' '),
+            $check->advice(),
+            $oldest['last'],
+            match (true) {
+                $broken => self::LEVEL_BAD,
+                $oldest['last'] === null => self::LEVEL_WAITING,
+                default => self::LEVEL_OK,
+            },
+        );
+    }
+
+    /**
+     * Whole working days between that day and today, both left out.
+     */
+    private static function workingDaysSince(Carbon $since): int
+    {
+        $holidays = Holiday::query()
+            ->whereBetween('date', [$since->toDateString(), now()->toDateString()])
+            ->get()
+            ->map(fn (Holiday $holiday): string => $holiday->date->toDateString());
+        $count = 0;
+
+        for ($day = $since->copy()->startOfDay()->addDay(); $day->lt(today()) && $count < self::HR_QUIET_WORKING_DAYS; $day->addDay()) {
+            $count += $day->isWeekday() && ! $holidays->contains($day->toDateString()) ? 1 : 0;
+        }
+
+        return $count;
     }
 
     /**

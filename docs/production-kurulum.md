@@ -153,9 +153,13 @@ docker exec gg-ticket-prod-app-1 sh -c 'tail -5 storage/logs/push-*.log'
 - **Sistem › Sistem Durumu** sayfası doluluğu gösterir. %90'ı geçerse "Sistem uyarılarını alma" yetkisi olanlara bildirim ve e-posta gider, sürerse günde bir hatırlatılır (`system:check`, dakikada bir).
 - Elle yer açmak: `docker image prune -f && docker builder prune -f` (çalışan ya da duran konteynerlere dokunmaz). MySQL veri klasöründe dosya silinmez.
 
+## İK değişiklikleri gelmezse
+
+Bağlantı ve dinleyici çalışırken yayın tarafı susabilir (21-30.12.2026'da canlıya hiç değişiklik gelmedi). **Sistem Durumu › İK değişiklikleri** son personel ve son vardiya/izin mesajının zamanına bakar: 3 iş günü (hafta sonu ve resmi tatiller sayılmaz) boyunca biri hiç gelmezse kırmızıya döner, uyarı alanlara bildirim ve e-posta gider. Önce "Personel bilgisi" satırına bakılır; yeşilse konu GYS'ye iletilir.
+
 ## Site tamamen kapanırsa
 
-Kapanan site kendi haberini veremez. Bu yüzden test ve production, ayrı sunucularda oldukları için birbirini izler (`.env`: `PEER_SITE_URL`, diğer sitenin adresi). Biri 10 dakika boyunca çalışmazsa diğeri "Sistem uyarılarını alma" yetkisi olanlara haber verir; deploy sırasındaki kısa kapanma haber verilmez.
+Kapanan site kendi haberini veremez. İki site ayrı sunuculardaysa birbirini izleyebilir (`.env`: `PEER_SITE_URL`, diğer sitenin adresi): biri 10 dakika boyunca çalışmazsa diğeri "Sistem uyarılarını alma" yetkisi olanlara haber verir. **30.12.2026'dan beri ikisi aynı sunucudadır (172.23.43.115)**; sunucu kendi dış adresine ulaşamadığı için `PEER_SITE_URL` iki sitede de boş bırakılır. Bu görevi dış izleme (aşağıdaki `/health`) üstlenir.
 
 `/health` adresi giriş istemez: her şey yolundaysa 200 `ok`; site çalışmıyorsa ya da kendi sorunlarını haber veremiyorsa (zamanlayıcı ya da e-posta durduysa) 503 döner. Sebebi yazmaz. BT'nin izleme aracı da `https://talep.gursoygrup.com.tr/health` adresini izlemelidir: iki sunucu ya da ortak e-posta hizmeti birlikte durursa haber yalnızca oradan gelir.
 

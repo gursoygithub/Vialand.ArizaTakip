@@ -9,6 +9,7 @@ namespace App\Enums;
 enum SystemCheckEnum: string
 {
     case PersonnelFeed = 'personnel_feed';
+    case HrChanges = 'hr_changes';
     case PersonnelUpkeep = 'personnel_upkeep';
     case WorkCalendar = 'work_calendar';
     case OrgUnits = 'org_units';
@@ -74,7 +75,7 @@ enum SystemCheckEnum: string
     {
         return match ($this) {
             self::Login, self::Mail, self::Queue, self::Sla, self::Approvals => 'requests',
-            self::PersonnelFeed, self::PersonnelUpkeep, self::WorkCalendar, self::OrgUnits => 'people',
+            self::PersonnelFeed, self::HrChanges, self::PersonnelUpkeep, self::WorkCalendar, self::OrgUnits => 'people',
             self::Files, self::Backup, self::Cleanup, self::Peer, self::Disk => 'server',
         };
     }
@@ -83,6 +84,7 @@ enum SystemCheckEnum: string
     {
         return match ($this) {
             self::PersonnelFeed => 'heroicon-o-users',
+            self::HrChanges => 'heroicon-o-inbox-arrow-down',
             self::PersonnelUpkeep => 'heroicon-o-user-minus',
             self::WorkCalendar => 'heroicon-o-calendar-days',
             self::OrgUnits => 'heroicon-o-building-office-2',
@@ -145,7 +147,7 @@ enum SystemCheckEnum: string
         $readsHr = config('hr.source') === 'kafka' && ! config('hr.kafka.paused');
 
         return match ($this) {
-            self::PersonnelFeed => $readsHr,
+            self::PersonnelFeed, self::HrChanges => $readsHr,
             self::PersonnelUpkeep => config('hr.source') === 'kafka',
             self::WorkCalendar => $readsHr && filled(config('hr.kafka.work_calendar_topic')),
             self::OrgUnits => $readsHr && filled(config('hr.kafka.events_topic')),

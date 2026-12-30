@@ -135,8 +135,9 @@ drop APP_LOGO_URL
 # Bucket yalnızca production'ın; ayrı klasör yedeklerle eklerin karışmasını önler.
 put MEDIA_PREFIX production
 put BACKUP_ENABLED true
-# İki site birbirini izler: biri kapanırsa diğeri haber verir.
-put PEER_SITE_URL https://dev-ticket.gursoygrup.com.tr
+# İki site aynı sunucuda (30.12.2026): birbirini izlemenin anlamı yok ve
+# sunucu kendi dış adresine ulaşamıyor. Ayrı sunuculara geçilirse doldurulur.
+put PEER_SITE_URL ""
 put BACKUP_PATH backups/production
 put BACKUP_PASSWORD "$(random 32)"
 

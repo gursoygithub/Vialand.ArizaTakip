@@ -7,6 +7,7 @@ use App\Enums\UserStatusEnum;
 use App\Filament\Pages\SystemStatus as SystemStatusPage;
 use App\Filament\Widgets\SystemStatus;
 use App\Models\Employee;
+use App\Models\Holiday;
 use App\Models\User;
 use App\Services\SystemHealth;
 use App\Support\SystemAlerts;
@@ -21,6 +22,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use PDOException;
 use RuntimeException;
@@ -381,6 +383,85 @@ class SystemHealthTest extends TestCase
         SystemHealth::probe();
 
         $this->assertStringContainsString('hr-consumer', $this->statusOf(SystemCheckEnum::PersonnelFeed)['reason']);
+    }
+
+    private function hrMessage(string $at, bool $isCalendar = false): void
+    {
+        DB::table('hr_inbox_messages')->insert([
+            'event_id' => (string) Str::uuid(), 'personnel_id' => (string) Str::uuid(), 'outcome' => 'processed',
+            'occurred_at' => $isCalendar ? null : $at, 'processed_at' => $at,
+        ]);
+    }
+
+    public function test_hr_changes_that_stay_away_for_three_working_days_are_told(): void
+    {
+        config(['hr.source' => 'kafka', 'hr.kafka.paused' => false, 'hr.kafka.work_calendar_topic' => null]);
+        Holiday::query()->delete();
+        $this->travelTo('2026-12-03 10:00');
+        $this->hrMessage('2026-12-03 10:00');
+
+        // Thursday's message: Friday and Monday are two working days, the weekend none.
+        $this->travelTo('2026-12-08 09:00');
+        $status = $this->statusOf(SystemCheckEnum::HrChanges);
+        $this->assertFalse($status['broken']);
+        $this->assertSame(SystemHealth::LEVEL_OK, $status['level']);
+
+        $this->travelTo('2026-12-09 09:00');
+        $this->allWell();
+        SystemHealth::run();
+        SystemHealth::run();
+        $this->assertCount(1, $this->mails());
+        $this->assertStringContainsString('İK değişiklikleri gelmiyor', $this->mails()->first());
+        $status = $this->statusOf(SystemCheckEnum::HrChanges);
+        $this->assertStringContainsString('03.12.2026 10:00 tarihinden beri hiç personel', $status['reason']);
+        $this->assertStringNotContainsString('vardiya', $status['reason']);
+
+        $this->hrMessage('2026-12-09 09:05');
+        $this->allWell();
+        SystemHealth::run();
+        $this->assertStringContainsString('Düzeldi: İK değişiklikleri', $this->mails()->last());
+    }
+
+    public function test_a_public_holiday_is_no_working_day_for_hr_changes(): void
+    {
+        config(['hr.source' => 'kafka', 'hr.kafka.paused' => false, 'hr.kafka.work_calendar_topic' => null]);
+        Holiday::query()->delete();
+        Holiday::query()->create(['date' => '2027-01-01', 'name' => 'Yılbaşı']);
+        $this->hrMessage('2026-12-29 12:00');
+
+        $this->travelTo('2027-01-04 09:00');
+        $this->assertFalse($this->statusOf(SystemCheckEnum::HrChanges)['broken']);
+        $this->travelTo('2027-01-05 09:00');
+        $this->assertTrue($this->statusOf(SystemCheckEnum::HrChanges)['broken']);
+    }
+
+    public function test_shift_changes_that_stay_away_are_told_apart_from_personnel(): void
+    {
+        config(['hr.source' => 'kafka', 'hr.kafka.paused' => false, 'hr.kafka.work_calendar_topic' => 'takvim']);
+        Holiday::query()->delete();
+        $this->travelTo('2026-12-10 09:00');
+        $this->hrMessage('2026-12-09 12:00');
+        $this->hrMessage('2026-12-02 12:00', isCalendar: true);
+
+        $status = $this->statusOf(SystemCheckEnum::HrChanges);
+        $this->assertTrue($status['broken']);
+        $this->assertStringContainsString('02.12.2026 12:00 tarihinden beri hiç vardiya', $status['reason']);
+        $this->assertStringNotContainsString('personel', $status['reason']);
+        $this->assertSame('02.12.2026', $status['last_success_at']->format('d.m.Y'));
+    }
+
+    public function test_a_site_that_never_heard_from_hr_waits_first_and_then_tells(): void
+    {
+        config(['hr.source' => 'kafka', 'hr.kafka.paused' => false, 'hr.kafka.work_calendar_topic' => null]);
+        Holiday::query()->delete();
+        $this->travelTo('2026-12-07 09:00');
+        DB::table('system_checks')->where('name', 'hr_changes')->delete();
+        $this->assertSame(SystemHealth::LEVEL_WAITING, $this->statusOf(SystemCheckEnum::HrChanges)['level']);
+
+        $this->travelTo('2026-12-11 09:00');
+        $status = $this->statusOf(SystemCheckEnum::HrChanges);
+        $this->assertTrue($status['broken']);
+        $this->assertSame('Hiç gelmedi', $status['state']);
     }
 
     public function test_only_what_the_site_uses_is_watched(): void
